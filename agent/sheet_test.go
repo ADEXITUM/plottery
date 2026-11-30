@@ -224,6 +224,43 @@ func TestSheetSpeeds(t *testing.T) {
 	}
 }
 
+func TestReusePenDepthAcrossConnections(t *testing.T) {
+	setting := penSetting(filepath.Join(t.TempDir(), "plotter", "pen.depth-mm"))
+	job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{30, 30}, {40, 30}}}}
+	run := func(menu string) []position {
+		t.Helper()
+		c := &sheetController{build: "1.3a.20221114:", pos: position{2, 3, 1}}
+		s, err := bindSheet(context.Background(), c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.penSetting = setting
+		var out bytes.Buffer
+		if err = sheetConsole(s, &job, strings.NewReader("30,30\n"+menu+"0\n"), &out); err != nil {
+			t.Fatal(err)
+		}
+		return c.moves
+	}
+	if moves := run("7\n4.5\n7\n3,5\n"); len(moves) != 0 {
+		t.Fatal(moves)
+	}
+	want := []position{{2, 3, 4.5}, {12, 3, 4.5}, {12, 3, 1}, {2, 3, 1}}
+	if moves := run("7\nNaN\n7\n\n3\n"); !reflect.DeepEqual(moves, want) {
+		t.Fatal(moves)
+	}
+	run("1\n2\n\n")
+	if moves := run("3\n"); len(moves) != 0 {
+		t.Fatal("unconfirmed probe restored old depth", moves)
+	}
+	run("4\n3.5\n1\n")
+	if d, err := setting.load(); err != nil || d != 3.5 {
+		t.Fatal(d, err)
+	}
+	if moves := run("7\n0\n3\n"); len(moves) != 0 {
+		t.Fatal(moves)
+	}
+}
+
 func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 	c := &sheetController{pos: position{74, -79, 1}, build: "1.3a.20221114:"}
 	s, err := bindSheet(context.Background(), c)

@@ -10,7 +10,6 @@ import (
 	"math"
 	"os"
 	"os/signal"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -20,6 +19,7 @@ type sheetSession struct {
 	current    position
 	travelFeed int
 	writeFeed  int
+	penSetting penSetting
 }
 
 func validXYFeed(v float64) bool {
@@ -194,15 +194,21 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			fmt.Fprintf(out, "Штрих %d/%d\n", i, len(job.Strokes))
 		}
 	}
-	var depth float64
+	depth, err := s.penSetting.load()
+	if err != nil {
+		fmt.Fprintf(out, "Не удалось загрузить ход ручки: %v. Укажите его заново.\n", err)
+	}
 	for {
 		message := "1 — проба Z на месте, 2 — обвести лист поднятой ручкой, 4 — пробная линия 10 мм вправо от точки привязки, 5 — подъехать поднятой ручкой к первому штриху задания, 0 — выход"
 		if origin.grid == upperRightStop {
 			start := job.Strokes[0][0]
 			message = fmt.Sprintf("5 — въехать с упора поднятой ручкой к X %.2f, Y %.2f мм. Проверьте просвет над краем бумаги по пути. 0 — выход.", start.X, start.Y)
 		}
-		if depth != 0 {
-			message += "; 3 — написать лист"
+		if origin.grid != upperRightStop {
+			message += "; 7 — сохранить или изменить ход ручки"
+			if depth != 0 {
+				message += fmt.Sprintf("; 3 — написать лист с ходом %g мм (та же установка ручки и бумаги)", depth)
+			}
 		}
 		message += fmt.Sprintf("; 6 — скорость XY (переезд %d, письмо %d мм/мин)", s.travelFeed, s.writeFeed)
 		action, err := ask(message)
@@ -216,6 +222,26 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			return err
 		}
 		switch action {
+		case "7":
+			raw, err := ask("Введите ход ручки со знаком в мм для этой ручки и бумаги. 0 — забыть, Enter — отмена. Сохранение не двигает каретку.")
+			if err != nil {
+				return err
+			}
+			if raw == "" {
+				continue
+			}
+			var d float64
+			if raw != "0" {
+				d, err = parsePenDepth(raw)
+				if err != nil {
+					fmt.Fprintln(out, err)
+					continue
+				}
+			}
+			if err = s.penSetting.save(d); err != nil {
+				return err
+			}
+			depth = d
 		case "6":
 			raw, err := ask("Введите две целые скорости в мм/мин через запятую: переезд,письмо. Например, 3000,1800. Enter — оставить текущие.")
 			if err != nil {
@@ -238,7 +264,6 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			origin = sheetOrigin{grid: start, work: s.current}
 			fmt.Fprintf(out, "У первого штриха. Точка привязки теперь X %.2f, Y %.2f мм по сетке.\n", start.X, start.Y)
 		case "1", "4":
-			depth = 0
 			lineEnd := gridPoint{X: origin.grid.X + 10, Y: origin.grid.Y}
 			instruction := "После ввода держатель пройдёт этот ход и вернётся."
 			if action == "4" {
@@ -255,14 +280,18 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			if raw == "" {
 				continue
 			}
-			d, err := strconv.ParseFloat(strings.ReplaceAll(raw, ",", "."), 64)
-			if err != nil || math.IsNaN(d) || math.Abs(d) < .1 || math.Abs(d) > 5 {
+			d, err := parsePenDepth(raw)
+			if err != nil {
 				fmt.Fprintln(out, "Допустимый ход от 0.1 до 5 мм со знаком.")
 				continue
 			}
 			if err = s.checkPosition(); err != nil {
 				return err
 			}
+			if err = s.penSetting.save(0); err != nil {
+				return err
+			}
+			depth = 0
 			confirmation := "Касание лёгкое, после возврата кончик над бумагой? 1 — да, Enter — повторить настройку."
 			if action == "4" {
 				line := sheetFile{Clip: job.Clip, Strokes: [][]gridPoint{{origin.grid, lineEnd}}}
@@ -283,6 +312,9 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				return err
 			}
 			if ok == "1" {
+				if err = s.penSetting.save(d); err != nil {
+					return err
+				}
 				depth = d
 			}
 		case "2", "3":
@@ -335,6 +367,10 @@ func sheetCommand(args []string) error {
 	s, err := bindSheet(ctx, port)
 	if err != nil {
 		return err
+	}
+	s.penSetting, err = penSettingFor(*portName)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Сохранение хода ручки недоступно в этом сеансе: %v\n", err)
 	}
 	return sheetConsole(s, job, os.Stdin, os.Stdout)
 }
