@@ -179,6 +179,51 @@ func TestCalibrationLine(t *testing.T) {
 	}
 }
 
+func TestSheetSpeeds(t *testing.T) {
+	for _, tc := range []struct {
+		name, menu    string
+		travel, write int
+	}{
+		{"defaults", "", 1800, 1200},
+		{"custom", "6\n2400,900\n", 2400, 900},
+		{"invalid keeps both", "6\n2400,900\n6\n1600,5001\n6\n900.5,600\n6\nwrong\n", 2400, 900},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &sheetController{build: "1.3a.20221114:"}
+			s, err := bindSheet(context.Background(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{101, 150}, {102, 150}, {103, 150}}}}
+			input := "100,150\n" + tc.menu + "2\n1\n2\n1\n3\n0\n"
+			var out bytes.Buffer
+			if err = sheetConsole(s, &job, strings.NewReader(input), &out); err != nil {
+				t.Fatal(err)
+			}
+			var feeds []int
+			for _, line := range c.writes {
+				if strings.HasPrefix(line, "G21 G90 G94 G1 ") {
+					_, tail, _ := strings.Cut(line, " F")
+					v, err := strconv.Atoi(tail)
+					if err != nil {
+						t.Fatal(line, err)
+					}
+					feeds = append(feeds, v)
+				}
+			}
+			travel, write := tc.travel, tc.write
+			want := []int{
+				travel, travel, travel, travel, // raised rehearsal
+				120, 120, // touch test
+				travel, 120, write, write, 120, travel, // write and return
+			}
+			if !reflect.DeepEqual(feeds, want) {
+				t.Fatalf("feeds %v, want %v", feeds, want)
+			}
+		})
+	}
+}
+
 func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 	c := &sheetController{pos: position{74, -79, 1}, build: "1.3a.20221114:"}
 	s, err := bindSheet(context.Background(), c)

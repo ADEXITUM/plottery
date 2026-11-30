@@ -17,7 +17,13 @@ import (
 
 type sheetSession struct {
 	*trialSession
-	current position
+	current    position
+	travelFeed int
+	writeFeed  int
+}
+
+func validXYFeed(v float64) bool {
+	return v >= 1 && v <= 5000 && v == math.Trunc(v)
 }
 
 func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
@@ -46,7 +52,7 @@ func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
 	if err = s.checkSettings(true); err != nil {
 		return nil, err
 	}
-	bound := &sheetSession{trialSession: s, current: st.pos}
+	bound := &sheetSession{trialSession: s, current: st.pos, travelFeed: 1800, writeFeed: 1200}
 	if err = bound.checkPosition(); err != nil {
 		return nil, err
 	}
@@ -198,20 +204,35 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 		if depth != 0 {
 			message += "; 3 — написать лист"
 		}
+		message += fmt.Sprintf("; 6 — скорость XY (переезд %d, письмо %d мм/мин)", s.travelFeed, s.writeFeed)
 		action, err := ask(message)
 		if err != nil || action == "0" || action == "" {
 			return err
 		}
-		if origin.grid == upperRightStop && action != "5" {
+		if origin.grid == upperRightStop && action != "5" && action != "6" {
 			continue
 		}
 		if err = s.checkPosition(); err != nil {
 			return err
 		}
 		switch action {
+		case "6":
+			raw, err := ask("Введите две целые скорости в мм/мин через запятую: переезд,письмо. Например, 1800,1200. Enter — оставить текущие.")
+			if err != nil {
+				return err
+			}
+			if raw == "" {
+				continue
+			}
+			v, err := numbers(raw, 2)
+			if err != nil || !validXYFeed(v[0]) || !validXYFeed(v[1]) {
+				fmt.Fprintln(out, "Допустимы две целые скорости от 1 до 5000 мм/мин.")
+				continue
+			}
+			s.travelFeed, s.writeFeed = int(v[0]), int(v[1])
 		case "5":
 			start := job.Strokes[0][0] // loadSheet validated every point and the pen-up travel area.
-			if err = s.move(origin.target(start, 0), sheetFeed); err != nil {
+			if err = s.move(origin.target(start, 0), s.travelFeed); err != nil {
 				return err
 			}
 			origin = sheetOrigin{grid: start, work: s.current}
