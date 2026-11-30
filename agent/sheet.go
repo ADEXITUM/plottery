@@ -108,6 +108,26 @@ type sheetOrigin struct {
 	work position // raised pen, current WPos, bound for this USB connection only
 }
 
+// Tip position at the manually measured upper-right stop of this BtWriter.
+// This is an operator-selected reference, never a homing target.
+var upperRightStop = gridPoint{X: 216, Y: 22}
+
+func (job *sheetFile) checkRightApproach() error {
+	// Once the raised pen enters from the right, the rest of the straight
+	// approach lies in the same convex free rectangle as the first stroke.
+	if job.Clip.Edge == "right" || !job.Clip.allows(gridPoint{X: 209, Y: upperRightStop.Y}) {
+		return errors.New("зажим перекрывает вход с правого упора")
+	}
+	for _, line := range job.Strokes {
+		for _, p := range line {
+			if p.Y <= upperRightStop.Y+tolerance {
+				return fmt.Errorf("штрих на Y %.2f мм достигает верхнего упора. Сдвиньте задание ниже Y %.0f мм", p.Y, upperRightStop.Y)
+			}
+		}
+	}
+	return nil
+}
+
 func (o sheetOrigin) target(p gridPoint, z float64) position {
 	return position{o.work[0] + p.X - o.grid.X, o.work[1] + p.Y - o.grid.Y, o.work[2] + z}
 }

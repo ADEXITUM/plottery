@@ -200,6 +200,39 @@ func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 	}
 }
 
+func TestUpperRightStopIsAnEntryOnly(t *testing.T) {
+	work := position{74.704, -79.398, 0}
+	start := position{-111.296, -71.398, 0}
+	for _, tc := range []struct {
+		label, input, edge string
+		depth, lastY       float64
+		reject             bool
+		moves              []position
+	}{
+		{"bind only", "R\n1\n2\n3\n4\n0\n", "left", 14, 30, false, nil},
+		{"enter once", "216,22\n5\n5\n0\n", "left", 14, 30, false, []position{start}},
+		{"right clip", "R\n5\n", "right", 14, 30, true, nil},
+		{"top clip", "R\n5\n", "top", 25, 30, true, nil},
+		{"later stroke too high", "R\n5\n", "left", 14, 10, true, nil},
+		{"at upper limit", "R\n5\n", "left", 14, 22, true, nil},
+		{"other outside point", "215,22\n5\n", "left", 14, 30, true, nil},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			c := &sheetController{pos: work, build: "1.3a.20221114:", pins: "|Pn:XY"}
+			s, err := bindSheet(context.Background(), c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			job := sheetFile{Clip: sheetClip{tc.edge, tc.depth}, Strokes: [][]gridPoint{{{30, 30}, {40, tc.lastY}}}}
+			var out bytes.Buffer
+			err = sheetConsole(s, &job, strings.NewReader(tc.input), &out)
+			if (err != nil) != tc.reject || !reflect.DeepEqual(c.moves, tc.moves) {
+				t.Fatalf("moves %v, error %v\n%s", c.moves, err, out.String())
+			}
+		})
+	}
+}
+
 func TestSheetStopsOnChangedController(t *testing.T) {
 	for _, fault := range []string{"<Idle|WPos:1,0,0|Pn:X>", "<Alarm|WPos:1,0,0|Pn:XY>", "Grbl 1.3a", "<Idle|MPos:1,0,0|Pn:XY>", "<Run|WPos:25,0,0|Pn:XY>"} {
 		c := &sheetController{build: "1.3a.20221114:", pins: "|Pn:XY", fault: fault}

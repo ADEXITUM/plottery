@@ -162,19 +162,27 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 		}
 	}
 	fmt.Fprintf(out, "Соединение открыто. WPos %.3f, %.3f, %.3f. Входы Pn: %q.\n", s.current[0], s.current[1], s.current[2], s.expectedPins)
-	answer, err := ask("Ручка поднята. Введите её нынешние X,Y по напечатанной сетке в мм (пример: 100,150). Каретку после привязки оставьте под управлением агента. Enter — выход.")
+	answer, err := ask("Ручка поднята. Введите её нынешние X,Y по сетке в мм (пример: 100,150) или R, если каретка стоит у измеренного правого верхнего упора X216 Y22. Enter — выход.")
 	if err != nil || answer == "" {
 		return err
 	}
-	xy, err := numbers(answer, 2)
-	if err != nil {
-		return err
+	point := upperRightStop
+	if !strings.EqualFold(answer, "r") {
+		xy, err := numbers(answer, 2)
+		if err != nil {
+			return err
+		}
+		point = gridPoint{xy[0], xy[1]}
 	}
-	origin := sheetOrigin{grid: gridPoint{xy[0], xy[1]}, work: s.current}
-	if !job.Clip.allows(origin.grid) {
+	origin := sheetOrigin{grid: point, work: s.current}
+	if point == upperRightStop {
+		if err = job.checkRightApproach(); err != nil {
+			return err
+		}
+	} else if !job.Clip.allows(point) {
 		return errors.New("точка привязки попала за границу, на подставку или на зажим")
 	}
-	fmt.Fprintf(out, "Привязано: сетка %.1f, %.1f мм. Ctrl+C останавливает задание.\n", xy[0], xy[1])
+	fmt.Fprintf(out, "Привязано: сетка %.1f, %.1f мм. Ctrl+C останавливает задание.\n", point.X, point.Y)
 	progress := func(i int) {
 		if i%10 == 0 || i == len(job.Strokes) {
 			fmt.Fprintf(out, "Штрих %d/%d\n", i, len(job.Strokes))
@@ -183,12 +191,19 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 	var depth float64
 	for {
 		message := "1 — проба Z на месте, 2 — обвести лист поднятой ручкой, 4 — пробная линия 10 мм вправо от точки привязки, 5 — подъехать поднятой ручкой к первому штриху задания, 0 — выход"
+		if origin.grid == upperRightStop {
+			start := job.Strokes[0][0]
+			message = fmt.Sprintf("5 — въехать с упора поднятой ручкой к X %.2f, Y %.2f мм. Проверьте просвет над краем бумаги по пути. 0 — выход.", start.X, start.Y)
+		}
 		if depth != 0 {
 			message += "; 3 — написать лист"
 		}
 		action, err := ask(message)
 		if err != nil || action == "0" || action == "" {
 			return err
+		}
+		if origin.grid == upperRightStop && action != "5" {
+			continue
 		}
 		if err = s.checkPosition(); err != nil {
 			return err
