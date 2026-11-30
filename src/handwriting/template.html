@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f8fa">
+  <title>Plottery — подбор почерка</title>
+  <link rel="stylesheet" href="workshop.css">
+  <script defer src="runtime/priority.js"></script>
+  <script defer src="runtime/other.js"></script>
+  <script defer src="runtime/latin.js"></script>
+  <script defer src="runtime/symbols.js"></script>
+  <script defer src="runtime/ru-forms.js"></script>
+  <script defer src="runtime/latin-digit-forms.js"></script>
+  <script defer src="runtime/accents.js"></script>
+  <script defer src="runtime/variation.js"></script>
+  <script defer src="runtime/pen.js"></script>
+  <script defer src="runtime/profile.js"></script>
+  <script defer src="runtime/strokes.js"></script>
+  <script defer src="runtime/notebook.js"></script>
+  <script defer src="runtime/passages.js"></script>
+  <script defer src="runtime/guide.js"></script>
+  <script defer src="runtime/workshop.js"></script>
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+    <symbol id="nib" viewBox="0 0 24 24"><path d="m4 20 2.5-9L16 4l4 4-7 9.5L4 20Zm0 0 6.5-6.5M14 5.5l4.5 4.5"/><circle cx="11.5" cy="12.5" r="1.4"/></symbol>
+    <symbol id="sheet" viewBox="0 0 24 24"><path d="M7 3h12v18H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18m3-13h4m-4 4h4"/></symbol>
+    <symbol id="undo" viewBox="0 0 24 24"><path d="M8 5 3 10l5 5m-4-5h10a6 6 0 0 1 0 12" transform="translate(1 -2)"/></symbol>
+    <symbol id="save" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="adjust" viewBox="0 0 24 24"><path d="M4 7h7m4 0h5M4 17h3m4 0h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></symbol>
+    <symbol id="shuffle" viewBox="0 0 24 24"><path d="M4 8a8 8 0 0 1 14-2l2 3M20 4v5h-5M20 16a8 8 0 0 1-14 2l-2-3m0 5v-5h5"/></symbol>
+  </defs></svg>
+  <header><div class="bar">
+    <a class="brand" href="#workshop" aria-label="Plottery, подбор почерка"><span class="brand-mark"><svg><use href="#nib"/></svg></span>Plottery</a>
+    <nav aria-label="Разделы"><button id="work-tab" class="nav-active">Мастерская</button><button id="profile-tab">Мои формы</button></nav>
+    <span id="local-status" class="save-status" role="status">Локальный профиль</span>
+  </div></header>
+  <main id="workshop">
+    <div class="intro"><div><h1>Мастерская почерка</h1>
+    <p>Выберите свои формы букв и посмотрите, как они складываются в слова.</p></div>
+    <div class="intro-actions"><button id="start-notebook" class="primary">С чистого листа</button>
+    <button id="start-guide" class="quiet">Подобрать почерк</button>
+    <button id="undo-btn" class="quiet" disabled><svg><use href="#undo"/></svg>Отменить</button></div></div>
+    <div class="workspace">
+      <div class="left">
+        <section class="panel sample">
+          <div class="section-head"><h2><svg><use href="#sheet"/></svg>Образец письма</h2><button id="download" class="small-btn" title="Скачать штрихи без разлиновки"><svg><use href="#save"/></svg>SVG</button></div>
+          <div class="paper-frame"><div class="paper" id="paper" aria-label="Образец рукописного текста"></div></div>
+          <div class="paper-tools"><div class="switch"><button id="sample-mode" aria-pressed="true">Примеры</button><button id="custom-mode" aria-pressed="false">Свой текст</button></div>
+          <button class="text-btn" id="cycle"><svg><use href="#shuffle"/></svg>Другой образец</button></div>
+          <div id="text-editor" hidden><label for="custom-text">Текст образца</label><textarea id="custom-text" rows="3" maxlength="350"></textarea></div>
+          <p id="unsupported" class="note" role="status" hidden></p>
+        </section>
+        <section class="panel params"><div class="section-head"><h2><svg><use href="#adjust"/></svg>Характер письма</h2>
+          <button id="rewrite" class="small-btn" title="Переписать этот текст с другими случайными отклонениями"><svg><use href="#shuffle"/></svg>Переписать</button></div>
+          <div class="sliders">
+          <label>Небрежность <output for="roughness" id="roughness-val"></output><input id="roughness" type="range" min="0" max="100"></label>
+          <label title="Средний промежуток в процентах от высоты строчной буквы">Интервал букв <output for="spacing" id="spacing-val"></output><input id="spacing" type="range" min="0" max="80"></label>
+          <label>Наклон <output for="slant" id="slant-val"></output><input id="slant" type="range" min="-8" max="22"></label>
+          <label>Размер букв <output for="size" id="size-val"></output><input id="size" type="range" min="80" max="120"></label>
+          <label>Связность <output for="joins" id="joins-val"></output><input id="joins" type="range" min="0" max="100" step="5"></label></div>
+        </section>
+      </div>
+      <section class="panel picker">
+        <div class="section-head"><h2>Начертания</h2><span class="count" id="count"></span></div>
+        <div class="progress"><i id="progress-fill"></i></div>
+        <div class="switch groups" id="groups" role="group" aria-label="Набор символов"><button data-group="ru">Кириллица</button><button data-group="latin">Латиница</button><button data-group="digits">Цифры</button><button data-group="signs">Знаки</button></div>
+        <div class="switch cases" id="cases"><button id="upper">Заглавные</button><button id="lower">Строчные</button></div>
+        <div id="alphabet" class="alphabet" role="group" aria-label="Выбор символа"></div>
+        <div class="rule"></div>
+        <h3 id="question"></h3><p class="hint" id="form-hint">Можно выбрать обе формы.</p>
+        <div id="cards" class="cards"></div>
+        <button class="missing" id="missing" aria-pressed="false">Ни одна не подходит</button>
+        <button class="primary" id="next">Следующая буква</button>
+      </section>
+    </div>
+  </main>
+  <dialog id="profile"><div class="modal-head"><h2>Мои формы</h2><button id="close-profile" aria-label="Закрыть">×</button></div>
+    <p id="profile-summary"></p><div id="profile-list"></div><button class="primary" id="continue">Продолжить подбор</button>
+  </dialog>
+  <dialog id="notebook" aria-labelledby="notebook-title">
+    <div class="modal-head"><h2 id="notebook-title">Свой почерк с чистого листа</h2><button id="notebook-close" aria-label="Закрыть">×</button></div>
+    <p>Введите короткую фразу и напишите её буквы мышью, пером или пальцем. Повторяющуюся букву достаточно написать один раз.</p>
+    <div class="notebook-columns">
+      <section><label for="notebook-text">Ваша фраза</label><textarea id="notebook-text" rows="2" maxlength="350"></textarea>
+        <div id="notebook-paper" class="guide-paper"></div>
+        <p id="notebook-progress" class="hint"></p><div id="notebook-letters" aria-label="Символы фразы"></div>
+        <button id="notebook-export" class="small-btn">Скачать SVG</button>
+      </section>
+      <section><h3 id="notebook-letter"></h3>
+        <p class="hint">Пишите по синей линии. Верхний пунктир — высота заглавной, нижний — строчной.</p>
+        <svg id="notebook-pad" xmlns="http://www.w3.org/2000/svg" viewBox="0 -44 78 60" aria-label="Поле для письма">
+          <path d="M0 -34H78 M0 -20H78" stroke="#cad1dc" stroke-width=".32" stroke-dasharray="1.5 1"/>
+          <path d="M0 0H78" stroke="#748bc6" stroke-width=".45"/>
+          <g id="notebook-ink" fill="none" stroke="#253e7b" stroke-width="1.55" stroke-linejoin="round" stroke-linecap="round"></g>
+        </svg>
+        <div class="notebook-tools"><button class="small-btn" id="notebook-undo">Отменить штрих</button><button class="small-btn" id="notebook-clear">Очистить поле</button></div>
+        <button id="notebook-keep" class="primary">Запомнить букву</button>
+        <p id="notebook-status" class="hint" role="status"></p>
+      </section>
+    </div>
+  </dialog>
+  <dialog id="guide" aria-labelledby="guide-title"><div class="modal-head">
+    <h2 id="guide-title" tabindex="-1">Подбор почерка</h2>
+    <button id="guide-close" aria-label="Закрыть подбор без сохранения" title="Закрыть без сохранения">×</button></div>
+    <p class="guide-hint" id="guide-hint"></p><div id="guide-body"></div>
+    <div id="guide-controls"></div><div class="guide-footer"><button id="guide-back" class="text-btn">Назад</button><span id="guide-count"></span></div>
+  </dialog>
+</body>
+</html>

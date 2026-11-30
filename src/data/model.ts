@@ -1,0 +1,60 @@
+import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types'
+
+export type Theme = 'apricot' | 'tide'
+export type Mode = 'write' | 'scan' | 'plot'
+export type Ruling = 'ruled' | 'narrow' | 'grid' | 'dots' | 'plain'
+export type Alignment='left'|'center'|'right'
+export type ObjectMode='flow'|'wrap'|'front'|'behind'
+export type ClampEdge='top'|'bottom'|'left'|'right'|'none'
+export type GridDirection='left'|'right'|'up'|'down'
+export interface PointMm {x:number;y:number}
+export interface BedProfile {edge:ClampEdge;depth:number;axes?:Partial<Record<'x'|'y',GridDirection>>;rulerOffset?:PointMm|null}
+export interface PaperMargins {left:number;right:number;top:number;bottom:number}
+export interface BedPlacement extends PointMm {rotated:boolean;anchor?:'firstLine'}
+export interface ObjectBox {x:number;y:number;width:number;height:number;page:number}
+type Placement = {id:string; after:number|null; mode?:ObjectMode; width?:number; height?:number; position?:{page:number;x:number;y:number}}
+export type MathBlock = Placement & (
+  {kind:'fraction'; numerator:string; denominator:string} |
+  {kind:'graph'; points:string}
+)
+export interface DiagramNode {id:string; label:string; x:number; y:number}
+export interface DiagramEdge {id:string; from:string; to:string; arrow:boolean}
+export type DiagramBlock = Placement & {kind:'diagram'; nodes:DiagramNode[]; edges:DiagramEdge[]}
+export type SketchMark = {transform:string} & (
+  {kind:'stroke'; d:string} | {kind:'label'; text:string; x:number; y:number; size:number; width:number; align:number}
+)
+export type SketchContent = {elements:readonly ExcalidrawElement[]; width:number; height:number; marks:SketchMark[]}
+export type PenPoint = [number,number]
+export type TracedDrawing = {source:'image';width:number;height:number;strokes:PenPoint[][]}
+export type Drawing = SketchContent | TracedDrawing
+export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
+export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
+export interface Glyph {w:number;strokes:string[]}
+export interface LetterDocument {
+  title: string; text: string; format: 'a4' | 'a5'; orientation: 'portrait' | 'landscape'
+  ruling: Ruling; ink: 'blue' | 'dark' | 'marker'; strength: number; scanSeed: number
+  blocks: DocumentBlock[]
+  alignments?:Alignment[]
+  margins?:PaperMargins
+  bedPlacement?:BedPlacement
+}
+export interface Hand {
+  slant: number; joins: number; roughness: number; spacing: number; size: number; seed: number
+  forms: Record<string, number[] | null>; locked: string[]; family?: string
+  review?: {status: string; preference?: string; refinements?: number}
+}
+export interface Notebook {text: string; letters: Record<string, [number,number][][]>}
+export interface Records {
+  document: LetterDocument
+  handwriting: {hand: Hand; notebook: Notebook; libraryOnly?:string[]; passages: Record<'ru'|'en',number>}
+  user: {name: string; theme: Theme; onboarded: boolean; bed?:BedProfile}
+}
+export const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
+export const defaultText = 'Маша, привет!\n\nСегодня мы вышли к реке раньше обычного. На том берегу ещё лежал туман, а у моста уже было солнце.\n\nЯ взял с собой тетрадь в клетку. Вечером покажу тебе рисунок.\n\nДо встречи!\nМиша'
+export function blankState(): Records {
+  return {
+    document:{title:'Письмо у реки',text:defaultText,format:'a4',orientation:'portrait',ruling:'ruled',ink:'blue',strength:52,scanSeed:randomSeed(),blocks:[]},
+    handwriting:{hand:{family:'round',slant:8,joins:95,roughness:18,spacing:15,size:100,seed:17,forms:{},locked:[]},notebook:{text:'Мама',letters:{}},passages:{ru:0,en:0}},
+    user:{name:'',theme:matchMedia('(prefers-color-scheme: dark)').matches?'tide':'apricot',onboarded:false},
+  }
+}

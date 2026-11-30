@@ -1,0 +1,128 @@
+import type {BedPlacement,BedProfile,GridDirection,PaperMargins,PointMm} from '../data/model'
+
+export const bed={w:210,h:300,grid:10} as const
+export const standardClamp:BedProfile={edge:'left',depth:14}
+// The fixed stand occupies the first two grid columns, even without the clip.
+export const stand={x:0,y:0,w:20,h:bed.h} as const
+export const notebookStart={x:stand.w+5,y:10}
+// Each axis has its own ruler mark and distance from the manual upper-left stop, in mm.
+const horizontal={ruler:bed.w,corner:202},vertical={ruler:30,corner:62}
+export const btWriterOffset={x:horizontal.corner-horizontal.ruler,y:vertical.corner-vertical.ruler}
+export interface Size {w:number;h:number}
+export interface Rect extends Size {x:number;y:number}
+
+export function rulerOffset(profile:BedProfile) {
+  return profile.rulerOffset===undefined?btWriterOffset:profile.rulerOffset??undefined
+}
+
+const vectors:Record<GridDirection,readonly [number,number]>={right:[1,0],left:[-1,0],up:[0,-1],down:[0,1]}
+export function trialPoints(trial:'x'|'y'|'square',axes:BedProfile['axes']) {
+  // The example BtWriter moved right on +X and down on +Y, viewed with the clamp on the left.
+  const dx=vectors[axes?.x??(axes?.y==='left'||axes?.y==='right'?'down':'right')]
+  const dy=vectors[axes?.y??(dx[1]?'right':'down')]
+  const stops=trial==='x'?[[0,0],[2,0],[0,0]]:trial==='y'?[[0,0],[0,2],[0,0]]:[[0,0],[20,0],[20,20],[0,20],[0,0]]
+  return stops.map(([x,y])=>[100+dx[0]*x+dy[0]*y,150+dx[1]*x+dy[1]*y])
+}
+export function observeDirection(profile:BedProfile,axis:'x'|'y',direction:GridDirection|''):BedProfile {
+  const axes={...profile.axes},other=axis==='x'?'y':'x',previous=axes[other]
+  if(direction) {
+    axes[axis]=direction
+    if(previous && Math.abs(vectors[direction][0])===Math.abs(vectors[previous][0])) delete axes[other]
+  } else delete axes[axis]
+  return {...profile,axes}
+}
+
+export function freeArea(profile:BedProfile):Rect {
+  const {edge,depth}=profile
+  const left=edge==='left'?Math.max(stand.w,depth):stand.w
+  return {
+    x:left,y:edge==='top'?depth:0,
+    w:bed.w-left-(edge==='right'?depth:0),
+    h:bed.h-(edge==='top'||edge==='bottom'?depth:0)
+  }
+}
+export function placementProblem(bounds:Rect|undefined,sheet:Size,placement:BedPlacement,profile:BedProfile):string {
+  if(!bounds) return 'На этом листе ещё нет штрихов.'
+  const area=onBed(bounds,sheet,placement)
+  if(!contains({x:0,y:0,...bed},area)) return 'Границы штрихов выходят за сетку.'
+  if(area.x<=stand.w+.001) return 'Штрихи заходят в зону подставки. Сдвиньте их правее 20 мм по сетке.'
+  const clip=clampStrip(profile)
+  if(clip&&overlaps(clip,area)) return 'Границы штрихов заходят в полосу зажима.'
+  const offset=rulerOffset(profile)
+  if(offset && (area.x+offset.x<0||area.y+offset.y<0)) return 'Часть штрихов выше или левее стартового угла каретки.'
+  return ''
+}
+export function clampStrip(profile:BedProfile):Rect|undefined {
+  const d=profile.depth
+  switch(profile.edge) {
+    case 'left':return {x:0,y:0,w:d,h:bed.h}
+    case 'right':return {x:bed.w-d,y:0,w:d,h:bed.h}
+    case 'top':return {x:0,y:0,w:bed.w,h:d}
+    case 'bottom':return {x:0,y:bed.h-d,w:bed.w,h:d}
+  }
+}
+export function centered(sheet:Size,rotated=sheet.w>bed.w&&sheet.h<=bed.w):BedPlacement {
+  return {rotated,x:(bed.w-(rotated?sheet.h:sheet.w))/2,y:(bed.h-(rotated?sheet.w:sheet.h))/2}
+}
+export function onBed(r:Rect,sheet:Size,p:BedPlacement):Rect {
+  return p.rotated?{x:p.x+sheet.h-r.y-r.h,y:p.y+r.x,w:r.h,h:r.w}:{...r,x:p.x+r.x,y:p.y+r.y}
+}
+export function firstLineOnRuler(sheet:Size,placement:BedPlacement,local:PointMm):PointMm {
+  const {x,y}=onBed({...local,w:0,h:0},sheet,placement)
+  return {x,y}
+}
+export function marginsAtRulerPoint(sheet:Size,p:BedPlacement,target:PointMm,previous:PaperMargins,ascender:number):PaperMargins|undefined {
+  const x=target.x-p.x,y=target.y-p.y
+  const left=p.rotated?y:x,top=(p.rotated?sheet.h-x:y)-ascender
+  if(left<0||top<0||sheet.w-left-previous.right<24||sheet.h-top-previous.bottom<24) return
+  return {...previous,left,top}
+}
+// In physical right/down millimetres. The printed origin can lie on either side of the pen.
+export function fromCarriageCorner(point:PointMm,offset:PointMm):PointMm {
+  return {x:point.x+offset.x,y:point.y+offset.y}
+}
+export function sheetTransform(sheet:Size,p:BedPlacement) {
+  return p.rotated?'translate('+(p.x+sheet.h)+' '+p.y+') rotate(90)':'translate('+p.x+' '+p.y+')'
+}
+export function contains(outer:Rect,inner:Rect) {
+  const epsilon=.001
+  return inner.x>=outer.x-epsilon&&inner.y>=outer.y-epsilon&&
+    inner.x+inner.w<=outer.x+outer.w+epsilon&&inner.y+inner.h<=outer.y+outer.h+epsilon
+}
+export function overlaps(a:Rect,b:Rect) {
+  return a.x<=b.x+b.w && b.x<=a.x+a.w && a.y<=b.y+b.h && b.y<=a.y+a.h
+}
+export function fitMargins(sheet:Size,p:BedPlacement,free:Rect,current:PaperMargins):PaperMargins|undefined {
+  // One further millimetre inside the marked limits keeps the nominal text
+  // area away from the clip. Free objects are checked against the actual ink.
+  const x=free.x+1-p.x,y=free.y+1-p.y,w=free.w-2,h=free.h-2
+  const rect=p.rotated?{x:y,y:sheet.h-x-w,w:h,h:w}:{x,y,w,h}
+  const m={
+    left:Math.max(current.left,Math.ceil(rect.x)),top:Math.max(current.top,Math.ceil(rect.y)),
+    right:Math.max(current.right,Math.ceil(sheet.w-rect.x-rect.w)),
+    bottom:Math.max(current.bottom,Math.ceil(sheet.h-rect.y-rect.h))
+  }
+  if(sheet.w-m.left-m.right>=24&&sheet.h-m.top-m.bottom>=24) return m
+}
+
+// Conservative per-path bounds in page millimetres including modelled pen
+// thickness. The SVG must be attached for nested transform matrices to exist.
+export function inkBounds(host:SVGGElement):Rect|undefined {
+  const matrix=host.getScreenCTM()
+  if(!matrix) return
+  const inverse=matrix.inverse()
+  let x0=Infinity,y0=Infinity,x1=-Infinity,y1=-Infinity
+  for(const path of host.querySelectorAll('path')) {
+    if(!path.getAttribute('d')) continue
+    const m=path.getScreenCTM()
+    if(!m) continue
+    const t=inverse.multiply(m),b=path.getBBox()
+    const radius=(parseFloat(getComputedStyle(path).strokeWidth)||0)/2
+    const padX=radius*Math.hypot(t.a,t.c),padY=radius*Math.hypot(t.b,t.d)
+    for(const x of [b.x,b.x+b.width]) for(const y of [b.y,b.y+b.height]) {
+      const tx=t.a*x+t.c*y+t.e,ty=t.b*x+t.d*y+t.f
+      x0=Math.min(x0,tx-padX);x1=Math.max(x1,tx+padX);y0=Math.min(y0,ty-padY);y1=Math.max(y1,ty+padY)
+    }
+  }
+  if(Number.isFinite(x0)) return {x:x0,y:y0,w:x1-x0,h:y1-y0}
+}

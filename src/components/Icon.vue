@@ -1,0 +1,19 @@
+<script setup lang="ts">
+defineProps<{name:'pen'|'page'|'scan'|'plot'|'user'|'sun'|'moon'|'download'|'back'|'next'|'diagram'|'graph'|'fraction'|'insert'|'image'}>()
+const paths={
+  image:'M3 4h18v16H3z M3 16l5-5 4 4 4-6 5 6 M8 8h.1',
+  diagram:'M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h5m-2-2 2 2-2 2',
+  fraction:'M4 12h16 M10 5l2-2v5m-2 0h4 M10 17q1-3 4-1c1 2-2 3-4 5h5',
+  graph:'M4 3v17h17 M6 15l5-6 4 3 5-7',
+  insert:'M4 4h6v6H4z M14 4h6v6h-6z M4 14h6v6H4z M14 17h7m-3.5-3.5v7',
+  pen:'m4 17 1-4L15.5 2.5l4 4L9 17l-5 1Zm9-12 4 4M4 21h16',
+  page:'M6 3h9l4 4v14H6z M14 3v5h5 M9 12h7m-7 4h7',
+  scan:'M3 8V4h4m10 0h4v4M3 16v4h4m10 0h4v-4M2 12h20',
+  plot:'M4 5h16v8H4z M7 13v7h10v-7 M9 8h6m-3 0v3',
+  user:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM4 21c0-9 16-9 16 0',
+  sun:'M16 12a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  moon:'M20.5 14A9 9 0 0 1 10 3a9 9 0 1 0 10.5 11Z',
+  download:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',back:'m14 5-7 7 7 7',next:'m10 5 7 7-7 7'
+}
+</script>
+<template><svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path :d="paths[name]"/></svg></template>

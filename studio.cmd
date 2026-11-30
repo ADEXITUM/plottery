@@ -1,0 +1,20 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+where npm.cmd >nul 2>nul
+if errorlevel 1 set "PATH=%LOCALAPPDATA%\Plottery\toolchain\node-v24.14.0-win-x64;%PATH%"
+where npm.cmd >nul 2>nul
+if errorlevel 1 (
+  echo Install Node.js 24 LTS and run this command again.
+  exit /b 1
+)
+if not exist "node_modules\vite\package.json" (
+  call npm ci --no-audit --no-fund
+  if errorlevel 1 exit /b 1
+)
+if "%~1"=="" (
+  call npm run dev
+) else (
+  call npm run "%~1"
+)
+exit /b %errorlevel%
