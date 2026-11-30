@@ -112,12 +112,13 @@ func (o sheetOrigin) target(p gridPoint, z float64) position {
 	return position{o.work[0] + p.X - o.grid.X, o.work[1] + p.Y - o.grid.Y, o.work[2] + z}
 }
 
+const sheetFeed = 600
+
 // Depth zero rehearses the full page with the pen raised; no Z movement.
 func (s *sheetSession) follow(job *sheetFile, origin sheetOrigin, depth float64, progress func(int)) error {
 	if !job.Clip.allows(origin.grid) {
 		return errors.New("точка привязки вне свободной части сетки")
 	}
-	const sheetFeed = 600
 	for i, line := range job.Strokes {
 		if err := s.move(origin.target(line[0], 0), sheetFeed); err != nil {
 			return err

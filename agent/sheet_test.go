@@ -179,6 +179,27 @@ func TestCalibrationLine(t *testing.T) {
 	}
 }
 
+func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
+	c := &sheetController{pos: position{74, -79, 1}, build: "1.3a.20221114:"}
+	s, err := bindSheet(context.Background(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{30, 10}, {31, 10}}}}
+	var out bytes.Buffer
+	if err = sheetConsole(s, &job, strings.NewReader("40,20\n5\n5\n4\n2\n1\n3\n0\n"), &out); err != nil {
+		t.Fatal(err)
+	}
+	start := position{64, -89, 1}
+	want := []position{
+		start, {64, -89, 3}, {74, -89, 3}, {74, -89, 1}, start,
+		{64, -89, 3}, {65, -89, 3}, {65, -89, 1}, start,
+	}
+	if !reflect.DeepEqual(c.moves, want) {
+		t.Fatalf("moves %v\n%s", c.moves, out.String())
+	}
+}
+
 func TestSheetStopsOnChangedController(t *testing.T) {
 	for _, fault := range []string{"<Idle|WPos:1,0,0|Pn:X>", "<Alarm|WPos:1,0,0|Pn:XY>", "Grbl 1.3a", "<Idle|MPos:1,0,0|Pn:XY>", "<Run|WPos:25,0,0|Pn:XY>"} {
 		c := &sheetController{build: "1.3a.20221114:", pins: "|Pn:XY", fault: fault}

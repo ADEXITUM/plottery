@@ -182,7 +182,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 	}
 	var depth float64
 	for {
-		message := "1 — проба Z на месте, 2 — обвести лист поднятой ручкой, 4 — пробная линия 10 мм вправо от точки привязки, 0 — выход"
+		message := "1 — проба Z на месте, 2 — обвести лист поднятой ручкой, 4 — пробная линия 10 мм вправо от точки привязки, 5 — подъехать поднятой ручкой к первому штриху задания, 0 — выход"
 		if depth != 0 {
 			message += "; 3 — написать лист"
 		}
@@ -194,6 +194,13 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			return err
 		}
 		switch action {
+		case "5":
+			start := job.Strokes[0][0] // loadSheet validated every point and the pen-up travel area.
+			if err = s.move(origin.target(start, 0), sheetFeed); err != nil {
+				return err
+			}
+			origin = sheetOrigin{grid: start, work: s.current}
+			fmt.Fprintf(out, "У первого штриха. Точка привязки теперь X %.2f, Y %.2f мм по сетке.\n", start.X, start.Y)
 		case "1", "4":
 			depth = 0
 			lineEnd := gridPoint{X: origin.grid.X + 10, Y: origin.grid.Y}
