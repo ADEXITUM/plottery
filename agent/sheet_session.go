@@ -52,7 +52,7 @@ func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
 	if err = s.checkSettings(true); err != nil {
 		return nil, err
 	}
-	bound := &sheetSession{trialSession: s, current: st.pos, travelFeed: 1800, writeFeed: 1200}
+	bound := &sheetSession{trialSession: s, current: st.pos, travelFeed: 3000, writeFeed: 1800}
 	if err = bound.checkPosition(); err != nil {
 		return nil, err
 	}
@@ -217,7 +217,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 		}
 		switch action {
 		case "6":
-			raw, err := ask("Введите две целые скорости в мм/мин через запятую: переезд,письмо. Например, 1800,1200. Enter — оставить текущие.")
+			raw, err := ask("Введите две целые скорости в мм/мин через запятую: переезд,письмо. Например, 3000,1800. Enter — оставить текущие.")
 			if err != nil {
 				return err
 			}

@@ -184,7 +184,7 @@ func TestSheetSpeeds(t *testing.T) {
 		name, menu    string
 		travel, write int
 	}{
-		{"defaults", "", 1800, 1200},
+		{"defaults", "", 3000, 1800},
 		{"custom", "6\n2400,900\n", 2400, 900},
 		{"invalid keeps both", "6\n2400,900\n6\n1600,5001\n6\n900.5,600\n6\nwrong\n", 2400, 900},
 	} {
