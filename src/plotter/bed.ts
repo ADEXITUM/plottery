@@ -1,5 +1,6 @@
-import type {BedPlacement,BedProfile,GridDirection,LetterDocument,PaperMargins,PointMm} from '../data/model'
-import {notebookRedField} from '../data/notebook-paper'
+import type {BedPlacement,BedProfile,GridDirection,PaperMargins,PointMm} from '../data/model'
+import type {PagePaper} from './notebook-layout'
+import {frameInsets,notebookRedField} from '../data/notebook-paper'
 import {ascender,lineBoxHeight} from '../rendering/margins'
 import model from '../../agent/bed-model.json'
 
@@ -48,9 +49,14 @@ export function freeArea(profile:BedProfile):Rect {
     h:bed.h-top-(edge==='bottom'?depth:0)
   }
 }
-export function placementProblem(bounds:Rect|undefined,sheet:Size,placement:BedPlacement,profile:BedProfile,page?:LetterDocument):string {
+export function placementProblem(bounds:Rect|undefined,sheet:Size,placement:BedPlacement,profile:BedProfile,page?:PagePaper):string {
+  if(page?.placementIssue)return page.placementIssue
   if(!bounds) return 'На этом листе ещё нет штрихов.'
   if(!contains({x:0,y:0,...sheet},bounds)) return 'Штрихи выходят за границы листа. Проверьте размер тетради и поля.'
+  if(page?.notebookLayout==='upright'&&page.frame) {
+    const f=frameInsets(page,page.firstPageSide??'left')
+    if(!contains({x:f.left,y:f.top,w:sheet.w-f.left-f.right,h:sheet.h-f.top-f.bottom},bounds))return 'Штрихи выходят за рамку страницы.'
+  }
   const field=page&&notebookRedField(page)
   if(field&&field.width>0&&(field.side==='left'?bounds.x<=field.x+.19:bounds.x+bounds.w>=field.x-.19))
     return 'Штрихи заходят на красное поле тетради. Проверьте ширину поля и положение надписей или рисунков.'

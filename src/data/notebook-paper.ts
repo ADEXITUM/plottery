@@ -1,4 +1,4 @@
-import type {CellGrid,LetterDocument,NotebookPaper,NotebookProfile,PaperMargins} from './model'
+import type {CellGrid,LetterDocument,NotebookPaper,NotebookProfile,PaperMargins,PointMm} from './model'
 
 export const defaultGrid:CellGrid={width:5,height:5,left:0,top:0}
 export type PageSide='left'|'right'
@@ -19,6 +19,11 @@ export function notebookSide(doc:LetterDocument,index:number):PageSide {
 export function redMargin(doc:NotebookPaper,side:PageSide) {
   const oldUpright=doc.bedPlacement?.rotated===false&&doc.margins?Math.max(0,doc.margins.right-1.5):18
   return doc.spread?.outerMargins?.[side==='left'?'lower':'upper']??doc.redMarginMm??doc.spread?.outerMargin??oldUpright
+}
+// Physical print adjustment in page coordinates (+X right, +Y down).
+export function printOffset(paper:NotebookPaper,side:PageSide):PointMm {
+  const offset=paper.printOffsets?.[side]
+  return offset&&Number.isFinite(offset.x)&&Number.isFinite(offset.y)?offset:{x:0,y:0}
 }
 // All dimensions here are page-local, before the rotation onto the plotter bed.
 export function notebookRedField(doc:LetterDocument) {
@@ -77,12 +82,12 @@ export function selectedNotebook(doc:LetterDocument,profiles:NotebookProfile[]|u
 }
 // Profiles only own physical paper settings. Each document edits its own copy.
 export function snapshotPaper(doc:LetterDocument):NotebookPaper {
-  const {orientation,notebookSize,notebookLayout,frame,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm}=doc
-  return JSON.parse(JSON.stringify({orientation,notebookSize,notebookLayout,frame,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm}))
+  const {orientation,notebookSize,notebookLayout,frame,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm,printOffsets}=doc
+  return JSON.parse(JSON.stringify({orientation,notebookSize,notebookLayout,frame,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm,printOffsets}))
 }
 export function applyPaper(doc:LetterDocument,paper:NotebookPaper,id?:string) {
   Object.assign(doc,{format:'notebook',notebookProfileId:id,notebookSize:undefined,notebookLayout:undefined,frame:undefined,cellGrid:undefined,
-    ruledStep:undefined,spread:undefined,margins:undefined,bedPlacement:undefined,redMarginMm:undefined},JSON.parse(JSON.stringify(paper)))
+    ruledStep:undefined,spread:undefined,margins:undefined,bedPlacement:undefined,redMarginMm:undefined,printOffsets:undefined},JSON.parse(JSON.stringify(paper)))
 }
 
 function measured(v:number|undefined,min:number,max:number,fallback:number) {

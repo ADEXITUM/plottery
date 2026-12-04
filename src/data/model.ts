@@ -41,6 +41,7 @@ export interface LetterDocument {
   handwritingPercent?:number
   firstPageSide?:'left'|'right'
   redMarginMm?:number
+  printOffsets?:Partial<Record<'left'|'right',PointMm>>
   title: string; text: string; format: 'a4' | 'a5' | 'notebook'; orientation: 'portrait' | 'landscape'
   notebookSize?:{w:number;h:number}
   notebookLayout?:'upright'
@@ -55,7 +56,7 @@ export interface LetterDocument {
   bedPlacement?:BedPlacement
   spread?:{side:'upper'|'lower';alignToBody?:boolean;foldY:number;firstRuleX:number;outerMargin:number;widths?:Partial<Record<'upper'|'lower',number>>;outerMargins?:Partial<Record<'upper'|'lower',number>>;sideMargins?:Partial<Record<'upper'|'lower',Partial<PaperMargins>>>}
 }
-export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'notebookLayout'|'frame'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'>
+export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'notebookLayout'|'frame'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'|'printOffsets'>
 export interface NotebookProfile {id:string;name:string;paper:NotebookPaper}
 export interface Hand {
   slant: number; joins: number; roughness: number; spacing: number; size: number; seed: number

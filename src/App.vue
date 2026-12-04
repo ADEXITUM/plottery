@@ -16,6 +16,7 @@ import BlockEditor from './editor/BlockEditor.vue'
 import PaperMargins from './editor/PaperMargins.vue'
 import CellMeasurements from './editor/CellMeasurements.vue'
 import FirstNotebookPage from './editor/FirstNotebookPage.vue'
+import PrintAlignment from './editor/PrintAlignment.vue'
 import NotebookProfiles from './editor/NotebookProfiles.vue'
 import {placeSpread} from './plotter/notebook-layout'
 import {notebookPlacement,defaultBed} from './plotter/bed'
@@ -139,7 +140,7 @@ function changePaperFormat(event:Event) {
   const value=(event.target as HTMLSelectElement).value
   const upright=value==='a4-notebook'
   const format=upright?'notebook':value as LetterDocument['format']
-  updatePaper({format,notebookLayout:upright?'upright':undefined,frame:undefined,bedPlacement:undefined,spread:undefined,
+  updatePaper({format,notebookLayout:upright?'upright':undefined,frame:undefined,bedPlacement:undefined,spread:undefined,printOffsets:undefined,
     ...(upright?{orientation:'portrait',notebookSize:{w:210,h:297},ruling:'grid',cellGrid:doc.cellGrid??defaultGrid}:
       format==='notebook'&&doc.notebookLayout==='upright'?{notebookSize:{w:148,h:208.5}}:{})})
 }
@@ -333,6 +334,7 @@ async function download(all=false) {
         </div></details>
         <p v-if="measurementError" role="alert" class="warning">{{measurementError}}</p>
         <PaperMargins v-if="!pageGrid(pageDoc)" :doc="doc" :bed="user.bed"/>
+        <PrintAlignment v-if="doc.format==='notebook'" :doc="doc" :side="notebookSide(doc,pageIndex)" :profile="paperProfile"/>
         </div>
         <a class="mobile-jump back-to-sheet" href="#sheet-view">К листу</a>
       </section>

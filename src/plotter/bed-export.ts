@@ -1,6 +1,17 @@
 import type {BedPlacement,BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
+import {printOffset} from '../data/notebook-paper'
 import {bed,fromCarriageCorner,sheetTransform,inkBounds,placementProblem,rulerOffset,type Size} from './bed'
+
+// Keep the host in page coordinates so bounds include the print adjustment.
+export function setPlotterInk(host:SVGGElement,pages:DocumentPages,index:number) {
+  const page=pages.paper(index),flow=pages.flow(index)
+  if(page.format==='notebook') {
+    const {x,y}=printOffset(page,page.firstPageSide??'left')
+    if(x||y)flow.setAttribute('transform','translate('+x+' '+y+')')
+  }
+  host.replaceChildren(flow)
+}
 
 // SVG millimetres are measured from the manual reference corner, with Y down.
 export function cornerSvg(pages:DocumentPages,index:number,sheet:Size,placement:BedPlacement,profile:BedProfile) {
@@ -10,7 +21,8 @@ export function cornerSvg(pages:DocumentPages,index:number,sheet:Size,placement:
   const end=fromCarriageCorner({x:bed.w,y:bed.h},offset)
   svg.setAttribute('width',end.x+'mm');svg.setAttribute('height',end.y+'mm')
   svg.setAttribute('viewBox','0 0 '+end.x+' '+end.y)
-  const ink=pages.flow(index)
+  const ink=document.createElementNS('http://www.w3.org/2000/svg','g')
+  setPlotterInk(ink,pages,index)
   ink.setAttribute('stroke','#26343d')
   ink.setAttribute('transform',sheetTransform(sheet,{...placement,...fromCarriageCorner(placement,offset)}))
   svg.append(ink)

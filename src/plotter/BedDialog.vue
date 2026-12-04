@@ -6,12 +6,12 @@ import {asBlob,rowY,size,rulingStep} from '../rendering/pages'
 import {basename,saveBlob} from '../rendering/exports'
 import {paperMargins} from '../rendering/margins'
 import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
-import {cornerSvg} from './bed-export'
+import {cornerSvg,setPlotterInk} from './bed-export'
 import {sheetJob} from './sheet-job'
 import RulerCalibration from './RulerCalibration.vue'
 import {notebookRedLineX,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
-import {frameInsets,notebookRedField,notebookSide,pageGrid,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
+import {notebookRedField,notebookSide,pageGrid,printOffset,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
 import PrintStatus from './PrintStatus.vue'
@@ -30,7 +30,11 @@ const paperProfile=computed(()=>selectedNotebook(props.doc,props.user.notebooks)
 const sheet=computed(()=>size(pageDoc.value)),placement=computed(()=>pageDoc.value.bedPlacement??centered(sheet.value))
 const margins=computed(()=>paperMargins(pageDoc.value,sheet.value.w,sheet.value.h))
 const localStart=computed(()=>({x:margins.value.left,y:rowY(0,pageDoc.value)}))
-const start=computed(()=>firstLineOnRuler(sheet.value,placement.value,localStart.value))
+const start=computed(()=>{
+  const page=pageDoc.value
+  const delta=page.format==='notebook'?printOffset(page,page.firstPageSide??'left'):{x:0,y:0}
+  return firstLineOnRuler(sheet.value,placement.value,{x:localStart.value.x+delta.x,y:localStart.value.y+delta.y})
+})
 const enteringStart=computed(()=>placement.value.anchor==='firstLine')
 const reading=computed(()=>enteringStart.value?start.value:placement.value)
 const placementError=ref('')
@@ -68,15 +72,7 @@ function setRedLine(e:Event) {
   const x=number(e,redLineX.value,left,right)
   props.doc.redMarginMm=notebookSide(props.doc,props.index)==='left'?x-left:right-x
 }
-const problem=computed(()=>{
-  const page=pageDoc.value
-  if(page.placementIssue)return page.placementIssue
-  if(page.notebookLayout==='upright'&&bounds.value&&page.frame){
-    const f=frameInsets(page,page.firstPageSide??'left')
-    if(!contains({x:f.left,y:f.top,w:sheet.value.w-f.left-f.right,h:sheet.value.h-f.top-f.bottom},bounds.value))return 'Штрихи выходят за рамку страницы.'
-  }
-  return placementProblem(bounds.value,sheet.value,placement.value,profile.value,page)
-})
+const problem=computed(()=>placementProblem(bounds.value,sheet.value,placement.value,profile.value,pageDoc.value))
 const sheetReady=computed(()=>!problem.value&&!props.pages.issues.length&&!props.pages.absent.length)
 const canExport=computed(()=>!!offset.value&&sheetReady.value)
 const fitted=computed(()=>fitMargins(sheet.value,placement.value,free.value,margins.value))
@@ -215,7 +211,9 @@ function move(k:'x'|'y',e:Event) {
     else props.doc.bedPlacement={...placement.value,[k]:v}
     return
   }
-  const m=marginsAtRulerPoint(sheet.value,placement.value,{...start.value,[k]:v},margins.value)
+  const target=firstLineOnRuler(sheet.value,placement.value,localStart.value)
+  target[k]+=v-start.value[k]
+  const m=marginsAtRulerPoint(sheet.value,placement.value,target,margins.value)
   if(m) setTextMargins(props.doc,m)
   else {
     const input=e.target as HTMLInputElement
@@ -239,7 +237,7 @@ function fit() {
 }
 watchEffect(()=>{
   if(!ink.value) return
-  ink.value.replaceChildren(props.pages.flow(props.index))
+  setPlotterInk(ink.value,props.pages,props.index)
   bounds.value=inkBounds(ink.value)
 },{flush:'post'})
 

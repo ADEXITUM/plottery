@@ -186,6 +186,34 @@ test('removed example clamp and the 20 mm cover mark govern the same rotated pag
   assert.equal(placementProblem({x:21.5,y:10,w:5,h:6},s,p.bedPlacement,bed,p),'')
 })
 
+test('notebook print corrections follow the reading side and apply only to the plotted ink',async()=>{
+  const {applyPaper,printOffset,snapshotPaper}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const {paperForPage}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const {setPlotterInk}=await vite.ssrLoadModule('/src/plotter/bed-export.ts')
+  const {firstLineOnRuler}=await vite.ssrLoadModule('/src/plotter/bed.ts')
+  const doc={format:'notebook',orientation:'portrait',ruling:'grid',firstPageSide:'right',notebookSize:{w:163,h:201},
+    cellGrid:{width:5,height:5,left:4,top:2},redMarginMm:20,printOffsets:{left:{x:3.5,y:-2.5}}}
+  const old={...doc,printOffsets:undefined}
+  const saved=snapshotPaper(doc),copy={firstPageSide:'right'}
+  applyPaper(copy,saved,'notebook')
+  const paper=i=>paperForPage(copy,i,{edge:'none',depth:0})
+  let transform
+  const pages={paper,flow:()=>({setAttribute(key,value){assert.equal(key,'transform');transform=value}})}
+  const host={replaceChildren(){}}
+  setPlotterInk(host,pages,0)
+  assert.equal(transform,undefined)
+  setPlotterInk(host,pages,1)
+  assert.equal(transform,'translate(3.5 -2.5)')
+  const left=paper(1),dims=size(left),oldPage=paperForPage(old,1,{edge:'none',depth:0})
+  assert.deepEqual(left.bedPlacement,oldPage.bedPlacement)
+  assert.deepEqual(left.margins,oldPage.margins)
+  const before=firstLineOnRuler(dims,left.bedPlacement,{x:22,y:12})
+  const after=firstLineOnRuler(dims,left.bedPlacement,{x:25.5,y:9.5})
+  assert.deepEqual(after,{x:before.x-2.5,y:before.y-3.5})
+  applyPaper(copy,snapshotPaper(old))
+  assert.deepEqual(printOffset(copy,'left'),{x:0,y:0})
+})
+
 test('document handwriting size reflows words and pages without changing text or notebook ruling',()=>{
   const text='Мама написала письмо о реке. '.repeat(70)
   const doc={text,blocks:[],format:'notebook',orientation:'portrait',ruling:'grid',cellGrid:{width:5,height:5,top:2,left:2},notebookSize:{w:163,h:201}}
@@ -233,6 +261,7 @@ test('saved notebook measurements stay fixed across page choices and manual docu
 
 test('upright A4 notebook mirrors its printed frame and keeps both sides on the same bed marks',async()=>{
   const {paperForPage}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const {placementProblem}=await vite.ssrLoadModule('/src/plotter/bed.ts')
   const {pageGrid,snapshotPaper,applyPaper}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
   const doc={format:'notebook',orientation:'portrait',notebookLayout:'upright',notebookSize:{w:210,h:297},
     ruling:'grid',cellGrid:{width:5,height:5,top:1,left:2},firstPageSide:'left',frame:{inner:18,outer:31,top:29,bottom:20}}
@@ -248,5 +277,6 @@ test('upright A4 notebook mirrors its printed frame and keeps both sides on the 
     assert.ok(p.margins.bottom>=20)
     assert.ok(p.margins[i?'right':'left']>=31)
     assert.ok(p.margins[i?'left':'right']>=18)
+    assert.match(placementProblem({x:40,y:28,w:5,h:5},size(p),p.bedPlacement,{edge:'none',depth:0},p),/за рамку/)
   }
 })
