@@ -169,14 +169,52 @@ func TestDesktopBusyAndIdleDisconnect(t *testing.T) {
 type recordingPort struct {
 	*simulatedPort
 	moves []position
+	feeds []string
 }
 
 func (p *recordingPort) Write(b []byte) (int, error) {
 	n, err := p.simulatedPort.Write(b)
 	if err == nil && strings.Contains(string(b), "G1 ") {
 		p.moves = append(p.moves, p.targets[len(p.targets)-1])
+		for _, word := range strings.Fields(string(b)) {
+			if strings.HasPrefix(word, "F") {
+				p.feeds = append(p.feeds, word)
+			}
+		}
 	}
 	return n, err
+}
+
+func TestDesktopPrintSpeedOnWire(t *testing.T) {
+	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":0},"paper":[[30,25],[200,290]],"home":[200,30],"strokes":[[[45,50],[46,55]]]}`
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	bindSim(t, d)
+	if err := d.pageAtSpeed(job, true, "unknown"); err == nil || len(port.moves) != 0 {
+		t.Fatal("invalid profile accepted")
+	}
+	for _, tc := range []struct {
+		speed string
+		want  []string
+	}{
+		{"fast", []string{"F5000", "F1200"}},
+		{"standard", []string{"F3000", "F1800", "F600"}},
+	} {
+		port.feeds = nil
+		if s := settle(t, d, d.pageAtSpeed(job, true, tc.speed)); s.Phase != "print" || s.Sent != 1 || s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y {
+			t.Fatal(s)
+		}
+		for _, want := range tc.want {
+			if !slices.Contains(port.feeds, want) {
+				t.Fatalf("%s missing %s in %v", tc.speed, want, port.feeds)
+			}
+		}
+		for _, feed := range port.feeds {
+			if !slices.Contains(tc.want, feed) {
+				t.Fatalf("unexpected %s in %s", feed, tc.speed)
+			}
+		}
+	}
 }
 
 func TestDesktopSamePlotterOnNewPort(t *testing.T) {

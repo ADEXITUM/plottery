@@ -15,6 +15,7 @@ interface Desktop {
   Park(edge:string,depth:number):Promise<void>
   CheckStart(job:string):Promise<void>
   PrintPage(job:string):Promise<void>
+  PrintPageAtSpeed(job:string,speed:'standard'|'fast'):Promise<void>
   Stop():Promise<void>
   SaveFile(name:string,base64:string):Promise<boolean>
 }

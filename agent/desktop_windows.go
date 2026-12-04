@@ -83,7 +83,10 @@ func (app *Desktop) Park(edge string, depth float64) error {
 }
 func (app *Desktop) CheckStart(job string) error { return app.driver.page(job, false) }
 func (app *Desktop) PrintPage(job string) error  { return app.driver.page(job, true) }
-func (app *Desktop) Stop()                       { app.driver.stopMotion() }
+func (app *Desktop) PrintPageAtSpeed(job, speed string) error {
+	return app.driver.pageAtSpeed(job, true, speed)
+}
+func (app *Desktop) Stop() { app.driver.stopMotion() }
 
 func (app *Desktop) SaveFile(name, encoded string) (bool, error) {
 	data, err := base64.StdEncoding.DecodeString(encoded)

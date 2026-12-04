@@ -7,6 +7,9 @@ import PrintStatus from './PrintStatus.vue'
 const props=defineProps<{makeJob:()=>string;side?:'left'|'right';ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
+const speedKey='plottery.print-speed'
+const printSpeed=ref<'standard'|'fast'>(localStorage.getItem(speedKey)==='standard'?'standard':'fast')
+watch(printSpeed,value=>localStorage.setItem(speedKey,value))
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
 const emit=defineEmits<{next:[];done:[];settings:[]}>()
 const sameJob=ref(false),repeat=ref(false)
@@ -79,7 +82,8 @@ function manual(action:'bind'|'close'|'forget'){
       <template v-else>
         <h3>{{side==='left'?'Левая страница':side==='right'?'Правая страница':'Страница'}} готова к печати</h3>
         <p>{{checked?'Ручка поднята над первым штрихом.':'Уложите бумагу по схеме. Плоттер сам пройдёт через парковку и подведёт ручку к первому штриху.'}}</p>
-        <button class="primary" :disabled="busy" @click="run(()=>api.PrintPage(makeJob()))">Напечатать страницу {{page}}</button>
+        <label class="field">Скорость печати<select v-model="printSpeed" :disabled="busy"><option value="fast">Быстрая · 5000 мм/мин</option><option value="standard">Обычная · 1800 мм/мин</option></select></label>
+        <button class="primary" :disabled="busy" @click="run(()=>api.PrintPageAtSpeed(makeJob(),printSpeed))">Напечатать страницу {{page}}</button>
         <button v-if="!checked" class="link-btn" :disabled="busy" @click="run(()=>api.CheckStart(makeJob()))">{{startLabel}}</button>
       </template>
     </template>

@@ -549,6 +549,13 @@ func (d *plotterService) park(clip sheetClip) error {
 }
 
 func (d *plotterService) page(raw string, print bool) error {
+	return d.pageAtSpeed(raw, print, "standard")
+}
+
+func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error {
+	if speed != "standard" && speed != "fast" {
+		return errors.New("выберите обычную или быструю скорость печати")
+	}
 	job, err := readSheet(strings.NewReader(raw))
 	if err != nil {
 		return err
@@ -575,6 +582,11 @@ func (d *plotterService) page(raw string, print bool) error {
 			return "", err
 		}
 		s := p.s
+		if speed == "fast" {
+			travel, writing, vertical := s.travelFeed, s.writeFeed, s.zFeed
+			s.travelFeed, s.writeFeed, s.zFeed = 5000, 5000, 1200
+			defer func() { s.travelFeed, s.writeFeed, s.zFeed = travel, writing, vertical }()
+		}
 		depth := 0.
 		if d.name == simulatorName {
 			depth, s.lift = 2, -1
@@ -601,6 +613,7 @@ func (d *plotterService) page(raw string, print bool) error {
 		d.state.Sent, d.state.Strokes = 0, len(job.Strokes)
 		if print {
 			d.logSimulatorLocked(fmt.Sprintf("Печать страницы %d из %d. Штрихов в очереди — %d.", n, total, len(job.Strokes)))
+			d.logSimulatorLocked(fmt.Sprintf("Скорость, мм/мин. Письмо %d, переезд %d, подъём и опускание %d.", s.writeFeed, s.travelFeed, s.zFeed))
 		} else {
 			d.logSimulatorLocked(fmt.Sprintf("Страница %d. Границы листа, хода и зажима проверены.", n))
 		}
