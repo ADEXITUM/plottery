@@ -1,6 +1,7 @@
 <script setup lang="ts">
-defineProps<{name:'pen'|'page'|'scan'|'plot'|'user'|'sun'|'moon'|'download'|'back'|'next'|'diagram'|'graph'|'fraction'|'insert'|'image'|'help'}>()
+defineProps<{name:'pen'|'page'|'scan'|'plot'|'user'|'sun'|'moon'|'download'|'back'|'next'|'diagram'|'graph'|'fraction'|'insert'|'image'|'help'|'refresh'}>()
 const paths={
+  refresh:'M20 5v5h-5M4 19v-5h5M5.1 9a7.4 7.4 0 0 1 12.3-3l2.5 3.1M4.1 14.9l2.5 3.1A7.4 7.4 0 0 0 18.9 15',
   help:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM9 9a3 3 0 0 1 6 0c0 2-3 2-3 5m0 3h.01',
   image:'M3 4h18v16H3z M3 16l5-5 4 4 4-6 5 6 M8 8h.1',
   diagram:'M2 3h8v6H2z M14 15h8v6h-8z M6 9v7h5m-2-2 2 2-2 2',

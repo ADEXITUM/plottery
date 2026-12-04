@@ -252,7 +252,7 @@ onBeforeUnmount(stop)
 const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'Снизу',none:'Зажим снят'}
 </script>
 <template><dialog ref="modal" class="bed-dialog" aria-labelledby="bed-title" @cancel.prevent="emit('close')">
-  <header class="welcome-head"><div><h2 id="bed-title">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2><p v-if="printing" class="meta">{{doc.title||'Без названия'}}</p></div><button class="dismiss" aria-label="Закрыть схему стола" @click="emit('close')">×</button></header>
+  <header class="welcome-head"><div><h2 id="bed-title">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2><p v-if="printing" class="meta">{{doc.title||'Без названия'}} · Страница {{index+1}} из {{pages.count}}</p></div><button class="dismiss" aria-label="Закрыть схему стола" @click="emit('close')">×</button></header>
   <PrintStatus v-if="desktop&&tab!=='manual'&&plotterBusy" compact/>
   <div v-if="tab!=='manual'&&printing" class="back-row"><button class="link-btn" @click="tab='manual'">← К печати</button></div>
   <div v-else-if="tab==='guide'" class="back-row"><button class="link-btn" @click="tab='sheet'">← К настройкам стола</button></div>
@@ -307,17 +307,15 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <template v-else>{{tab==='ruler'?'Крест — ноль сетки, точка — ориентир держателя':showSheet?'Сетка стола · клетка 10 мм':'210 × 300 мм · клетка 10 мм'}}</template>
       <span v-if="showSheet" class="pen-note">{{penNote}}</span>
     </figcaption></figure>
-      <ul v-if="showSheet" class="map-key" aria-label="Обозначения схемы стола">
+      <details v-if="showSheet" class="map-legend" :open="!printing"><summary>Обозначения схемы</summary>
+      <ul class="map-key" aria-label="Обозначения схемы стола">
         <li><i class="key-blind" aria-hidden="true"/>Слепая зона</li>
         <li :title="strip?undefined:'Зажим снят'"><i class="key-clip" aria-hidden="true"/>Зажим</li>
         <li><i class="key-area" aria-hidden="true"/>Область письма</li>
         <li><svg viewBox="-19 -29 24 33" aria-hidden="true"><use href="#bed-pen-shape"/></svg>Ручка</li>
-      </ul>
+      </ul></details>
       <template v-if="printing&&tab==='manual'">
         <label v-if="pages.count>1" class="page-picker">Страница для печати<select :value="index" :disabled="plotterBusy" @change="emit('turn',Number(($event.target as HTMLSelectElement).value))"><option v-for="n in pages.count" :key="n" :value="n-1">{{n}} из {{pages.count}}</option></select></label>
-        <p v-else class="page-single">Страница 1 из 1</p>
-        <details v-if="doc.format==='notebook'" class="page-options" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open"><summary>Начало документа · {{notebookSide(doc,0)==='left'?'с левой':'с правой'}}</summary>
-          <fieldset :disabled="plotterBusy"><FirstNotebookPage :doc="doc" :bed="user.bed" @change="emit('turn',0);editingFirst=false"/></fieldset></details>
       </template>
     </div>
     <section class="bed-controls">
@@ -385,19 +383,31 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       </template>
     </section>
   </div>
-  <footer v-if="tab!=='guide'" class="bed-footer">
-    <button v-if="doc.format==='notebook'&&pageDoc.spread" class="link-btn" @click="tab='guide'">Как уложить тетрадь</button>
-    <button v-if="printing&&tab==='manual'" class="link-btn" @click="tab='sheet'">Настройки стола</button>
+  <footer v-if="printing&&tab==='manual'" class="bed-footer">
+    <details class="paper-tools" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open">
+      <summary>Бумага и стол</summary>
+      <fieldset v-if="doc.format==='notebook'" :disabled="plotterBusy"><FirstNotebookPage :doc="doc" :bed="user.bed" @change="emit('turn',0);editingFirst=false"/></fieldset>
+      <div class="tools-links">
+        <button v-if="doc.format==='notebook'&&pageDoc.spread" class="link-btn" @click="tab='guide'">Как уложить тетрадь</button>
+        <button class="link-btn" :disabled="plotterBusy" @click="tab='sheet'">Настройки стола</button>
+      </div>
+    </details>
+  </footer>
+  <footer v-else-if="tab==='sheet'&&doc.format==='notebook'&&pageDoc.spread" class="bed-footer">
+    <button class="link-btn" @click="tab='guide'">Как уложить тетрадь</button>
   </footer>
 </dialog></template>
 <style scoped>
 .bed-dialog{width:min(800px,96vw)}.bed-dialog>.welcome-head{align-items:flex-start;margin:0 0 1.25rem}
 .bed-dialog>.welcome-head h2{font-size:clamp(1.35rem,2.6vw,1.7rem);line-height:1.15;margin:0}
-.bed-dialog>.welcome-head p{margin:.25rem 0 0}.bed-dialog .print-layout{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);gap:clamp(1.25rem,3vw,2.1rem)}
+.bed-dialog>.welcome-head p{margin:.25rem 0 0}.bed-dialog .print-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(1.5rem,3vw,2.5rem)}
+.print-layout .bed-controls{padding:.35rem 0 .5rem}
 .print-layout .bed-map{height:clamp(180px,36dvh,340px);background:var(--board)}
-.print-layout figure figcaption{font-weight:600;color:var(--text);margin:.6rem 0;text-align:left}.page-single,.page-picker,.page-options{font-size:.84rem;color:var(--muted);margin:.3rem 0}
+.print-layout figure figcaption{font-weight:600;color:var(--text);margin:.65rem 0;text-align:left}.page-picker{font-size:.84rem;color:var(--muted);margin:.7rem 0}
 .page-picker{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.page-picker select{font:inherit;padding:.2rem .4rem;border-radius:.4rem;background:var(--surface);border:1px solid var(--line);color:var(--text)}
-.page-options summary{cursor:pointer}.page-options>fieldset{margin:0;padding:0;border:0}.print-layout .turn-notice{margin:0 0 1rem;border-left:2px solid var(--accent);padding:.4rem .7rem}
+.paper-tools,.map-legend{width:100%;color:var(--muted);font-size:.85rem}.paper-tools>summary,.map-legend>summary{cursor:pointer;padding:.3rem 0;width:fit-content}
+.paper-tools>fieldset{padding:0;margin:.75rem 0 0;border:0}.tools-links{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;margin:.65rem 0 0}
+.print-layout .turn-notice{margin:0 0 1rem;border-left:2px solid var(--accent);padding:.4rem .7rem}
 .bed-footer{display:flex;gap:1.2rem;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:1rem;margin-top:1.25rem}
 .back-row{margin-bottom:.75rem}.tool-picker{max-width:25rem;margin-bottom:1rem}
 @media(max-width:620px){.bed-dialog .print-layout{grid-template-columns:1fr}.print-layout .bed-preview{order:2}.print-layout .bed-map{height:clamp(260px,40dvh,320px)}}

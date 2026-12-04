@@ -4,6 +4,7 @@ import {desktop,plotter,acceptStatus,type PlotterPort} from './desktop'
 import type {BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import PrintStatus from './PrintStatus.vue'
+import Icon from '../components/Icon.vue'
 const props=defineProps<{makeJob:()=>string;side?:'left'|'right';ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
@@ -26,7 +27,7 @@ watch([()=>props.pages,()=>props.page,()=>props.ready,()=>plotter.value?.jobDige
     if(active)sameJob.value=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')===expected
   }catch{ /* The next start check will report any invalid geometry. */ }
 },{immediate:true,flush:'post'})
-watch([()=>props.page,()=>props.pages,()=>plotter.value?.phase],()=>{repeat.value=false})
+watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&sameJob.value&&!repeat.value)
 const startLabel=computed(()=>props.side==='left'?'Показать первый штрих левой страницы':props.side==='right'?'Показать первый штрих правой страницы':'Показать первый штрих страницы')
 const checked=computed(()=>plotter.value?.checked&&sameJob.value)
@@ -40,7 +41,7 @@ async function run(fn:()=>Promise<unknown>){
 async function refresh(){
   const [available,saved]=await Promise.all([api.Ports(),api.SavedPlotterPorts()])
   ports.value=available??[];savedPorts.value=saved??[]
-  if(!ports.value.some(p=>p.name===selected.value))selected.value=(ports.value.find(p=>p.ch340)??ports.value.find(p=>p.usb)??ports.value[0])?.name??''
+  if(selected.value!=='SIM'&&!ports.value.some(p=>p.name===selected.value))selected.value=(ports.value.find(p=>p.ch340)??ports.value.find(p=>p.usb)??ports.value[0])?.name??''
 }
 onMounted(()=>{void refresh().catch(e=>{error.value=String(e)})})
 function manual(action:'bind'|'close'|'forget'){
@@ -50,70 +51,94 @@ function manual(action:'bind'|'close'|'forget'){
 <template>
   <section class="device-workflow" aria-label="Печать страницы">
     <PrintStatus :hide-finished="!finished"/>
-    <template v-if="!plotter?.busy">
+    <div v-if="!plotter?.busy" class="workflow-main">
       <template v-if="!plotter?.port">
         <h3>Подключите плоттер</h3>
-        <label class="field">Порт плоттера<select v-model="selected" @change="settingsPort=''" :disabled="busy||!ports.length"><option v-if="!ports.length" value="">Нет доступных портов</option><option v-for="p in ports" :key="p.name" :value="p.name">{{p.name}}{{p.ch340?' · USB CH340':p.usb?' · USB':''}}</option></select></label>
-        <label v-if="selected&&otherPorts.length" class="field">Настройки плоттера<select v-model="settingsPort">
-          <option value="">Для текущего порта {{selected}}</option><option v-for="p in otherPorts" :key="p" :value="p">Этот же плоттер раньше был на {{p}}</option></select></label>
-        <button class="primary" :disabled="busy||!selected" @click="run(()=>api.Connect(selected,otherPorts.includes(settingsPort)?settingsPort:''))">Проверить и подключить</button>
-        <div class="secondary"><button class="link-btn" :disabled="busy" @click="run(refresh)">Обновить порты</button>
+        <div class="input-row">
+          <label class="field" for="print-port">Устройство</label>
+          <select id="print-port" v-model="selected" @change="settingsPort=''" :disabled="busy">
+            <option v-if="!ports.length" value="" disabled>USB-порт не найден</option>
+            <option v-for="p in ports" :key="p.name" :value="p.name">{{p.name}}{{p.ch340?' · USB CH340':p.usb?' · USB':''}}</option>
+            <option value="SIM">Симулятор · без USB</option>
+          </select>
+          <button class="refresh-port" :disabled="busy" aria-label="Обновить порты" title="Обновить порты" @click="run(refresh)"><Icon name="refresh"/></button>
         </div>
-        <details class="sim-help"><summary>Проверить без плоттера</summary>
-          <p>Симулятор заменяет USB-контроллер. Драйвер отправит ему ту же страницу и проверит координаты, первый штрих, очередь команд, остановку и возврат в парковку. Касание бумаги, чернила и механический зазор проверяют на плоттере.</p>
-          <button class="quiet" :disabled="busy" @click="run(()=>api.Connect('SIM',''))">Подключить симулятор</button>
+        <p v-if="selected==='SIM'" class="hint">Прогон страницы без USB проверяет очередь штрихов и возврат ручки в парковку.</p>
+        <details v-if="selected&&selected!=='SIM'&&otherPorts.length" class="transfer-port">
+          <summary>Плоттер раньше был на другом порту</summary>
+          <label class="field">Настройки плоттера<select v-model="settingsPort" :disabled="busy">
+            <option value="">Для текущего порта {{selected}}</option>
+            <option v-for="p in otherPorts" :key="p" :value="p">Использовать настройки {{p}}</option>
+          </select></label>
         </details>
+        <button class="primary" :disabled="busy||!selected" @click="run(()=>api.Connect(selected,selected!=='SIM'&&otherPorts.includes(settingsPort)?settingsPort:''))">{{selected==='SIM'?'Подключить симулятор':'Проверить и подключить'}}</button>
       </template>
       <template v-else-if="!plotter.bound">
         <h3>Исходное положение ручки</h3>
-        <p>Поставьте каретку у верхнего правого упора, как на схеме. Ручка должна быть поднята над бумагой.</p>
+        <p>Совместите кончик поднятой ручки с верхним правым упором на схеме.</p>
         <button class="primary" :disabled="busy" @click="manual('bind')">Запомнить положение</button>
-        <p class="meta">При следующем подключении Plottery восстановит сохранённое положение.</p>
       </template>
       <template v-else-if="finished">
         <button v-if="page<pages.count" class="primary" @click="emit('next')">К следующей странице</button>
         <button v-else class="primary" @click="emit('done')">Готово</button>
-        <button class="link-btn" @click="repeat=true">Напечатать ещё раз</button>
+        <button class="text-action" @click="repeat=true">Напечатать ещё раз</button>
       </template>
       <template v-else-if="!ready">
         <h3>Проверьте размещение</h3><p>{{problem}}</p>
-        <button class="quiet" @click="emit('settings')">Открыть настройки стола</button>
+        <button class="primary" @click="emit('settings')">Открыть настройки стола</button>
       </template>
       <template v-else>
-        <h3>{{side==='left'?'Левая страница':side==='right'?'Правая страница':'Страница'}} готова к печати</h3>
-        <p>{{checked?'Ручка поднята над первым штрихом.':'Уложите бумагу по схеме. Плоттер сам пройдёт через парковку и подведёт ручку к первому штриху.'}}</p>
-        <label class="field">Скорость печати<select v-model="printSpeed" :disabled="busy"><option value="fast">Быстрая · 5000 мм/мин</option><option value="standard">Обычная · 1800 мм/мин</option></select></label>
-        <button class="primary" :disabled="busy" @click="run(()=>api.PrintPageAtSpeed(makeJob(),printSpeed))">Напечатать страницу {{page}}</button>
-        <button v-if="!checked" class="link-btn" :disabled="busy" @click="run(()=>api.CheckStart(makeJob()))">{{startLabel}}</button>
+        <h3>Готово к печати</h3>
+        <div class="field"><label for="print-speed">Скорость печати</label><select id="print-speed" v-model="printSpeed" :disabled="busy">
+          <option value="fast">Быстрая · 5000 мм/мин</option><option value="standard">Обычная · 1800 мм/мин</option>
+        </select></div>
+        <div class="print-actions">
+          <button class="primary" :disabled="busy" @click="run(()=>api.PrintPageAtSpeed(makeJob(),printSpeed))"><Icon name="plot"/>Напечатать страницу {{page}}</button>
+          <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>
+          <button v-else class="text-action" :disabled="busy" @click="run(()=>api.CheckStart(makeJob()))">{{startLabel}}</button>
+        </div>
       </template>
-    </template>
-    <template v-if="plotter?.bound&&!plotter.busy">
-      <button class="quiet" :disabled="busy" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку вверху справа</button>
-      <p v-if="plotter.phase==='park'" role="status">{{plotter.message}}</p>
-    </template>
-    <p v-if="error" class="warning" role="alert">{{error}}</p>
-    <details v-if="plotter?.simulated&&plotter.simulatorLog" class="device-settings">
-      <summary>Журнал симулятора</summary><pre>{{plotter.simulatorLog}}</pre>
-    </details>
-    <details v-if="plotter?.port&&!plotter.simulated&&plotter.bound&&!busy" class="device-settings">
-      <summary>Настройки подключения</summary>
-      <p>Если плоттер перемещали вне Plottery, сбросьте сохранённую позицию перед новой печатью.</p>
-      <button class="quiet" @click="manual('forget')">Сбросить отсчёт стола</button>
-    </details>
-    <div v-if="plotter?.port" class="connection">
-      <span>{{plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</span>
-      <button v-if="!plotter.busy" class="link-btn" :disabled="busy" @click="manual('close')">Отключить</button>
     </div>
+    <p v-if="error" class="warning" role="alert">{{error}}</p>
+    <p v-if="plotter?.phase==='park'&&!plotter.busy" role="status">{{plotter.message}}</p>
+    <details v-if="plotter?.port" class="device-options">
+      <summary><span class="connection-dot" aria-hidden="true"/>{{plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
+      <div class="device-menu">
+        <button v-if="plotter.bound" class="menu-action" :disabled="busy" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
+        <details v-if="!plotter.simulated&&plotter.bound">
+          <summary>Сбросить привязку</summary>
+          <p>Если каретку сдвинули вручную, задайте исходное положение заново.</p>
+          <button class="quiet" :disabled="busy" @click="manual('forget')">Сбросить отсчёт стола</button>
+        </details>
+        <details v-if="plotter.simulated&&plotter.simulatorLog">
+          <summary>Журнал симулятора</summary><pre>{{plotter.simulatorLog}}</pre>
+        </details>
+        <button class="menu-action" :disabled="busy" @click="manual('close')">Отключить</button>
+      </div>
+    </details>
   </section>
 </template>
 <style scoped>
-.device-workflow{display:grid;gap:1rem;align-content:start}.device-workflow h3,.device-workflow p,.device-workflow .field{margin:0}
-.device-workflow h3{font-size:1.25rem;line-height:1.25}.device-workflow p{line-height:1.45;color:var(--muted)}
-.device-workflow>.primary,.device-workflow>.quiet{justify-self:stretch;min-height:2.6rem}
-.device-workflow>.link-btn{justify-self:start}.secondary{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem 1rem}
-.device-settings{border-top:1px solid var(--line);padding-top:.8rem;margin-top:.4rem;font-size:.86rem}
-.device-settings summary{cursor:pointer;color:var(--muted)}.device-settings[open]>*+*{margin-top:.85rem}
-.connection{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.6rem;color:var(--muted);font-size:.85rem}
-.sim-help summary,.device-settings summary{cursor:pointer;color:var(--accent)}.sim-help p{margin:.55rem 0 .8rem}
-.device-settings pre{font: .79rem/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:13rem;overflow:auto;background:var(--board);padding:.65rem;border-radius:.45rem}
+.device-workflow,.workflow-main,.print-actions,.device-menu{display:grid;min-width:0;align-content:start}
+.device-workflow{gap:1.15rem}
+.workflow-main{gap:1.3rem}
+.device-workflow h3,.device-workflow p,.device-workflow .field{margin:0}
+.device-workflow h3{font-size:1.35rem;line-height:1.2;letter-spacing:-.025em}
+.device-workflow p{font-size:.9rem;line-height:1.5;color:var(--muted)}
+.input-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:.45rem}
+.input-row label{grid-column:1/-1}
+.device-workflow select{width:100%;min-height:2.65rem;padding-left:.8rem}
+.refresh-port{display:grid;place-items:center;width:2.65rem;height:2.65rem;border:1px solid var(--line);border-radius:9px;color:var(--accent)}
+.workflow-main .primary{min-height:2.8rem;width:100%;border-radius:.7rem}
+.print-actions{gap:.55rem}
+.print-actions p,.text-action{text-align:center}
+.text-action{width:fit-content;justify-self:center;color:var(--accent);font-weight:550;font-size:.88rem;padding:.5rem .3rem}
+.text-action:hover,.menu-action:hover{text-decoration:underline}
+.device-options{border-top:1px solid var(--line);padding-top:.9rem}
+.device-options>summary,.transfer-port summary,.device-menu summary{cursor:pointer;color:var(--muted);font-size:.86rem}
+.connection-dot{display:inline-block;background:var(--accent);width:.45rem;height:.45rem;border-radius:50%;margin:0 .45rem .1rem .15rem}
+.device-menu{gap:.85rem;padding:.9rem 0 0 1rem}
+.menu-action{color:var(--accent);justify-self:start;text-align:left;font-size:.88rem;padding:.15rem 0}
+.device-menu details[open]>p,.device-menu details[open]>button,.transfer-port[open]>label{margin-top:.65rem}
+.device-menu pre{font:.78rem/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;background:var(--board);padding:.7rem;border-radius:.5rem}
 </style>
