@@ -98,7 +98,7 @@ test('a word on the last notebook ruling stays on that line on each page',()=>{
 })
 
 test('the first full ruling anchors the notebook, including a measured line pitch and clipped top',()=>{
-  for(const [ruling,step,pitch,first] of [['grid',5,10,10],['ruled',7.3,7.3,36.5]]) {
+  for(const [ruling,step,pitch,first] of [['grid',5,10,35],['ruled',7.3,7.3,36.5]]) {
     const doc={text:Array(40).fill('Май, ветер!').join('\n'),blocks:[],format:'notebook',notebookSize:{w:148,h:208.5},
       ruledStep:7.3,ruling,orientation:'portrait',bedPlacement:notebookPlacement}
     assert.equal(rulingStep(doc),step)
@@ -145,11 +145,14 @@ test('first side, mirrored red lines and clipped cells are resolved per physical
     for(let i=0;i<layout.count;i++){
       const paper=layout.paper(i),left=(i%2===0)===(firstPageSide==='left')
       assert.equal(paper.firstPageSide,left?'left':'right')
+      assert.equal(paper.spread.foldY,310.5-163)
+        if(!left)assert.ok(paper.margins.right>=37.5)
+      assert.equal(paper.bedPlacement.x+201,210)
       assert.equal(paper.spread.side,left?'lower':'upper')
       assert.equal(paper.bedPlacement.y,left?paper.spread.foldY:paper.spread.foldY-paper.notebookSize.w)
       assert.equal(paper.margins.top,2);assert.equal(paper.margins.bottom,4)
       assert.equal(layout.pageLines(i)[0].y,12)
-      assert.ok(layout.pageLines(i).at(-1).y+5<=201-paper.bedBottomInset)
+      assert.ok(layout.pageLines(i).at(-1).y+5<=201-(paper.bedBottomInset??paper.margins.bottom))
       assert.ok(layout.pageLines(i).at(-1).y+5+paper.bedPlacement.x<210)
       assert.ok(paper.margins[left?'left':'right']>=redMargin(paper,paper.firstPageSide)+1.5)
     }
@@ -207,4 +210,24 @@ test('saved notebook measurements stay fixed across page choices and manual docu
   assert.equal(profile.paper.cellGrid.top,2)
   applyPaper(doc,paper,'grid')
   assert.equal(selectedNotebook(doc,profiles),profile)
+})
+
+test('upright A4 notebook mirrors its printed frame and keeps both sides on the same bed marks',async()=>{
+  const {paperForPage}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const {pageGrid,snapshotPaper,applyPaper}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const doc={format:'notebook',orientation:'portrait',notebookLayout:'upright',notebookSize:{w:210,h:297},
+    ruling:'grid',cellGrid:{width:5,height:5,top:1,left:2},firstPageSide:'left',frame:{inner:18,outer:31,top:29,bottom:20}}
+  const copy={firstPageSide:'left'}
+  applyPaper(copy,snapshotPaper(doc),'large')
+  for(let i=0;i<2;i++){
+    const p=paperForPage(copy,i,{edge:'none',depth:0})
+    assert.equal(p.placementIssue,undefined)
+    assert.deepEqual(p.bedPlacement,{x:0,y:0,rotated:false})
+    assert.equal(p.spread,undefined)
+    assert.equal(pageGrid(p).top,30)
+    assert.equal(p.margins.top,30)
+    assert.ok(p.margins.bottom>=20)
+    assert.ok(p.margins[i?'right':'left']>=31)
+    assert.ok(p.margins[i?'left':'right']>=18)
+  }
 })

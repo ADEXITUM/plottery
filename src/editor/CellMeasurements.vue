@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import {computed} from 'vue'
 import type {CellGrid,LetterDocument} from '../data/model'
-import {notebookGrid,lastCell} from '../data/notebook-paper'
+import {notebookGrid,lastCell,frameInsets} from '../data/notebook-paper'
 import {notebookSize} from '../rendering/pages'
 const props=defineProps<{doc:LetterDocument;width:number;side:'left'|'right';readonly?:boolean}>()
 const emit=defineEmits<{change:[grid:CellGrid]}>()
 const grid=computed(()=>notebookGrid(props.doc)),size=computed(()=>notebookSize(props.doc))
+const frame=computed(()=>frameInsets(props.doc,props.side))
 const labels={width:'Ширина клетки',height:'Высота клетки',left:'Обрезная клетка у наружного края',top:'Обрезная клетка сверху'}
 function maximum(key:keyof CellGrid){return key==='left'?grid.value.width:key==='top'?grid.value.height:20}
 function change(key:keyof CellGrid,event:Event) {
@@ -28,7 +29,8 @@ const diagram=computed(()=>{
   <div v-else class="dimension-pair"><label v-for="(label,key) of labels" :key="key" class="field">{{label}}, мм
     <input type="number" :min="key==='width'||key==='height'?2:0" :max="maximum(key)" step=".01" :value="grid[key]" @change="change(key,$event)">
   </label></div>
-  <p class="meta">У сгиба {{lastCell(width,grid.left,grid.width)}} мм · снизу {{lastCell(size.h,grid.top,grid.height)}} мм.</p>
+  <p v-if="doc.notebookLayout==='upright'" class="meta">Обрезную клетку измеряйте от внутреннего края рамки.</p>
+  <p class="meta">У сгиба {{lastCell(width-frame.left-frame.right,grid.left,grid.width)}} мм · снизу {{lastCell(size.h-frame.top-frame.bottom,grid.top,grid.height)}} мм.</p>
   <details class="cell-help"><summary>Что такое обрезная клетка?</summary>
     <figure><svg :viewBox="'0 0 '+diagram.w+' '+diagram.h" role="img" aria-label="Край страницы с обрезной клеткой и первой строкой">
       <rect width="100%" height="100%" fill="white"/>

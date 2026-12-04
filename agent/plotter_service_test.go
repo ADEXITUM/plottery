@@ -320,6 +320,49 @@ func TestDesktopStopOnlyActiveMotion(t *testing.T) {
 }
 
 const referenceJob = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","strokes":[[[45,50],[46,55]]]}`
+
+func TestUprightNotebookContactAndOldPosition(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	base, _ := penSettingFor("COM12")
+	if err := base.forFace("lower").save(2); err != nil {
+		t.Fatal(err)
+	}
+	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
+	if err := lift.save(-1); err != nil {
+		t.Fatal(err)
+	}
+	path, _ := restingFile()
+	if err := os.WriteFile(path, []byte(`{"version":1,"port":"COM12","table":[216,22,0],"work":[0,0,0]}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	if s := settle(t, d, d.connect("COM12")); s.Bound || len(port.moves) != 0 {
+		t.Fatal("restored the old table origin", s)
+	}
+	settle(t, d, d.manual(`{"action":"bind"}`))
+	for i, face := range []string{"upright-left", "upright-right"} {
+		job := strings.Replace(referenceJob, `"upper"`, `"`+face+`"`, 1)
+		before := len(port.moves)
+		if s := settle(t, d, d.page(job, true)); s.Phase != "error" || len(port.moves) != before {
+			t.Fatal("inherited an unrelated contact", s)
+		}
+		depth := 0.6 + float64(i)
+		if _, err := d.paperContact("COM12", face, &depth); err != nil {
+			t.Fatal(err)
+		}
+		if saved, err := d.paperContact("COM12", face, nil); err != nil || saved != depth || len(port.moves) != before {
+			t.Fatal("saving contact moved the pen or lost the setting", saved, err)
+		}
+		if s := settle(t, d, d.page(job, false)); !s.Checked || s.Down {
+			t.Fatal(s)
+		}
+		if s := settle(t, d, d.page(job, true)); s.Phase != "print" || s.Face != face || s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y {
+			t.Fatal(s)
+		}
+	}
+}
+
 const referenceTR = `{"action":"bind","corner":"TR","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]]}`
 
 func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T) {

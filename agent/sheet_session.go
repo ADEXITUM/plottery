@@ -136,6 +136,10 @@ func pageChangeInstruction(previous, next *sheetFile) string {
 		return "Подготовьте свободную верхнюю половину по меткам."
 	case "lower":
 		return "Подготовьте свободную нижнюю половину по меткам."
+	case "upright-left":
+		return "Уложите левую страницу А4 по сетке, свободную половину положите на опору справа."
+	case "upright-right":
+		return "Уложите правую страницу А4 по сетке, свободную половину положите на опору слева."
 	default:
 		return "Уложите следующий лист по меткам."
 	}
@@ -365,7 +369,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				fmt.Fprintln(out, e)
 				continue
 			}
-			for _, face := range []string{"", "upper", "lower"} {
+			for _, face := range paperFaces {
 				if e = baseSetting.forFace(face).save(0); e != nil {
 					return e
 				}
@@ -554,7 +558,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			}
 			lineEnd := gridPoint{X: origin.grid.X + 10, Y: origin.grid.Y}
 			direction := "вправо"
-			if job.Face != "" && !job.UprightHatch {
+			if (job.Face == "upper" || job.Face == "lower") && !job.UprightHatch {
 				lineEnd = gridPoint{X: origin.grid.X, Y: origin.grid.Y - 10}
 				direction = "к меньшему Y вдоль строки"
 			}

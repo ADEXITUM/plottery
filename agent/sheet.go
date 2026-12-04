@@ -8,9 +8,12 @@ import (
 	"io"
 	"math"
 	"os"
+	"slices"
 )
 
 type gridPoint struct{ X, Y float64 }
+
+var paperFaces = []string{"", "lower", "upper", "upright-left", "upright-right"}
 
 func (p *gridPoint) UnmarshalJSON(data []byte) error {
 	var pair []*float64
@@ -123,7 +126,7 @@ func readSheet(r io.Reader) (*sheetFile, error) {
 	if job.Home != nil && (job.Version != 2 || !job.Clip.allows(*job.Home)) {
 		return nil, errors.New("парковка вне доступной зоны стола")
 	}
-	if job.Face != "" && (job.Version != 2 || (job.Face != "upper" && job.Face != "lower")) {
+	if job.Face != "" && (job.Version != 2 || !slices.Contains(paperFaces, job.Face)) {
 		return nil, errors.New("неизвестная сторона разворота")
 	}
 	if job.Page != nil && (job.Version != 2 || job.Page.Number < 1 || job.Page.Number > job.Page.Total) {
@@ -187,6 +190,10 @@ func printSheetInfo(out io.Writer, job *sheetFile) {
 		fmt.Fprintln(out, "Положение на столе — верхняя половина разворота.")
 	case "lower":
 		fmt.Fprintln(out, "Положение на столе — нижняя половина разворота.")
+	case "upright-left":
+		fmt.Fprintln(out, "На столе левая страница тетради А4, верхом к надписям.")
+	case "upright-right":
+		fmt.Fprintln(out, "На столе правая страница тетради А4, верхом к надписям.")
 	}
 	points := 0
 	for _, stroke := range job.Strokes {

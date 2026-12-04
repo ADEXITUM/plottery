@@ -143,11 +143,12 @@ func cornerEntry(clip sheetClip, p gridPoint) error {
 	// The right and bottom stops may overhang the printed grid. Preserve
 	// obstacle checks all the way from the stop to the free rectangle.
 	right, bottom := float64(modelBed.GridWidth), float64(modelBed.GridHeight)
-	if p.X > modelBed.TipRight || p.Y < modelBed.TipTop || p.Y > modelBed.TipBottom ||
+	if p.X < modelBed.TipLeft || p.X > modelBed.TipRight || p.Y < modelBed.TipTop || p.Y > modelBed.TipBottom ||
+		(clip.Edge == "left" && p.X <= clip.Depth+tolerance) ||
 		(clip.Edge == "top" && p.Y <= clip.Depth+tolerance) ||
 		(clip.Edge == "right" && p.X >= right-clip.Depth-tolerance) || (clip.Edge == "bottom" && p.Y >= bottom-clip.Depth-tolerance) ||
-		!clip.allows(gridPoint{math.Min(p.X, right-1), math.Min(math.Max(p.Y, modelBed.TipTop+1), bottom-1)}) {
-		return errors.New("путь из угла перекрывает подставка или зажим. Выберите свободный упор")
+		!clip.allows(gridPoint{math.Min(math.Max(p.X, modelBed.TipLeft+1), right-1), math.Min(math.Max(p.Y, modelBed.TipTop+1), bottom-1)}) {
+		return errors.New("точка за пределами хода ручки или путь из угла перекрывает зажим")
 	}
 	return nil
 }

@@ -3,7 +3,7 @@ import {compose} from './document-layout'
 import type { LetterDocument, Mode, Theme } from '../data/model'
 import { pixels,scanPage } from './scanner'
 import {ascender,lineMetrics,paperMargins} from './margins'
-import {pageGrid,redMargin,rulingStep,size,writingPitch} from '../data/notebook-paper'
+import {frameInsets,pageGrid,redMargin,rulingStep,size,writingPitch} from '../data/notebook-paper'
 export {notebookSize,rulingStep,size,writingPitch} from '../data/notebook-paper'
 import {paperForPage} from '../plotter/notebook-layout'
 import {defaultBed} from '../plotter/bed'
@@ -26,11 +26,12 @@ function svg<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,num
 function paper(doc:LetterDocument,w:number,h:number,mono:boolean) {
   const {left,top}=paperMargins(doc,w,h),baseline=top+ascender
   const layer=svg('g')
+  const frame=frameInsets(doc,doc.firstPageSide??'left'),xEnd=w-frame.right,yEnd=h-frame.bottom
   layer.append(svg('rect',{width:w,height:h,fill:'#ffffff'}))
   if(doc.format==='notebook') {
     const side=doc.firstPageSide??'left',margin=redMargin(doc,side)
     const x=side==='left'?margin:w-margin
-    layer.append(svg('line',{'data-paper-margin':side,x1:x,x2:x,y1:0,y2:h,stroke:mono?'#969696':'#da5869','stroke-width':.38}))
+    layer.append(svg('line',{'data-paper-margin':side,x1:x,x2:x,y1:frame.top,y2:yEnd,stroke:mono?'#969696':'#da5869','stroke-width':.38}))
   }
   if(doc.ruling==='plain') return layer
   const grid=doc.ruling==='grid'||doc.ruling==='dots',step=rulingStep(doc)
@@ -41,11 +42,11 @@ function paper(doc:LetterDocument,w:number,h:number,mono:boolean) {
   if(doc.ruling==='dots') {
     const pattern=svg('pattern',{id:'dots',x:gridLeft,y:gridTop,width:column,height:step,patternUnits:'userSpaceOnUse'})
     pattern.append(svg('circle',{cx:.23,cy:.23,r:.22,fill:ink}))
-    const defs=svg('defs'); defs.append(pattern); layer.append(defs,svg('rect',{width:w,height:h,fill:'url(#dots)'}))
+    const defs=svg('defs'); defs.append(pattern); layer.append(defs,svg('rect',{x:frame.left,y:frame.top,width:Math.max(0,xEnd-frame.left),height:Math.max(0,yEnd-frame.top),fill:'url(#dots)'}))
   } else {
     const lines=[]
-    for(let y=gridTop;y<=h;y+=step) lines.push('M0 '+y+'H'+w)
-    if(grid) for(let x=gridLeft;x<=w;x+=column) lines.push('M'+x+' 0V'+h)
+    for(let y=gridTop;y<=yEnd;y+=step) if(y>=frame.top)lines.push('M'+frame.left+' '+y+'H'+xEnd)
+    if(grid) for(let x=gridLeft;x<=xEnd;x+=column) if(x>=frame.left)lines.push('M'+x+' '+frame.top+'V'+yEnd)
     layer.append(svg('path',{d:lines.join(' '),fill:'none',stroke:ink,'stroke-width':.19}))
     if(doc.format!=='notebook'&&!grid && left>=3) layer.append(svg('path',{d:'M'+(left-3)+' 0V'+h,stroke:mono?'#a9a9a9':'#e1a7aa','stroke-width':.28}))
   }

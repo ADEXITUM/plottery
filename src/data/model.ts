@@ -10,6 +10,7 @@ export type GridDirection='left'|'right'|'up'|'down'
 export interface PointMm {x:number;y:number}
 export interface BedProfile {edge:ClampEdge;depth:number;axes?:Partial<Record<'x'|'y',GridDirection>>;rulerOffset?:PointMm|null}
 export interface PaperMargins {left:number;right:number;top:number;bottom:number}
+export interface NotebookFrame {inner:number;outer:number;top:number;bottom:number}
 export interface CellGrid {width:number;height:number;left:number;top:number}
 export interface BedPlacement extends PointMm {rotated:boolean;turn?:'left';anchor?:'firstLine'}
 export interface ObjectBox {x:number;y:number;width:number;height:number;page:number}
@@ -37,6 +38,8 @@ export interface LetterDocument {
   redMarginMm?:number
   title: string; text: string; format: 'a4' | 'a5' | 'notebook'; orientation: 'portrait' | 'landscape'
   notebookSize?:{w:number;h:number}
+  notebookLayout?:'upright'
+  frame?:Partial<NotebookFrame>
   cellGrid?:CellGrid
   notebookProfileId?:string
   ruledStep?:number
@@ -45,9 +48,9 @@ export interface LetterDocument {
   alignments?:Alignment[]
   margins?:PaperMargins
   bedPlacement?:BedPlacement
-  spread?:{side:'upper'|'lower';foldY:number;firstRuleX:number;outerMargin:number;widths?:Partial<Record<'upper'|'lower',number>>;outerMargins?:Partial<Record<'upper'|'lower',number>>;sideMargins?:Partial<Record<'upper'|'lower',Partial<PaperMargins>>>}
+  spread?:{side:'upper'|'lower';alignToBody?:boolean;foldY:number;firstRuleX:number;outerMargin:number;widths?:Partial<Record<'upper'|'lower',number>>;outerMargins?:Partial<Record<'upper'|'lower',number>>;sideMargins?:Partial<Record<'upper'|'lower',Partial<PaperMargins>>>}
 }
-export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'>
+export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'notebookLayout'|'frame'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'>
 export interface NotebookProfile {id:string;name:string;paper:NotebookPaper}
 export interface Hand {
   slant: number; joins: number; roughness: number; spacing: number; size: number; seed: number

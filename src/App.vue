@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,reactive,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {useStudio} from './data/store'
-import {randomSeed,type Mode,type Alignment,type LetterDocument} from './data/model'
+import {randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame} from './data/model'
 import {engine} from './handwriting/engine'
 import {editText} from './data/paragraphs'
 import {asBlob,notebookSize,rulingStep,size,typeset} from './rendering/pages'
@@ -19,7 +19,7 @@ import FirstNotebookPage from './editor/FirstNotebookPage.vue'
 import NotebookProfiles from './editor/NotebookProfiles.vue'
 import {placeSpread} from './plotter/notebook-layout'
 import {notebookPlacement,defaultBed} from './plotter/bed'
-import {notebookSide,pageGrid,redMargin,selectedNotebook} from './data/notebook-paper'
+import {defaultGrid,notebookSide,pageGrid,redMargin,selectedNotebook} from './data/notebook-paper'
 import BedDialog from './plotter/BedDialog.vue'
 import DocumentFiles from './editor/DocumentFiles.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
@@ -129,6 +129,20 @@ const paperProfile=computed(()=>selectedNotebook(doc,user.notebooks))
 const firstSide=computed(()=>notebookSide(doc,0))
 const rulings={ruled:'Линейка',narrow:'Узкая линейка 6 мм',grid:'Клетка',dots:'Точки',plain:'Чистый лист'}
 const measurementError=ref('')
+const frameEdges={top:'Сверху',bottom:'Снизу',inner:'У сгиба',outer:'У наружного края'}
+function changeFrame(edge:keyof NotebookFrame,event:Event) {
+  const input=event.target as HTMLInputElement
+  if(input.validity.valid&&Number.isFinite(input.valueAsNumber))doc.frame={...doc.frame,[edge]:input.valueAsNumber}
+  input.value=String(doc.frame?.[edge]??0)
+}
+function changePaperFormat(event:Event) {
+  const value=(event.target as HTMLSelectElement).value
+  const upright=value==='a4-notebook'
+  const format=upright?'notebook':value as LetterDocument['format']
+  updatePaper({format,notebookLayout:upright?'upright':undefined,frame:undefined,bedPlacement:undefined,spread:undefined,
+    ...(upright?{orientation:'portrait',notebookSize:{w:210,h:297},ruling:'grid',cellGrid:doc.cellGrid??defaultGrid}:
+      format==='notebook'&&doc.notebookLayout==='upright'?{notebookSize:{w:148,h:208.5}}:{})})
+}
 function updatePaper(changes:Partial<LetterDocument>) {
   const next={...doc,...changes}
   measurementError.value=''
@@ -137,7 +151,7 @@ function updatePaper(changes:Partial<LetterDocument>) {
       measurementError.value='Эти размеры не оставляют места для письма при текущей укладке.';return
     }
   } else if(next.spread) {next.spread=undefined;next.bedPlacement=undefined}
-  else if(next.format==='notebook'&&doc.bedPlacement?.anchor==='firstLine'&&!doc.bedPlacement.rotated&&
+  else if(!('bedPlacement' in changes)&&next.format==='notebook'&&doc.bedPlacement?.anchor==='firstLine'&&!doc.bedPlacement.rotated&&
     doc.bedPlacement.x===notebookPlacement.x&&doc.bedPlacement.y===-(pageGrid(doc)?.top??0)) {
     next.bedPlacement={...doc.bedPlacement,y:-(pageGrid(next)?.top??0)}
   }
@@ -299,8 +313,8 @@ async function download(all=false) {
             <CellMeasurements v-if="pageGrid(pageDoc)" :doc="doc" :width="notebookSize(pageDoc).w" :side="notebookSide(doc,pageIndex)" readonly/>
           </div></details>
         <details v-else class="paper-section"><summary>Размер и разлиновка <small>{{sheetSize.w}} × {{sheetSize.h}} мм</small></summary>
-        <div class="paper-section-body"><div class="paper-fields"><label class="field">Формат<select :value="doc.format" aria-label="Формат листа" @change="updatePaper({format:($event.target as HTMLSelectElement).value as LetterDocument['format']})"><option value="a4">A4</option><option value="a5">A5</option><option value="notebook">Тетрадь по замеру</option></select></label>
-        <label class="field">Ориентация<select :value="doc.orientation" aria-label="Ориентация" @change="updatePaper({orientation:($event.target as HTMLSelectElement).value as LetterDocument['orientation']})"><option value="portrait">Книжная</option><option value="landscape">Альбомная</option></select></label></div>
+        <div class="paper-section-body"><div class="paper-fields"><label class="field">Формат<select :value="doc.notebookLayout==='upright'?'a4-notebook':doc.format" aria-label="Формат листа" @change="changePaperFormat"><option value="a4">Лист А4</option><option value="a5">Лист А5</option><option value="notebook">Обычная тетрадь · боком</option><option value="a4-notebook">Тетрадь А4 · прямо</option></select></label>
+        <label v-if="doc.notebookLayout!=='upright'" class="field">Ориентация<select :value="doc.orientation" aria-label="Ориентация" @change="updatePaper({orientation:($event.target as HTMLSelectElement).value as LetterDocument['orientation']})"><option value="portrait">Книжная</option><option value="landscape">Альбомная</option></select></label></div>
         <label class="field">Разлиновка<select :value="doc.ruling" aria-label="Разлиновка" @change="updatePaper({ruling:($event.target as HTMLSelectElement).value as LetterDocument['ruling']})"><option v-for="(label,key) of rulings" :key="key" :value="key">{{label}}</option></select></label>
         <div v-if="doc.format==='notebook'" class="dimension-pair">
           <label class="field">Ширина листа, мм<input type="number" min="40" max="500" step=".01" :value="notebookSize(pageDoc).w" @change="setMeasurement('w',$event)"></label>
@@ -308,6 +322,10 @@ async function download(all=false) {
         </div>
         <label v-if="doc.ruling==='ruled'" class="field">Шаг линейки, мм<input type="number" min="3" max="20" step=".1" :value="rulingStep(doc)" @change="setMeasurement('pitch',$event)"></label>
         </div></details>
+        <details v-if="doc.notebookLayout==='upright'" class="paper-section"><summary>Рамка страницы</summary>
+          <div class="paper-section-body"><p class="meta">Расстояние от края страницы до разлиновки, мм. Поля у сгиба и снаружи меняются местами при перелистывании.</p>
+            <div class="dimension-pair"><label v-for="(label,edge) in frameEdges" :key="edge" class="field">{{label}}, мм<input type="number" min="0" max="200" step=".1" :value="doc.frame?.[edge]??0" :disabled="!!paperProfile" @change="changeFrame(edge,$event)"></label></div>
+          </div></details>
         <details v-if="!paperProfile&&doc.format==='notebook'" class="paper-section"><summary>{{pageGrid(pageDoc)?'Клетка и красное поле':'Красное поле'}}</summary><div class="paper-section-body">
         <label class="field">От наружного края до красной линии, мм<input type="number" min="0" :max="Math.max(0,sheetSize.w-26)" step=".1" :value="redMargin(pageDoc,notebookSide(doc,pageIndex))" @change="changeRedMargin"></label>
         <CellMeasurements v-if="doc.format==='notebook'&&(doc.ruling==='grid'||doc.ruling==='dots')" :doc="doc" :width="notebookSize(pageDoc).w" :side="notebookSide(doc,pageIndex)" @change="cellGrid=>updatePaper({cellGrid})"/>

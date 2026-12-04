@@ -9,9 +9,9 @@ import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,in
 import {cornerSvg} from './bed-export'
 import {sheetJob} from './sheet-job'
 import RulerCalibration from './RulerCalibration.vue'
-import {firstCellOnBed,measuredSpread,notebookRedLineX,suggestedFirstRule,topReach,upperRightPark,upperRightStop} from './bed'
+import {notebookRedLineX,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
-import {notebookSide,pageGrid,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
+import {frameInsets,notebookSide,pageGrid,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
 import PrintStatus from './PrintStatus.vue'
@@ -37,7 +37,18 @@ const offset=computed(()=>rulerOffset(profile.value))
 const cornerStart=computed(()=>offset.value&&fromCarriageCorner(start.value,offset.value))
 const paperRect=computed(()=>onBed({x:0,y:0,...sheet.value},sheet.value,placement.value))
 const gridRect={x:0,y:0,...bed}
-const pageHeading=computed(()=>pageDoc.value.spread?.side==='upper'?'Правая страница':pageDoc.value.spread?.side==='lower'?'Левая страница':'Лист на столе')
+const pageSide=computed(()=>props.doc.format==='notebook'?notebookSide(props.doc,props.index):undefined)
+const pageHeading=computed(()=>pageSide.value==='right'?'Правая страница':pageSide.value==='left'?'Левая страница':'Лист на столе')
+const unreachableOuter=computed(()=>{
+  const spread=pageDoc.value.spread
+  if(!spread)return 0
+  const sheet=paperRect.value,area=free.value
+  const width=spread.side==='upper'?area.y-sheet.y:sheet.y+sheet.h-area.y-area.h
+  return width>spread.outerMargin?Math.round(width*10)/10:0
+})
+const contactFace=computed(()=>props.doc.notebookLayout==='upright'
+  ? (pageSide.value==='right'?'upright-right':'upright-left')
+  : placement.value.rotated&&placement.value.turn==='left'?pageDoc.value.spread?.side:undefined)
 const editingFirst=ref(false)
 const plotterBusy=computed(()=>!!plotter.value?.busy)
 const settingReference=computed(()=>props.printing&&tab.value==='manual'&&!!plotter.value?.port&&!plotter.value.bound)
@@ -53,7 +64,15 @@ function setRedLine(e:Event) {
   const x=number(e,redLineX.value,left,right)
   props.doc.redMarginMm=notebookSide(props.doc,props.index)==='left'?x-left:right-x
 }
-const problem=computed(()=>pageDoc.value.placementIssue||placementProblem(bounds.value,sheet.value,placement.value,profile.value))
+const problem=computed(()=>{
+  const page=pageDoc.value
+  if(page.placementIssue)return page.placementIssue
+  if(page.notebookLayout==='upright'&&bounds.value&&page.frame){
+    const f=frameInsets(page,page.firstPageSide??'left')
+    if(!contains({x:f.left,y:f.top,w:sheet.value.w-f.left-f.right,h:sheet.value.h-f.top-f.bottom},bounds.value))return 'Штрихи выходят за рамку страницы.'
+  }
+  return placementProblem(bounds.value,sheet.value,placement.value,profile.value)
+})
 const sheetReady=computed(()=>!problem.value&&!props.pages.issues.length&&!props.pages.absent.length)
 const canExport=computed(()=>!!offset.value&&sheetReady.value)
 const fitted=computed(()=>fitMargins(sheet.value,placement.value,free.value,margins.value))
@@ -110,7 +129,6 @@ const spreadRedY=computed(()=>{
   const s=pageDoc.value.spread
   return s?s.foldY+(s.side==='upper'?-1:1)*(sheet.value.w-s.outerMargin):0
 })
-const firstRuleForWriting=computed(()=>(pageGrid(pageDoc.value)?firstCellOnBed:suggestedFirstRule)(profile.value,rulingStep(pageDoc.value)))
 function setSpreadRed(e:Event) {
   const s=pageDoc.value.spread
   if(!s)return
@@ -140,7 +158,7 @@ async function exportPlaced() {
 const jobNotice=ref('')
 function currentJob() {
   if(!ink.value||!sheetReady.value)throw Error(problem.value||'Проверьте размещение листа.')
-  return {...sheetJob(ink.value,profile.value,paperRect.value,placement.value.rotated&&placement.value.turn==='left'?pageDoc.value.spread?.side:undefined,upperRightPark),
+  return {...sheetJob(ink.value,profile.value,paperRect.value,contactFace.value,upperRightPark),
     page:{number:props.index+1,total:props.pages.count}}
 }
 // The preview cross and the USB request share the exact transformed stroke list.
@@ -261,7 +279,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   <div v-if="tab!=='guide'&&(!printing||tab!=='manual')" class="tool-picker"><label class="field">Настройки стола
     <select v-model="tab"><option value="sheet">Размещение листа</option><option value="ruler">Замеры линейки</option><option value="trial">Проверка осей на экране</option></select></label>
   </div>
-  <NotebookPlacementGuide v-if="tab==='guide'" :side="pageDoc.spread?.side??'lower'" :fold-y="pageDoc.spread?.foldY??measuredSpread.foldY" :first-rule-x="pageDoc.spread?.firstRuleX??firstRuleForWriting"/>
+  <NotebookPlacementGuide v-if="tab==='guide'&&pageDoc.spread" :side="pageDoc.spread.side" :fold-y="pageDoc.spread.foldY" :first-rule-x="pageDoc.spread.firstRuleX" :by-edges="pageDoc.spread.alignToBody"/>
   <div v-else class="bed-content" :class="{'print-layout':printing&&tab==='manual'}">
     <div class="bed-preview"><figure><svg class="bed-map" :viewBox="viewBox" role="img" :aria-label="showSheet?'Размещение листа и штрихов на сетке':tab==='trial'?'План сухого прогона на сетке':'Ориентир кончика и ноль линейки'">
       <defs>
@@ -308,6 +326,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <template v-if="printing&&tab==='manual'">{{pageHeading}}{{pageDoc.spread?(pageDoc.spread.side==='upper'?' · сверху на столе':' · снизу на столе'):''}}</template>
       <template v-else>{{tab==='ruler'?'Крест — ноль сетки, точка — ориентир кончика':showSheet?'Сетка стола · клетка 10 мм':'210 × 300 мм · клетка 10 мм'}}</template>
       <span v-if="showSheet" class="pen-note">{{penNote}}</span>
+      <span v-if="showSheet&&unreachableOuter" class="pen-note">У наружного края {{unreachableOuter.toLocaleString('ru-RU')}} мм вне области письма. Строки уже подогнаны.</span>
     </figcaption></figure>
       <details v-if="showSheet" class="map-legend" :open="!printing"><summary>Обозначения схемы</summary>
       <ul class="map-key" aria-label="Обозначения схемы стола">
@@ -322,8 +341,9 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
     </div>
     <section class="bed-controls">
       <template v-if="tab==='manual'&&desktop">
-        <p v-if="pageDoc.spread&&index>0&&!plotterBusy" class="turn-notice">{{pageDoc.spread.side==='lower'?'Перелистните один лист и совместите сгиб с меткой.':'Для правой страницы оставьте разворот на месте.'}}</p>
-        <DesktopControls :profile="profile" :side="doc.format==='notebook'?notebookSide(doc,index):undefined" :ready="sheetReady&&!!preparedJob" :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1" :pages="pages" :make-job="printRequest"
+        <p v-if="doc.notebookLayout==='upright'&&!plotterBusy" class="turn-notice">{{pageHeading}} на сетке, вторая половина {{pageSide==='left'?'справа':'слева'}}. Поставьте под неё опору вровень со столом.</p>
+        <p v-else-if="pageDoc.spread&&index>0&&!plotterBusy" class="turn-notice">{{pageDoc.spread.side==='upper'?'Для правой страницы оставьте разворот на месте.':pageDoc.spread.alignToBody?'Перелистните один лист и снова выровняйте тетрадь по двум краям.':'Перелистните один лист и совместите сгиб с меткой.'}}</p>
+        <DesktopControls :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob" :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1" :pages="pages" :make-job="printRequest"
           @next="emit('turn',index+1)" @done="emit('close')" @settings="tab='sheet'"/>
       </template>
       <template v-if="tab==='trial'||tab==='sheet'">
@@ -340,12 +360,11 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <button class="quiet" :disabled="index+1>=pages.count" @click="jobNotice='';emit('turn',index+1)">Следующая страница</button>
         </div>
         <p v-if="paperProfile" class="meta">Замеры тетради «{{paperProfile.name}}» заданы профилем. Для собственных замеров выберите «Не выбрано» в разделе «Бумага».</p>
-        <button class="quiet" :disabled="!!paperProfile" @click="placeNotebook">{{doc.format==='notebook'?'Уложить тетрадь вертикально':'Уложить тетрадь A5 вертикально'}}</button>
-        <div class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>
+        <button v-if="doc.notebookLayout!=='upright'" class="quiet" :disabled="!!paperProfile" @click="placeNotebook">{{doc.format==='notebook'?'Уложить тетрадь вертикально':'Уложить тетрадь A5 вертикально'}}</button>
+        <div v-if="doc.notebookLayout!=='upright'" class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>
         <template v-if="pageDoc.spread&&placement.rotated&&placement.turn==='left'">
           <div class="dimension-pair"><label class="field">Сгиб Y, мм<input type="number" step=".1" :value="pageDoc.spread.foldY" @change="measureSide('foldY',$event,0,300)"></label>
           <label class="field">Первая полная линия X, мм<input type="number" step=".1" :value="pageDoc.spread.firstRuleX" @change="measureSide('firstRuleX',$event,-150,200)"></label></div>
-          <p v-if="pageGrid(pageDoc)&&pageDoc.spread.firstRuleX<firstRuleForWriting" class="meta">Если верх заглавной попадает на подставку или к упору, совместите первую полную линию тетради с X{{firstRuleForWriting}} и укажите эту отметку выше.</p>
           <label class="field">От наружного края до красного поля, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="pageDoc.spread.outerMargin" @change="measureSide('outerMargin',$event,0,100)"></label>
           <label class="field">Красная линия Y по шкале стола, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="mm(spreadRedY)" @change="setSpreadRed"></label>
           <p class="meta">Сгиб параллелен X. Строка идёт к меньшему Y, следующая строка смещается вправо. Каждая половина разворота получает своё задание и свой ход ручки.</p>
@@ -361,7 +380,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <p v-if="placementError" class="warning" role="alert">{{placementError}}</p>
         <p v-if="cornerStart" class="meta" data-corner-start>Начало строки от угла каретки: X {{mm(cornerStart.x)}} · Y {{mm(cornerStart.y)}} мм</p>
         <button v-else class="link-btn" @click="tab='ruler'">Привязать линейку к каретке</button>
-        <label class="field">Верх страницы<select :value="placement.rotated?(placement.turn??'right'):'0'" :disabled="!!paperProfile" @change="rotate"><option value="0">Вверх</option><option value="left">Влево</option><option value="right">Вправо</option></select></label>
+        <label v-if="doc.notebookLayout!=='upright'" class="field">Верх страницы<select :value="placement.rotated?(placement.turn??'right'):'0'" :disabled="!!paperProfile" @change="rotate"><option value="0">Вверх</option><option value="left">Влево</option><option value="right">Вправо</option></select></label>
         <button class="link-btn" :disabled="!!paperProfile" @click="delete doc.bedPlacement;delete doc.spread;placementError=''">Центрировать автоматически</button>
         <p class="bed-result" :class="{warning:bounds&&problem}" role="status">
           {{problem || 'Штрихи помещаются в свободную часть сетки.'}}
@@ -371,7 +390,6 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <button v-if="offset" class="quiet" :disabled="!canExport" @click="exportPlaced">SVG от угла каретки</button>
         <button class="primary" :disabled="!sheetReady" @click="downloadJob">Сохранить задание для плоттера</button>
         <p v-if="jobNotice" class="meta" role="status">{{jobNotice}}</p>
-        <details class="bed-notebook"><summary>Как уложить тетрадь на стол</summary><p>По инструкции на столе положите на сетку 3–5 листов со страницы, где будете писать. Нижнюю часть тетради заведите под площадку, остальную разложите за пределами станка.</p></details>
       </template>
       <template v-else-if="tab==='trial'">
         <label class="field">Проба<select v-model="trial"><option value="x">Ось X · 2 мм и возврат</option><option value="y">Ось Y · 2 мм и возврат</option><option value="square">Квадрат 20 × 20 мм</option></select></label>
@@ -388,8 +406,11 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   <footer v-if="printing&&tab==='manual'" class="bed-footer">
     <details class="paper-tools" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open">
       <summary>Бумага и стол</summary>
+      <p v-if="doc.notebookLayout==='upright'||doc.format==='a4'">{{!placement.rotated&&placement.x===0&&placement.y===0?'Совместите верхний левый угол страницы А4 с верхним левым углом сетки.':'Совместите страницу А4 с её контуром на схеме.'}}</p>
+      <p v-else-if="pageDoc.spread?.alignToBody">Верх страниц смотрит влево. Нижний срез обеих страниц совместите с правой линией сетки, наружный край левой страницы — с нижним краем корпуса.</p>
       <fieldset v-if="doc.format==='notebook'" :disabled="plotterBusy"><FirstNotebookPage :doc="doc" :bed="user.bed" @change="emit('turn',0);editingFirst=false"/></fieldset>
       <div class="tools-links">
+        <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'&&!pageDoc.spread?.alignToBody" class="link-btn" :disabled="plotterBusy" @click="placeSide(notebookSide(doc,index)==='left'?'lower':'upper',{alignToBody:true})">Уложить по краям корпуса</button>
         <button v-if="doc.format==='notebook'&&pageDoc.spread" class="link-btn" @click="tab='guide'">Как уложить тетрадь</button>
         <button class="link-btn" :disabled="plotterBusy" @click="tab='sheet'">Настройки стола</button>
       </div>

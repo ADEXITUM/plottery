@@ -1,15 +1,15 @@
 <script setup lang="ts">
 import {computed,ref} from 'vue'
 
-const props=defineProps<{side:'upper'|'lower';foldY:number;firstRuleX:number}>()
+const props=defineProps<{side:'upper'|'lower';foldY:number;firstRuleX:number;byEdges?:boolean}>()
 const step=ref(0),replay=ref(0)
 const turning=computed(()=>props.side==='upper')
 const nextSide=computed(()=>turning.value?'нижней':'верхней')
-const headings=computed(()=>['Положите тетрадь верхом влево','Совместите первую полную клетку',
+const headings=computed(()=>['Положите тетрадь верхом влево',props.byEdges?'Совместите два края':'Совместите первую полную клетку',
   turning.value?'Перелистните один лист':'Оставьте разворот открытым'])
 const tip=computed(()=>[
   'Поверните раскрытую тетрадь так, чтобы верх обеих страниц смотрел влево. Сгиб идёт поперёк стола. Парковка ручки находится вверху справа.',
-  'Первую полную синюю линию совместите с X'+props.firstRuleX+' мм по всей её длине. Сгиб выставьте на Y'+props.foldY+' мм. Обрезная клетка остаётся за ориентиром.',
+  props.byEdges?'Нижний срез обеих страниц положите вдоль правой линии сетки. Наружный край левой страницы подведите к нижнему краю корпуса.': 'Первую полную синюю линию совместите с X'+props.firstRuleX+' мм по всей её длине. Сгиб выставьте на Y'+props.foldY+' мм.',
   (turning.value?'Когда правая страница готова и ручка припаркована вверху справа, переведите один лист через сгиб и снова совместите метки.':'Когда левая страница готова и ручка припаркована вверху справа, оставьте бумагу на месте.')+
     ' Следующая страница будет на '+nextSide.value+' половине стола.'
 ][step.value])
@@ -48,6 +48,13 @@ const tip=computed(()=>[
               <path d="M-3-8h6v12l-3 5-3-5Z" fill="#fff" stroke="#25635f" stroke-width="1.5"/><circle cy="10" r="2" fill="#25635f"/>
             </g>
             <path v-if="step===0" d="M115 84H77m8-5-8 5 8 5" stroke="#40474c" stroke-width="1.8"/>
+          </g>
+          <g v-else-if="byEdges">
+            <rect x="57" y="24" width="195" height="228" rx="6" fill="#e8edec" stroke="#949a9e"/>
+            <rect x="72" y="32" width="161" height="212" fill="#f9fbfa" stroke="#899b9a"/>
+            <g class="align-rule"><rect x="79" y="21" width="154" height="231" fill="url(#guide-cells)" stroke="#6e8180"/><path d="M79 136h154" stroke="#6e8180"/>
+              <path d="M233 32v220H79" stroke="#167b72" stroke-width="2.8"/></g>
+            <path d="M260 93h-21l6-5m-6 5 6 5M139 270v-12l-5 5m5-5 5 5" stroke="#167b72" stroke-width="2"/>
           </g>
           <g v-else>
             <rect x="42" y="46" width="236" height="178" rx="6" fill="#fafafa" stroke="#bbc0c3"/>

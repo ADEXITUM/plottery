@@ -11,8 +11,6 @@ export const notebookRedLineX=160
 export const topReach=model.tipTop
 export const upperRightStop:PointMm={x:model.tipRight,y:model.tipTop}
 export const upperRightPark:PointMm={x:200,y:30}
-// This open school notebook, referenced with the bed labels upright.
-export const measuredSpread={firstRuleX:20,foldY:142.5,outerMargin:21.5,widths:{upper:160.5,lower:161}}
 // The optional corner-relative SVG uses the tip at the upper-left limit.
 export const btWriterOffset={x:-model.tipLeft,y:-model.tipTop}
 export interface Size {w:number;h:number}

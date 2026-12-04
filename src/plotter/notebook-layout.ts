@@ -1,17 +1,28 @@
 import type {BedProfile,LetterDocument} from '../data/model'
-import {notebookGrid,lastCell,notebookSide,pageGrid,redMargin,notebookSize,rulingStep,size} from '../data/notebook-paper'
-import {bed,firstCellOnBed,fitMargins,freeArea,measuredSpread,spreadPage,suggestedFirstRule} from './bed'
+import {frameInsets,notebookGrid,lastCell,notebookSide,pageGrid,redMargin,notebookSize,rulingStep,size} from '../data/notebook-paper'
+import {bed,fitMargins,freeArea,spreadPage} from './bed'
+import {paperMargins} from '../rendering/margins'
 
 type Spread=NonNullable<LetterDocument['spread']>
 export type PagePaper=LetterDocument & {placementIssue?:string;bedBottomInset?:number}
+// Outer edge of the left page resting against the bottom of the housing.
+const housingBottomY=bed.h+10.5
 
 // Each page gets its own dimensions, ruling, red line and physical transform.
 // The document and its named notebook profile keep the original measurements.
 export function paperForPage(doc:LetterDocument,index:number,bedProfile:BedProfile):PagePaper {
+  if(doc.format==='a4'&&doc.orientation==='portrait') {
+    const {w,h}=size(doc),placement=doc.bedPlacement??{x:0,y:0,rotated:false}
+    const margins=fitMargins({w,h},placement,freeArea(bedProfile),paperMargins(doc,w,h))
+    return {...doc,bedPlacement:placement,margins:margins??doc.margins,placementIssue:margins?undefined:'Лист не помещается в рабочей зоне.'}
+  }
   if(doc.format!=='notebook')return doc
   const side=notebookSide(doc,index),face=side==='left'?'lower':'upper'
   const paper:PagePaper={...doc,firstPageSide:side}
-  if(doc.orientation==='portrait'&&(doc.spread||!doc.bedPlacement)) {
+  if(doc.notebookLayout==='upright') {
+    paper.spread=undefined
+    paper.bedPlacement={x:0,y:0,...doc.bedPlacement,rotated:false}
+  } else if(doc.orientation==='portrait'&&(doc.spread||!doc.bedPlacement)) {
     if(!placeSpread(paper,bedProfile,face)) {
       paper.spread=undefined
       paper.placementIssue='Эта половина разворота не помещается в рабочей зоне. Проверьте укладку листа.'
@@ -21,26 +32,32 @@ export function paperForPage(doc:LetterDocument,index:number,bedProfile:BedProfi
   if(!paper.spread)paper.redMarginMm=outer-1.5
   const saved=paper.margins
   const gridPaper=paper.ruling==='grid'||paper.ruling==='dots'
+  const frame=frameInsets(paper,side)
   let left=saved?.left??5,right=saved?.right??5,top=saved?.top??17,bottom=saved?.bottom??10
   if(!paper.spread && index%2) [left,right]=[right,left]
   if(gridPaper) {
     const measured=notebookGrid(doc)
-    paper.cellGrid={...measured,left:side==='left'?measured.left:lastCell(notebookSize(paper).w,measured.left,measured.width)}
+    paper.cellGrid={...measured,left:side==='left'?measured.left:lastCell(notebookSize(paper).w-frame.left-frame.right,measured.left,measured.width)}
     const g=pageGrid(paper)!
-    left=Math.max(left,g.left);right=Math.max(right,lastCell(w,g.left,g.width))
+    left=Math.max(left,g.left);right=Math.max(right,frame.right+lastCell(w-frame.right,g.left,g.width))
     top=g.top
-    bottom=lastCell(h,g.top,g.height)
+    bottom=frame.bottom+lastCell(h-frame.bottom,g.top,g.height)
     if(h-top-bottom<2*g.height-.00001)paper.placementIssue='На странице нет двух полных клеток для строки. Проверьте размеры сетки.'
   }
-  paper.margins={left:side==='left'?Math.max(outer,left):left,right:side==='right'?Math.max(outer,right):right,top,bottom}
-  if(gridPaper&&paper.bedPlacement) {
+  paper.margins={left:Math.max(left,frame.left,side==='left'?outer:0),right:Math.max(right,frame.right,side==='right'?outer:0),
+    top:Math.max(top,frame.top),bottom:Math.max(bottom,frame.bottom)}
+  if(paper.bedPlacement) {
     const reach=fitMargins({w,h},paper.bedPlacement,freeArea(bedProfile),paper.margins)
     if(!reach)paper.placementIssue='Уложите страницу в рабочей зоне плоттера.'
-    else if(reach.bottom>bottom) {
+    else if(!gridPaper)paper.margins=reach
+    else {
       const g=pageGrid(paper)!
-      const rows=Math.floor((h-reach.bottom-g.top+.00001)/g.height)
-      if(rows>=2)paper.bedBottomInset=h-g.top-rows*g.height
-      else paper.placementIssue='В этой укладке плоттеру недоступны две полные клетки. Проверьте положение листа.'
+      paper.margins.left=reach.left
+      paper.margins.right=reach.right
+      paper.margins.top=g.top+Math.ceil((reach.top-g.top-.00001)/g.height)*g.height
+      const availableEnd=g.top+Math.floor((h-reach.bottom-g.top+.00001)/g.height)*g.height
+      if(availableEnd-paper.margins.top<2*g.height-.00001)paper.placementIssue='В этой укладке плоттеру недоступны две полные клетки. Проверьте положение листа.'
+      else if(h-availableEnd>bottom+.00001)paper.bedBottomInset=h-availableEnd
     }
   }
   return paper
@@ -49,18 +66,19 @@ export function placeSpread(doc:LetterDocument,profile:BedProfile,side:Spread['s
   const paper={...doc,format:'notebook' as const,orientation:'portrait' as const}
   if(doc.format!=='notebook') {paper.notebookSize={w:148,h:208.5};paper.ruling='grid'}
   const dims=notebookSize(paper)
-  const measuredExample=doc.format!=='notebook'
   const step=rulingStep(paper)
-  const firstRuleX=paper.ruling==='grid'||paper.ruling==='dots'?firstCellOnBed(profile,step):suggestedFirstRule(profile,step)
-  const defaults={...measuredSpread,firstRuleX,outerMargin:measuredExample?measuredSpread.outerMargin:redMargin(doc,notebookSide(doc,0)),
-    foldY:measuredExample?measuredSpread.foldY:Math.max(0,bed.h-dims.w),
-    widths:measuredExample?measuredSpread.widths:{upper:dims.w,lower:dims.w}}
+  const widths={upper:dims.w,lower:dims.w,...doc.spread?.widths,...changes.widths}
+  const firstRuleX=bed.w-dims.h+(pageGrid(paper)?.top??0)
+  const foldY=housingBottomY-widths.lower
+  const defaults={alignToBody:!doc.spread,firstRuleX,foldY,outerMargin:redMargin(doc,notebookSide(doc,0))}
   const spread={...defaults,...paper.spread,side,...changes}
   const outer=changes.outerMargin??spread.outerMargins?.[side]??spread.outerMargin
   spread.outerMargins={upper:spread.outerMargin,lower:spread.outerMargin,...spread.outerMargins,[side]:outer}
   spread.outerMargin=outer
-  spread.widths={upper:dims.w,lower:dims.w,...spread.widths}
-  dims.w=spread.widths[side]!
+  if(changes.foldY!==undefined||changes.firstRuleX!==undefined)spread.alignToBody=false
+  if(spread.alignToBody)Object.assign(spread,{foldY,firstRuleX})
+  spread.widths=widths
+  dims.w=widths[side]
   const fitted=spreadPage(dims,profile,side,spread.foldY,spread.firstRuleX,outer,step,pageGrid(paper)?.top)
   if(!fitted) return false
   if(doc.spread&&doc.bedPlacement?.anchor)fitted.placement.anchor=doc.bedPlacement.anchor

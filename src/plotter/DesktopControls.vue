@@ -5,7 +5,7 @@ import type {BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
-const props=defineProps<{makeJob:()=>string;side?:'left'|'right';ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages}>()
+const props=defineProps<{makeJob:()=>string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
 const speedKey='plottery.print-speed'
@@ -32,6 +32,25 @@ const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&
 const startLabel=computed(()=>props.side==='left'?'Показать первый штрих левой страницы':props.side==='right'?'Показать первый штрих правой страницы':'Показать первый штрих страницы')
 const checked=computed(()=>plotter.value?.checked&&sameJob.value)
 const busy=computed(()=>pending.value||plotter.value?.busy)
+const contactOpen=ref(false),contact=ref<number|undefined>(),contactNote=ref('')
+const paperLabel=computed(()=>props.face==='upright-left'?'Левая страница тетради А4':props.face==='upright-right'?'Правая страница тетради А4':
+  props.face==='lower'?'Левая страница обычной тетради':props.face==='upper'?'Правая страница обычной тетради':'Отдельный лист')
+watch([contactOpen,()=>plotter.value?.port,()=>props.face],async([open,port,face],_,onCleanup)=>{
+  let current=true
+  onCleanup(()=>{current=false})
+  contact.value=undefined;contactNote.value=''
+  if(!open||!port||port==='SIM')return
+  try{const value=await api.PaperContact(port,face);if(current)contact.value=value||undefined}
+  catch(e){if(current)contactNote.value=String(e)}
+})
+async function saveContact(){
+  const port=plotter.value?.port,face=props.face,value=contact.value
+  if(!port||!value)return
+  await run(async()=>{
+    await api.SavePaperContact(port,face,value)
+    if(plotter.value?.port===port&&props.face===face)contactNote.value='Ход сохранён для этой бумаги.'
+  })
+}
 async function run(fn:()=>Promise<unknown>){
   if(busy.value)return
   pending.value=true;error.value=''
@@ -105,6 +124,13 @@ function manual(action:'bind'|'close'|'forget'){
       <summary><span class="connection-dot" aria-hidden="true"/>{{plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
       <div class="device-menu">
         <button v-if="plotter.bound" class="menu-action" :disabled="busy" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
+        <details v-if="!plotter.simulated" @toggle="contactOpen=($event.target as HTMLDetailsElement).open">
+          <summary>Касание бумаги</summary>
+          <p>{{paperLabel}}. Измерьте просвет от кончика до бумаги в обычном поднятом положении. Сохранение оставляет ручку на месте.</p>
+          <label class="field">Ход до касания, мм<input v-model.number="contact" type="number" min=".1" max="10" step=".1" :disabled="busy" @input="contactNote=''"></label>
+          <button class="quiet" :disabled="busy||!contact||contact<.1||contact>10" @click="saveContact">Сохранить ход</button>
+          <p v-if="contactNote" role="status">{{contactNote}}</p>
+        </details>
         <details v-if="!plotter.simulated&&plotter.bound">
           <summary>Сбросить привязку</summary>
           <p>Если каретку сдвинули вручную, задайте исходное положение заново.</p>

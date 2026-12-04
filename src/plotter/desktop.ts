@@ -12,6 +12,8 @@ interface Desktop {
   Status():Promise<PlotterStatus>
   Connect(port:string,settingsPort:string):Promise<void>
   Manual(request:string):Promise<void>
+  PaperContact(port:string,face:string):Promise<number>
+  SavePaperContact(port:string,face:string,distance:number):Promise<void>
   Park(edge:string,depth:number):Promise<void>
   CheckStart(job:string):Promise<void>
   PrintPage(job:string):Promise<void>

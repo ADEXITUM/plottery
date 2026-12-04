@@ -9,7 +9,7 @@ const emit=defineEmits<{change:[]}>()
 const side=computed(()=>notebookSide(props.doc,0)),error=ref('')
 function select(first:PageSide) {
   const doc=props.doc
-  if(doc.orientation==='portrait'&&doc.bedPlacement&&!doc.spread &&
+  if(doc.notebookLayout!=='upright'&&doc.orientation==='portrait'&&doc.bedPlacement&&!doc.spread &&
     !placeSpread(doc,props.bed??defaultBed,first==='left'?'lower':'upper')){
     error.value='Проверьте размеры разворота и укладку на столе.';return
   }

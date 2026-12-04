@@ -2,7 +2,14 @@ import type {CellGrid,LetterDocument,NotebookPaper,NotebookProfile,PaperMargins}
 
 export const defaultGrid:CellGrid={width:5,height:5,left:0,top:0}
 export type PageSide='left'|'right'
-type PhysicalPaper=NotebookPaper & Pick<LetterDocument,'format'>
+type PhysicalPaper=NotebookPaper & Pick<LetterDocument,'format'|'firstPageSide'>
+
+export function frameInsets(doc:NotebookPaper,side:PageSide) {
+  const f=doc.notebookLayout==='upright'?doc.frame:undefined
+  const inner=measured(f?.inner,0,200,0),outer=measured(f?.outer,0,200,0)
+  return {left:side==='left'?outer:inner,right:side==='left'?inner:outer,
+    top:measured(f?.top,0,200,0),bottom:measured(f?.bottom,0,200,0)}
+}
 
 export function notebookSide(doc:LetterDocument,index:number):PageSide {
   const legacyRight=doc.spread?doc.spread.side==='upper':doc.bedPlacement?.rotated===false&&!!doc.margins
@@ -38,7 +45,10 @@ export function notebookGrid(doc:NotebookPaper):CellGrid {
 export function pageGrid(doc:PhysicalPaper) {
   if(doc.format!=='notebook'||!doc.cellGrid||!['dots','grid'].includes(doc.ruling)) return
   const grid=notebookGrid(doc)
-  if(doc.orientation==='portrait') return grid
+  if(doc.orientation==='portrait'){
+    const frame=frameInsets(doc,doc.firstPageSide??'left')
+    return {...grid,left:grid.left+frame.left,top:grid.top+frame.top}
+  }
   return {width:grid.height,height:grid.width,
     left:lastCell(doc.notebookSize?.h??208.5,grid.top,grid.height),top:grid.left}
 }
@@ -51,7 +61,7 @@ export function selectedNotebook(doc:LetterDocument,profiles:NotebookProfile[]|u
   if(!saved)return
   function measurements(p:PhysicalPaper) {
     const {w,h}=notebookSize(p),grid=notebookGrid(p)
-    return [p.orientation,p.ruling,p.spread?.widths?.lower??w,p.spread?.widths?.upper??w,h,
+    return [p.orientation,p.notebookLayout,...Object.values(frameInsets(p,'left')),p.ruling,p.spread?.widths?.lower??w,p.spread?.widths?.upper??w,h,
       redMargin(p,'left'),redMargin(p,'right'),...(p.ruling==='ruled'?[rulingStep(p)]:[]),
       ...(['grid','dots'].includes(p.ruling)?[grid.width,grid.height,grid.left,grid.top]:[])]
   }
@@ -60,11 +70,11 @@ export function selectedNotebook(doc:LetterDocument,profiles:NotebookProfile[]|u
 }
 // Profiles only own physical paper settings. Each document edits its own copy.
 export function snapshotPaper(doc:LetterDocument):NotebookPaper {
-  const {orientation,notebookSize,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm}=doc
-  return JSON.parse(JSON.stringify({orientation,notebookSize,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm}))
+  const {orientation,notebookSize,notebookLayout,frame,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm}=doc
+  return JSON.parse(JSON.stringify({orientation,notebookSize,notebookLayout,frame,ruling,cellGrid,ruledStep,spread,margins,bedPlacement,redMarginMm}))
 }
 export function applyPaper(doc:LetterDocument,paper:NotebookPaper,id?:string) {
-  Object.assign(doc,{format:'notebook',notebookProfileId:id,notebookSize:undefined,cellGrid:undefined,
+  Object.assign(doc,{format:'notebook',notebookProfileId:id,notebookSize:undefined,notebookLayout:undefined,frame:undefined,cellGrid:undefined,
     ruledStep:undefined,spread:undefined,margins:undefined,bedPlacement:undefined,redMarginMm:undefined},JSON.parse(JSON.stringify(paper)))
 }
 

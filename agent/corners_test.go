@@ -60,11 +60,15 @@ func TestUnsetOrBlockedCorner(t *testing.T) {
 		p    gridPoint
 		clip sheetClip
 	}{
-		{gridPoint{8, 22}, sheetClip{Edge: "none"}}, {gridPoint{216, 306}, sheetClip{"bottom", 10}},
+		{gridPoint{7, 22}, sheetClip{Edge: "none"}}, {gridPoint{216, 306}, sheetClip{"bottom", 10}},
+		{gridPoint{8, 22}, sheetClip{"left", 10}},
 		{upperRightStop, sheetClip{"right", 14}},
 	} {
 		if cornerEntry(blocked.clip, blocked.p) == nil {
 			t.Fatal(blocked)
 		}
+	}
+	if err := cornerEntry(sheetClip{Edge: "none"}, gridPoint{modelBed.TipLeft, modelBed.TipTop}); err != nil {
+		t.Fatal(err)
 	}
 }

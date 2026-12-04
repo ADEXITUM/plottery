@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -106,6 +107,43 @@ func openPlotter(name string) (io.ReadWriteCloser, error) {
 }
 
 func (d *plotterService) status() PlotterStatus { d.mu.Lock(); defer d.mu.Unlock(); return d.state }
+
+// A paper change only updates the contact distance. The physical lift direction
+// comes from the previously tested setup of this pen holder.
+func (d *plotterService) paperContact(port, face string, distance *float64) (float64, error) {
+	if d.status().Busy {
+		return 0, errors.New("дождитесь завершения команды плоттера")
+	}
+	d.wire.Lock()
+	defer d.wire.Unlock()
+	d.mu.Lock()
+	busy := d.done != nil || d.closing
+	d.mu.Unlock()
+	if busy || d.panel == nil || port != d.name || !comName.MatchString(port) || !slices.Contains(paperFaces, face) {
+		return 0, errors.New("выберите подключённый USB-плоттер и текущую страницу")
+	}
+	base, err := penSettingFor(d.settingsPort)
+	if err != nil {
+		return 0, err
+	}
+	setting := base.forFace(face)
+	if distance == nil {
+		saved, err := setting.load()
+		return math.Abs(saved), err
+	}
+	if math.IsNaN(*distance) || *distance < .1 || *distance > 10 {
+		return 0, errors.New("укажите ход касания от 0,1 до 10 мм")
+	}
+	lift, err := d.panel.s.liftSetting.load()
+	if err != nil {
+		return 0, err
+	}
+	if lift == 0 || math.Abs(lift) > 5 {
+		return 0, errors.New("сначала проверьте дополнительный подъём ручки в настройке пера агента или выберите настройки прежнего USB-порта")
+	}
+	return *distance, setting.save(math.Copysign(*distance, -lift))
+}
+
 func (d *plotterService) release() {
 	if d.port != nil {
 		_ = d.port.Close()
@@ -525,7 +563,7 @@ func (d *plotterService) park(clip sheetClip) error {
 			if err != nil {
 				return "", err
 			}
-			for _, face := range []string{"", "lower", "upper"} {
+			for _, face := range paperFaces {
 				depth, err := base.forFace(face).load()
 				if err != nil {
 					return "", err
@@ -596,6 +634,9 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 				return "", err
 			}
 			depth = s.loadPageCalibration(base, job.Face, io.Discard)
+		}
+		if print && depth == 0 && s.lift != 0 {
+			return "", errors.New("укажите измеренный ход ручки для этой бумаги в меню подключённого плоттера → «Касание бумаги»")
 		}
 		if s.lift == 0 || (print && depth*s.lift >= 0) {
 			return "", errors.New("нет сохранённого касания или подъёма для этой стороны. Если у плоттера сменился порт, переподключитесь и выберите настройки с прежнего порта")

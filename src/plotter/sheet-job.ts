@@ -23,7 +23,7 @@ function simplifyCurve(line:PenPoint[]) {
 }
 
 // The bed SVG's own coordinates are the physical grid in mm, also for a rotated sheet.
-export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'upper'|'lower',park:PointMm={x:30,y:30}) {
+export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'upper'|'lower'|'upright-left'|'upright-right',park:PointMm={x:30,y:30}) {
   const svg=ink.ownerSVGElement
   const screen=svg?.getScreenCTM()
   if(!screen) throw Error('Откройте размещение листа на столе.')
