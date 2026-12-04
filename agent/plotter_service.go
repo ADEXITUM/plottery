@@ -1,0 +1,682 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"go.bug.st/serial"
+	"go.bug.st/serial/enumerator"
+)
+
+const simulatorName = "SIM"
+
+var comName = regexp.MustCompile(`^COM[1-9][0-9]{0,2}$`)
+
+type PlotterStatus struct {
+	Port         string  `json:"port"`
+	Phase        string  `json:"phase"`
+	Message      string  `json:"message"`
+	Busy         bool    `json:"busy"`
+	Bound        bool    `json:"bound"`
+	Down         bool    `json:"down"`
+	Run          uint64  `json:"run"`
+	Simulated    bool    `json:"simulated"`
+	SimulatorLog string  `json:"simulatorLog"`
+	Checked      bool    `json:"checked"`
+	JobDigest    string  `json:"jobDigest"`
+	X            float64 `json:"x"`
+	Y            float64 `json:"y"`
+	Page         int     `json:"page"`
+	Pages        int     `json:"pages"`
+	Face         string  `json:"face"`
+	Sent         int     `json:"sent"`
+	Strokes      int     `json:"strokes"`
+}
+
+type plotterService struct {
+	mu      sync.Mutex // status and operation lifetime, never held during serial I/O
+	state   PlotterStatus
+	cancel  context.CancelFunc
+	done    chan struct{}
+	closing bool
+
+	wire         sync.Mutex // sole owner of the serial protocol, including idle polling
+	port         io.ReadWriteCloser
+	name         string
+	settingsPort string
+	usbID        string
+	identify     func(string) string
+	panel        *manualPanel
+	checked      [32]byte
+	open         func(string) (io.ReadWriteCloser, error)
+}
+
+type PlotterPort struct {
+	Name  string `json:"name"`
+	USB   bool   `json:"usb"`
+	CH340 bool   `json:"ch340"`
+}
+
+func plotterPorts() ([]PlotterPort, error) {
+	names, err := serial.GetPortsList()
+	if err != nil {
+		return nil, err
+	}
+	// Windows supplies USB identifiers without opening the serial port.
+	details, _ := enumerator.GetDetailedPortsList()
+	ports := make(map[string]PlotterPort)
+	for _, p := range details {
+		ports[p.Name] = PlotterPort{p.Name, p.IsUSB, strings.EqualFold(p.VID, "1A86") && strings.EqualFold(p.PID, "7523")}
+	}
+	sort.Strings(names)
+	result := make([]PlotterPort, 0, len(names))
+	for _, name := range names {
+		p := ports[name]
+		p.Name = name
+		result = append(result, p)
+	}
+	return result, nil
+}
+
+func openPlotter(name string) (io.ReadWriteCloser, error) {
+	if name == simulatorName {
+		port := newSimulator()
+		port.pos = position{-45, 35, 0}
+		return port, nil
+	}
+	if !comName.MatchString(name) {
+		return nil, errors.New("выберите USB-порт плоттера")
+	}
+	p, err := openController(name)
+	if err != nil {
+		return nil, fmt.Errorf("не удалось открыть %s. Проверьте кабель и закройте программы, занявшие порт: %w", name, err)
+	}
+	return p, nil
+}
+
+func (d *plotterService) status() PlotterStatus { d.mu.Lock(); defer d.mu.Unlock(); return d.state }
+func (d *plotterService) release() {
+	if d.port != nil {
+		_ = d.port.Close()
+	}
+	d.name, d.settingsPort, d.usbID, d.port, d.panel, d.checked = "", "", "", nil, nil, [32]byte{}
+}
+func (d *plotterService) publishPosition() {
+	d.state.Port = d.name
+	p := d.panel
+	d.state.Bound = p != nil && p.bound
+	d.state.Down = p != nil && p.bound && p.down
+
+	d.state.Checked = p != nil && d.checked != ([32]byte{})
+	d.state.X, d.state.Y = 0, 0
+	if d.state.Bound {
+		d.state.X, d.state.Y = p.at.X, p.at.Y
+	}
+}
+
+// A request transfers ownership to the Go worker before returning to the WebView.
+func (d *plotterService) start(phase string, work func(context.Context) (string, error)) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closing || d.done != nil {
+		return errors.New("плоттер уже выполняет команду")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	d.cancel, d.done = cancel, done
+	d.state.Run++
+	d.state.Phase, d.state.Message, d.state.Busy = phase, "", true
+	go func() {
+		d.wire.Lock()
+		defer d.wire.Unlock()
+		if d.panel != nil {
+			d.panel.s.ctx = ctx
+		}
+		message, err := work(ctx)
+		d.mu.Lock()
+		if ctx.Err() != nil || errors.Is(err, errPositionLost) {
+			d.mu.Unlock()
+			motion := isMovement(phase)
+			interrupted := ctx.Err() != nil
+			cleanCancel := interrupted && (err == nil || errors.Is(err, context.Canceled))
+			if cleanCancel {
+				err = nil
+			}
+			var kept bool
+			if d.panel != nil && (motion || !interrupted) {
+				frozen, haltErr := d.halt()
+				if haltErr != nil {
+					err = fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr)
+				} else if cleanCancel && motion && frozen != nil && d.panel.bound {
+					kept = d.recoverStop(*frozen)
+					if kept {
+						err = d.rememberPosition()
+					}
+				}
+			}
+			d.checked = [32]byte{}
+			if !kept {
+				if motion && d.panel != nil && d.panel.bound && d.name != simulatorName {
+					err = errors.Join(err, clearRestingPosition())
+				}
+				d.release()
+			}
+			d.mu.Lock()
+			switch phase {
+			case "print":
+				d.state.Phase, message = "stopped", "Очередь печати очищена."
+			case "park":
+				d.state.Phase, message = "parkStopped", "Возврат в парковку остановлен."
+			case "preview":
+				d.state.Phase, message = "previewStopped", "Переезд к первому штриху остановлен."
+			default:
+				d.state.Phase, message = "cancelled", "Подключение закрыто."
+			}
+			if cleanCancel && motion && err == nil {
+				if kept {
+					message += " Следующая печать начнётся через парковку."
+				} else {
+					message += " Контроллер потерял отсчёт. Автовозврат недоступен."
+				}
+			}
+		}
+		if err != nil {
+			d.state.Phase = "error"
+			message = err.Error()
+		}
+		if d.panel != nil {
+			d.panel.s.ctx = context.Background()
+		}
+		d.state.Busy, d.state.Message = false, message
+		d.logSimulatorLocked(message)
+		d.publishPosition()
+		d.cancel, d.done = nil, nil
+		cancel()
+		close(done)
+		d.mu.Unlock()
+	}()
+	return nil
+}
+
+var errPositionLost = errors.New("положение ручки не подтверждено")
+
+func motionError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%w. Проверьте плоттер и подключитесь заново: %w", errPositionLost, err)
+}
+
+// A hold alone leaves queued G1 blocks resumable. After deceleration flush the
+// planner with a GRBL soft reset. Never unlock, resume or attempt a blind return.
+func (d *plotterService) halt() (*position, error) {
+	if err := send(d.port, "!"); err != nil {
+		return nil, err
+	}
+	end := time.Now().Add(3 * time.Second)
+	seenIdle := false
+	trustReference := true
+	for time.Now().Before(end) {
+		if err := send(d.port, "?"); err != nil {
+			return nil, err
+		}
+		until := minTime(end, time.Now().Add(180*time.Millisecond))
+		for time.Now().Before(until) {
+			line, err := d.panel.s.reader.next(until)
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				break
+			}
+			if err != nil {
+				return nil, err
+			}
+			if strings.Contains(line, "POWERON_RESET") || strings.HasPrefix(line, "Grbl ") || strings.HasPrefix(line, "ALARM:") || strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "[MSG:Grbl_") {
+				trustReference = false
+			}
+			var frozen *position
+			if strings.HasPrefix(line, "<") {
+				st, e := parseStatus(line, d.panel.s.expectedPins)
+				if e != nil || st.frame != "WPos" || (st.state != "Idle" && st.state != "Hold:0" && st.state != "Hold:1" && st.state != "Run") {
+					trustReference = false
+				} else if trustReference && (st.state == "Hold:0" || st.state == "Idle") {
+					frozen = &st.pos
+				}
+			}
+			idle := strings.HasPrefix(line, "<Idle|")
+			if idle && !seenIdle {
+				// One status query from the stream may still be in flight.
+				// Confirm Idle again after the hold before resetting the planner.
+				seenIdle = true
+				break
+			}
+			if strings.HasPrefix(line, "<Hold:0|") || idle || strings.HasPrefix(line, "<Alarm|") {
+				if err = send(d.port, "\x18"); err != nil {
+					return nil, err
+				}
+				until = time.Now().Add(3 * time.Second)
+				for time.Now().Before(until) {
+					line, err = d.panel.s.reader.next(until)
+					if err != nil {
+						return nil, err
+					}
+					if strings.Contains(line, "POWERON_RESET") {
+						return nil, nil
+					}
+					if strings.HasPrefix(line, "Grbl ") {
+						return frozen, nil
+					}
+				}
+				return nil, errors.New("нет подтверждения сброса очереди")
+			}
+			if strings.HasPrefix(line, "<") {
+				seenIdle = false
+			}
+		}
+	}
+	return nil, errors.New("нет подтверждения остановки")
+}
+
+// Keep the physical reference only across our own acknowledged soft reset on
+// the still-open port. Stop itself never issues a movement.
+func (d *plotterService) recoverStop(frozen position) bool {
+	p := d.panel
+	s := p.s
+	moves := s.cancelledMoves
+	s.cancelledMoves = nil
+	if len(moves) > 0 {
+		_, err := checkSheetStatus(motionStatus{state: "Idle", frame: "WPos", pos: frozen}, s.current, moves, 0)
+		if err != nil {
+			return false
+		}
+	} else if !near(frozen, s.current) {
+		return false
+	}
+	s.ctx = context.Background()
+	st, err := s.status(time.Now().Add(2 * time.Second))
+	if err != nil || st.state != "Idle" || st.frame != "WPos" || !near(st.pos, frozen) {
+		return false
+	}
+	p.adoptPosition(st.pos)
+	return true
+}
+
+func (p *manualPanel) adoptPosition(pos position) {
+	p.s.current = pos
+	p.at = gridPoint{p.origin.grid.X + pos[0] - p.origin.work[0], p.origin.grid.Y + pos[1] - p.origin.work[1]}
+	p.down = (pos[2]-p.origin.work[2])*p.s.lift < 0
+}
+
+func (d *plotterService) stop() <-chan struct{} {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cancel != nil {
+		d.state.Phase = "stopping"
+		d.cancel()
+	}
+	return d.done
+}
+
+// Use a bounded, readable history of confirmed events; status snapshots may skip quick operations.
+func (d *plotterService) logSimulatorLocked(message string) {
+	if !d.state.Simulated || message == "" {
+		return
+	}
+	entry := time.Now().Format("15:04:05") + "  " + message
+	if d.state.SimulatorLog == "" {
+		d.state.SimulatorLog = entry
+		return
+	}
+	log := d.state.SimulatorLog + "\n" + entry
+	if strings.Count(log, "\n") >= 50 {
+		log = log[strings.IndexByte(log, '\n')+1:]
+	}
+	d.state.SimulatorLog = log
+}
+
+func isMovement(phase string) bool { return phase == "preview" || phase == "print" || phase == "park" }
+
+func (d *plotterService) stopMotion() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cancel != nil && isMovement(d.state.Phase) {
+		d.state.Phase = "stopping"
+		d.cancel()
+	}
+}
+
+func (d *plotterService) connect(name string) error {
+	return d.connectWithSettings(name, "")
+}
+
+func (d *plotterService) connectWithSettings(name, settingsPort string) error {
+	if settingsPort == "" {
+		settingsPort = name
+	} else if !comName.MatchString(settingsPort) || name == simulatorName {
+		return errors.New("выберите порт с сохранёнными настройками плоттера")
+	}
+	return d.start("connect", func(ctx context.Context) (string, error) {
+		if d.port != nil {
+			return "", errors.New("сначала отключите текущий плоттер")
+		}
+		d.mu.Lock()
+		d.state = PlotterStatus{Run: d.state.Run, Phase: "connect", Busy: true, Simulated: name == simulatorName}
+		d.mu.Unlock()
+		port, err := d.open(name)
+		if err != nil {
+			return "", err
+		}
+		s, err := bindSheet(ctx, port)
+		if err != nil {
+			port.Close()
+			return "", err
+		}
+		if name != simulatorName {
+			s.corners, _, err = loadCorners(settingsPort)
+			if err == nil {
+				s.penSetting, err = penSettingFor(settingsPort)
+			}
+			if err != nil {
+				port.Close()
+				return "", err
+			}
+			s.liftSetting = penSetting(strings.TrimSuffix(string(s.penSetting), ".depth-mm") + ".lift-mm")
+		} else {
+			s.corners = cornerProfile{191, 278}
+		}
+		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
+		if name == simulatorName {
+			// The simulated machine has a defined absolute frame, independent of its starting position.
+			d.panel.bound = true
+			d.panel.origin = sheetOrigin{grid: desktopPark}
+			d.panel.adoptPosition(s.current)
+			return fmt.Sprintf("Виртуальный контроллер ответил. Положение X%g Y%g.", d.panel.at.X, d.panel.at.Y), nil
+		}
+		if d.identify != nil {
+			d.usbID = d.identify(name)
+		}
+		restored, err := d.restorePosition()
+		if err != nil {
+			d.release()
+			return "", fmt.Errorf("чтение сохранённого положения: %w", err)
+		}
+		if restored {
+			return "Плоттер подключён. Отсчёт стола восстановлен.", nil
+		}
+		return "Нет подтверждённой исходной точки.", nil
+	})
+}
+
+func (d *plotterService) manual(raw string) error {
+	var req manualRequest
+	if err := json.Unmarshal([]byte(raw), &req); err != nil {
+		return err
+	}
+	switch req.Action {
+	case "bind":
+		if req.X != nil || req.Y != nil || (req.Corner != "" && req.Corner != "TR") {
+			return errors.New("исходное положение задаётся у верхнего правого упора")
+		}
+	case "close", "forget":
+	default:
+		return errors.New("неизвестная команда плоттера")
+	}
+	return d.start("manual", func(ctx context.Context) (string, error) {
+		p := d.panel
+		if p == nil {
+			return "", errors.New("сначала подключите плоттер")
+		}
+		d.checked = [32]byte{}
+		if req.Action == "close" {
+			d.mu.Lock()
+			d.state.Page, d.state.Pages, d.state.Sent, d.state.Strokes = 0, 0, 0, 0
+			d.state.JobDigest, d.state.Face = "", ""
+			d.mu.Unlock()
+			d.release()
+			return "Плоттер отключён.", nil
+		}
+		if req.Action == "forget" {
+			if d.name == simulatorName {
+				return "", errors.New("у симулятора задана собственная система координат")
+			}
+			if err := clearRestingPosition(); err != nil {
+				return "", err
+			}
+			p.bound, p.down = false, false
+			return "Сохранённый отсчёт сброшен.", nil
+		}
+		if p.bound {
+			return "", errors.New("положение ручки уже известно")
+		}
+		if err := p.s.checkPosition(); err != nil {
+			return "", motionError(err)
+		}
+		p.bindAt(upperRightStop, true)
+		if err := d.rememberPosition(); err != nil {
+			p.bound = false
+			return "", fmt.Errorf("не удалось запомнить положение ручки: %w", err)
+		}
+		return "Положение у верхнего правого упора сохранено.", nil
+	})
+}
+
+func (p *manualPanel) departure(clip sheetClip) error {
+	if clip.allows(p.at) {
+		return nil
+	}
+	if p.fromCorner && p.at == p.origin.grid {
+		return cornerEntry(clip, p.at)
+	}
+	return errors.New("текущее положение перекрывает зажим")
+}
+
+func (d *plotterService) prepareMove() error {
+	if d.name != simulatorName {
+		if err := clearRestingPosition(); err != nil {
+			return err
+		}
+	}
+	return motionError(d.panel.s.checkPosition())
+}
+
+// A positioning command stays at transport clearance at its destination.
+// Its only possible segments are a vertical lift followed by an XY traverse.
+func (p *manualPanel) moveRaised(at gridPoint) error {
+	s := p.s
+	target := p.origin.target(at, s.lift)
+	path := sheetPath{last: s.current}
+	path.move(position{s.current[0], s.current[1], target[2]}, s.zFeed)
+	path.move(target, s.travelFeed)
+	return s.stream(path, nil)
+}
+
+func (d *plotterService) park(clip sheetClip) error {
+	if err := clip.validate(); err != nil {
+		return err
+	}
+	return d.start("park", func(ctx context.Context) (string, error) {
+		p := d.panel
+		if p == nil || !p.bound {
+			return "", errors.New("положение ручки на столе неизвестно. Автопоиск верхнего правого упора на этой плате отключён")
+		}
+		if !clip.allows(desktopPark) || !p.s.corners.inside(desktopPark) {
+			return "", errors.New("парковка вверху справа перекрыта зажимом или находится за пределами хода")
+		}
+		if err := p.departure(clip); err != nil {
+			return "", err
+		}
+		if d.name == simulatorName {
+			p.s.lift = -1
+		} else {
+			lift, err := p.s.liftSetting.load()
+			if err != nil || lift == 0 || math.Abs(lift) > 5 {
+				return "", errors.New("для переезда нужен сохранённый подъём ручки")
+			}
+			base, err := penSettingFor(d.settingsPort)
+			if err != nil {
+				return "", err
+			}
+			for _, face := range []string{"", "lower", "upper"} {
+				depth, err := base.forFace(face).load()
+				if err != nil {
+					return "", err
+				}
+				if depth*lift > 0 {
+					return "", errors.New("сохранённый подъём направлен в сторону письма. Переезд отменён")
+				}
+			}
+			p.s.lift = lift
+		}
+		d.checked = [32]byte{}
+		if err := d.prepareMove(); err != nil {
+			return "", err
+		}
+		if err := p.moveRaised(desktopPark); err != nil {
+			return "", motionError(err)
+		}
+		p.at, p.down = desktopPark, false
+		return "Ручка поднята в парковке X200 Y30.", d.rememberPosition()
+	})
+}
+
+func (d *plotterService) page(raw string, print bool) error {
+	job, err := readSheet(strings.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	if job.Version != 2 || job.Home == nil || *job.Home != desktopPark || job.UprightHatch {
+		return errors.New("для печати страницы нужно свободное место для парковки вверху справа (X200 Y30)")
+	}
+	hash := sha256.Sum256([]byte(raw))
+	phase := "preview"
+	if print {
+		phase = "print"
+	}
+	return d.start(phase, func(ctx context.Context) (string, error) {
+		p := d.panel
+		if p == nil || !p.bound {
+			return "", errors.New("отсчёт стола недоступен")
+		}
+		alreadyAtStart := d.checked == hash && !p.down
+		d.checked = [32]byte{}
+		if err := p.s.corners.checkJob(job); err != nil {
+			return "", err
+		}
+		if err := p.departure(job.Clip); err != nil {
+			return "", err
+		}
+		s := p.s
+		depth := 0.
+		if d.name == simulatorName {
+			depth, s.lift = 2, -1
+		} else {
+			base, err := penSettingFor(d.settingsPort)
+			if err != nil {
+				return "", err
+			}
+			depth = s.loadPageCalibration(base, job.Face, io.Discard)
+		}
+		if s.lift == 0 || (print && depth*s.lift >= 0) {
+			return "", errors.New("нет сохранённого касания или подъёма для этой стороны. Если у плоттера сменился порт, переподключитесь и выберите настройки с прежнего порта")
+		}
+		if err := d.prepareMove(); err != nil {
+			return "", err
+		}
+		n, total := 1, 1
+		if job.Page != nil {
+			n, total = job.Page.Number, job.Page.Total
+		}
+		d.mu.Lock()
+		d.state.Page, d.state.Pages, d.state.Face = n, total, job.Face
+		d.state.JobDigest = fmt.Sprintf("%x", hash)
+		d.state.Sent, d.state.Strokes = 0, len(job.Strokes)
+		if print {
+			d.logSimulatorLocked(fmt.Sprintf("Печать страницы %d из %d. Штрихов в очереди — %d.", n, total, len(job.Strokes)))
+		} else {
+			d.logSimulatorLocked(fmt.Sprintf("Страница %d. Границы листа, хода и зажима проверены.", n))
+		}
+		d.mu.Unlock()
+		p.job = *job
+		first := job.Strokes[0][0]
+		if !print || !alreadyAtStart {
+			if print {
+				park := p.origin.target(desktopPark, 0)
+				if !near(s.current, park) {
+					if err := s.travelTo(park); err != nil {
+						return "", motionError(err)
+					}
+				}
+				p.at, p.down = desktopPark, false
+				d.mu.Lock()
+				d.logSimulatorLocked("Исходная точка подтверждена: X200 Y30, ручка поднята.")
+				d.mu.Unlock()
+			}
+			if err := p.moveRaised(first); err != nil {
+				return "", motionError(err)
+			}
+			p.down = false
+			p.at = first
+			startMessage := fmt.Sprintf("Начало штриха X%.2f Y%.2f мм.", first.X, first.Y)
+			if !print {
+				d.checked = hash
+				return startMessage, d.rememberPosition()
+			}
+			d.mu.Lock()
+			d.logSimulatorLocked(startMessage)
+			d.mu.Unlock()
+		}
+		// follow() can start at the checked first stroke and returns to this
+		// independent origin. The stream waits for the final Idle/WPos at park.
+		park := sheetOrigin{grid: *job.Home, work: p.origin.target(*job.Home, 0)}
+		err := s.follow(job, park, depth, func(i int) {
+			d.mu.Lock()
+			d.state.Sent = i
+			d.mu.Unlock()
+		})
+		if err != nil {
+			return "", motionError(err)
+		}
+		p.at = park.grid
+		return fmt.Sprintf("Печать завершена. Штрихов %d из %d. Ручка поднята, парковка X200 Y30 подтверждена контроллером.", len(job.Strokes), len(job.Strokes)), d.rememberPosition()
+	})
+}
+
+func (d *plotterService) monitor(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !d.wire.TryLock() {
+			continue
+		}
+		if d.panel != nil {
+			if err := d.panel.s.checkPosition(); err != nil {
+				if d.name != simulatorName && errors.Is(err, errReportedPositionChanged) {
+					if e := clearRestingPosition(); e != nil {
+						err = errors.Join(err, e)
+					}
+				}
+				d.release()
+				d.mu.Lock()
+				d.state.Message, d.state.Phase = "Связь или привязка потеряна. Положение ручки неизвестно. Проверьте кабель и подключитесь заново. "+err.Error(), "error"
+				d.logSimulatorLocked(d.state.Message)
+				d.publishPosition()
+				d.mu.Unlock()
+			}
+		}
+		d.wire.Unlock()
+	}
+}

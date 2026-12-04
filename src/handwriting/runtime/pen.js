@@ -28,6 +28,35 @@
     if (!accents.has(char)) accents.set(char, window.PocherkAccents.lookup(char,library));
     return accents.get(char);
   }
+  const wordPart=char=>char!==undefined && /[\p{L}\p{M}\p{N}]/u.test(char);
+  function takeLine(chars,shapes,first,limit,space,hyphenWidth) {
+    const stops=[0];
+    let end=first,x=0;
+    while(end<chars.length && chars[end]!=='\n') {
+      const advance=shapes[end]?.advance??space;
+      if(end>first && x+advance>limit) break;
+      x+=advance;stops.push(x);end++;
+    }
+    let hyphen=0;
+    if(wordPart(chars[end-1]) && wordPart(chars[end]) && end>first) {
+      let split=end;
+      while(split>first && wordPart(chars[split-1]) &&
+            (stops[split-first]+hyphenWidth>limit || /\p{M}/u.test(chars[split]))) split--;
+      if(split>first) {
+        end=split;
+        stops.length=end-first+1;
+        if(wordPart(chars[end-1])) {
+          hyphen=hyphenWidth;
+          stops[stops.length-1]+=hyphen;
+        }
+      }
+    }
+    // Spaces that fall across a soft wrap still belong to the source line.
+    while(end<chars.length && /[^\S\n]/u.test(chars[end])) {
+      stops.push(Math.min(limit,stops.at(-1)+space));end++;
+    }
+    return {first,end,next:chars[end]==='\n'?end+1:end,stops,hyphen};
+  }
   function layoutText(text, profile, options = {}) {
     const width = options.width ?? 625;
     const left = options.paper ? 45 : 14;
@@ -61,26 +90,23 @@
       }
       return {glyph,style,key:useRecorded ? char : entry?.key ?? (personal ? char : undefined),pending:personal && !personal[char],advance:glyph.w*style.sx+style.gap};
     });
-    let x = left, widest = left;
-    const lineStarts = [0];
-    function newline(nextIndex) { x = left; lineStarts.push(nextIndex); }
-    for (const [i, char] of chars.entries()) {
-      const shape = shapes[i];
-      if (!shape) {
-        if (char === '\n') newline(i+1);
-        else x += (12 + (profile.spacing ?? 20)/12)*scale;
-        continue;
+    const lineStarts=[],hyphens=[];
+    const space=(12+(profile.spacing??20)/12)*scale;
+    let first=0,widest=left;
+    do {
+      const row=takeLine(chars,shapes,first,options.wrap?width-left-right:Infinity,space,12*scale);
+      const line=lineStarts.length;
+      lineStarts.push(first);
+      for(let i=first;i<row.end;i++) if(shapes[i]) {
+        shapes[i].x=left+row.stops[i-first];shapes[i].line=line;
       }
-      if (options.wrap && (i === 0 || !shapes[i - 1])) {
-        let wordWidth = 0;
-        for (let j = i; j < chars.length && shapes[j]; j++) wordWidth += shapes[j].advance;
-        if (x > left && x + wordWidth > width - right) newline(i);
-      }
-      if (options.wrap && x > left && x + shape.advance > width - right) newline(i);
-      shape.x=x; shape.line=lineStarts.length-1;
-      x+=shape.advance; widest=Math.max(widest,x);
-    }
-    return {chars,shapes,lineStarts,lineHeight,top,width,widest,right,absent};
+      const endX=left+row.stops.at(-1);
+      widest=Math.max(widest,endX);
+      if(row.hyphen) hyphens.push({line,endX,width:row.hyphen});
+      if(row.end===chars.length) break;
+      first=row.next;
+    } while(true);
+    return {chars,shapes,lineStarts,lineHeight,top,width,widest,right,absent,hyphens};
   }
   function paint(layout,profile,interactive,firstLine=0,lineCount=layout.lineStarts.length,offsetRows=0,segment) {
     const {chars,shapes,lineStarts,lineHeight,top}=layout;
@@ -123,6 +149,12 @@
       flow.append(group);
       previous = g.exit && style.anchor(g.exit,x,baseline);
     }
+    const marks=segment?(segment.hyphen?[{line:0,endX:14+segment.stops.at(-1),width:segment.hyphen}]:[]):layout.hyphens;
+    for(const {line,endX,width} of marks) {
+      if(line<firstLine || line>=firstLine+lineCount) continue;
+      const y=top+(line-firstLine+offsetRows)*lineHeight-width*.7;
+      flow.append(svg('path',{'data-line-hyphen':'',d:`M${endX-width*.9} ${y}h${width*.75}`}));
+    }
     return flow;
   }
   function paginate(text,profile,options,linesPerPage) {
@@ -152,23 +184,8 @@
   function writer(text,profile) {
     const layout=layoutText(text,profile), {chars,shapes}=layout;
     const space=(12+(profile.spacing??20)/12)*(profile.size??100)/100;
-    const wordWidth=new Map();
-    let width=0;
-    for(let i=chars.length-1;i>=0;i--) {
-      width=shapes[i]?width+shapes[i].advance:0;
-      if(shapes[i] && !shapes[i-1]) wordWidth.set(i,width);
-    }
-    function take(first,limit) {
-      const stops=[0];
-      let end=first,x=0;
-      while(end<chars.length && chars[end]!=='\n') {
-        const advance=shapes[end]?.advance??space;
-        if(end>first && (x+(wordWidth.get(end)??0)>limit || x+advance>limit)) break;
-        x+=advance;stops.push(x);end++;
-      }
-      return {first,end,next:chars[end]==='\n'?end+1:end,stops};
-    }
-    return {chars,absent:[...layout.absent],take,
+    const hyphenWidth=12*(profile.size??100)/100;
+    return {chars,absent:[...layout.absent],take:(first,limit)=>takeLine(chars,shapes,first,limit,space,hyphenWidth),
       paint:(segment,interactive)=>paint(layout,profile,interactive,0,1,0,segment)};
   }
   function render(text, profile, options = {}) {

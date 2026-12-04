@@ -1,0 +1,48 @@
+<script setup lang="ts">
+import {computed,ref,watch} from 'vue'
+import {desktop,plotter,bridgeError,dismissedPlotterRun} from './desktop'
+const props=defineProps<{compact?:boolean;hideFinished?:boolean}>()
+const s=plotter,observedRun=ref<number>()
+watch(()=>s.value,state=>{if(state?.busy)observedRun.value=state.run},{immediate:true})
+const failed=computed(()=>!!bridgeError.value||s.value?.phase==='error')
+const finished=computed(()=>s.value?.phase==='print'&&!s.value.busy)
+const stopped=computed(()=>s.value?.phase==='stopped'||(s.value?.phase==='previewStopped'||s.value?.phase==='parkStopped'))
+const visible=computed(()=>!!bridgeError.value||(s.value&&dismissedPlotterRun.value!==s.value.run&&(
+  failed.value||s.value.busy||(finished.value&&!props.hideFinished&&(!props.compact||observedRun.value===s.value.run))||(stopped.value&&observedRun.value===s.value.run))))
+function dismiss(){dismissedPlotterRun.value=s.value?.run;bridgeError.value=''}
+const phases:Record<string,string>={connect:'Проверяем подключение',manual:'Плоттер выполняет команду',setup:'Сохраняем настройку',park:'Ручка едет в парковку вверху справа',preview:'Ручка едет к первому штриху',stopping:'Останавливаем плоттер'}
+const title=computed(()=>{
+  if(failed.value)return 'Проверьте плоттер'
+  if(finished.value)return 'Страница '+s.value?.page+' готова'
+  if(s.value?.phase==='stopped')return 'Печать остановлена'
+  if(s.value?.phase==='parkStopped')return 'Возврат в парковку остановлен'
+  if(s.value?.phase==='previewStopped')return 'Проверка начала остановлена'
+  if(s.value?.phase==='print')return 'Печать страницы '+s.value.page+' из '+s.value.pages
+  return phases[s.value?.phase??'']??''
+})
+async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=String(e)}}
+</script>
+<template>
+  <section v-if="visible" class="print-status" :class="{compact:props.compact,problem:failed}" aria-label="Состояние плоттера">
+    <div class="status-heading"><strong role="status">{{title}}</strong>
+      <button v-if="s?.busy&&['park','preview','print','stopping'].includes(s.phase)" class="quiet stop-print" :disabled="s.phase==='stopping'" @click="stop">Остановить</button>
+      <button v-else-if="compact&&!s?.busy" class="dismiss" aria-label="Скрыть сообщение плоттера" @click="dismiss">×</button>
+    </div>
+    <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="s.sent" :max="s.strokes" aria-label="Передано штрихов"/>
+    <p v-if="failed||stopped" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
+    <p v-else-if="finished&&!compact">Ручка поднята и припаркована вверху справа.</p>
+    <details v-if="!compact&&s?.page&&(finished||s.phase==='print')"><summary>Подробности задания</summary>
+      <p>{{s.port==='SIM'?'Симулятор':'Порт '+s.port}} · Страница {{s.page}} из {{s.pages}}{{s.face==='upper'?' · правая':s.face==='lower'?' · левая':''}}</p>
+      <p>Передано штрихов {{s.sent}} из {{s.strokes}}<template v-if="finished"> · X{{s.x}} Y{{s.y}} мм</template></p>
+    </details>
+  </section>
+</template>
+<style scoped>
+.print-status{display:grid;gap:.5rem;padding:1rem;border-left:3px solid var(--accent);background:var(--board);border-radius:.5rem;color:var(--text)}
+.print-status.compact{max-width:36rem;margin:0 0 1rem;padding:.55rem .85rem}
+.print-status.problem{border-color:#cb7a4e}
+.status-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.print-status progress{width:100%;height:.45rem;accent-color:var(--accent)}
+.print-status p{margin:0;font-size:.88rem;line-height:1.4}.print-status details{font-size:.82rem;color:var(--muted)}
+.print-status summary{cursor:pointer;width:fit-content}.print-status details p{margin-top:.4rem}
+</style>

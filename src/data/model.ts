@@ -3,14 +3,15 @@ import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types'
 export type Theme = 'apricot' | 'tide'
 export type Mode = 'write' | 'scan' | 'plot'
 export type Ruling = 'ruled' | 'narrow' | 'grid' | 'dots' | 'plain'
-export type Alignment='left'|'center'|'right'
+export type Alignment='left'|'center'|'right'|'justify'
 export type ObjectMode='flow'|'wrap'|'front'|'behind'
 export type ClampEdge='top'|'bottom'|'left'|'right'|'none'
 export type GridDirection='left'|'right'|'up'|'down'
 export interface PointMm {x:number;y:number}
 export interface BedProfile {edge:ClampEdge;depth:number;axes?:Partial<Record<'x'|'y',GridDirection>>;rulerOffset?:PointMm|null}
 export interface PaperMargins {left:number;right:number;top:number;bottom:number}
-export interface BedPlacement extends PointMm {rotated:boolean;anchor?:'firstLine'}
+export interface CellGrid {width:number;height:number;left:number;top:number}
+export interface BedPlacement extends PointMm {rotated:boolean;turn?:'left';anchor?:'firstLine'}
 export interface ObjectBox {x:number;y:number;width:number;height:number;page:number}
 type Placement = {id:string; after:number|null; mode?:ObjectMode; width?:number; height?:number; position?:{page:number;x:number;y:number}}
 export type MathBlock = Placement & (
@@ -31,13 +32,23 @@ export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
 export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
 export interface Glyph {w:number;strokes:string[]}
 export interface LetterDocument {
-  title: string; text: string; format: 'a4' | 'a5'; orientation: 'portrait' | 'landscape'
+  handwritingPercent?:number
+  firstPageSide?:'left'|'right'
+  redMarginMm?:number
+  title: string; text: string; format: 'a4' | 'a5' | 'notebook'; orientation: 'portrait' | 'landscape'
+  notebookSize?:{w:number;h:number}
+  cellGrid?:CellGrid
+  notebookProfileId?:string
+  ruledStep?:number
   ruling: Ruling; ink: 'blue' | 'dark' | 'marker'; strength: number; scanSeed: number
   blocks: DocumentBlock[]
   alignments?:Alignment[]
   margins?:PaperMargins
   bedPlacement?:BedPlacement
+  spread?:{side:'upper'|'lower';foldY:number;firstRuleX:number;outerMargin:number;widths?:Partial<Record<'upper'|'lower',number>>;outerMargins?:Partial<Record<'upper'|'lower',number>>;sideMargins?:Partial<Record<'upper'|'lower',Partial<PaperMargins>>>}
 }
+export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'>
+export interface NotebookProfile {id:string;name:string;paper:NotebookPaper}
 export interface Hand {
   slant: number; joins: number; roughness: number; spacing: number; size: number; seed: number
   forms: Record<string, number[] | null>; locked: string[]; family?: string
@@ -47,13 +58,13 @@ export interface Notebook {text: string; letters: Record<string, [number,number]
 export interface Records {
   document: LetterDocument
   handwriting: {hand: Hand; notebook: Notebook; libraryOnly?:string[]; passages: Record<'ru'|'en',number>}
-  user: {name: string; theme: Theme; onboarded: boolean; bed?:BedProfile}
+  user: {name: string; theme: Theme; onboarded: boolean; bed?:BedProfile; notebooks?:NotebookProfile[]}
 }
 export const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 export const defaultText = 'Маша, привет!\n\nСегодня мы вышли к реке раньше обычного. На том берегу ещё лежал туман, а у моста уже было солнце.\n\nЯ взял с собой тетрадь в клетку. Вечером покажу тебе рисунок.\n\nДо встречи!\nМиша'
 export function blankState(): Records {
   return {
-    document:{title:'Письмо у реки',text:defaultText,format:'a4',orientation:'portrait',ruling:'ruled',ink:'blue',strength:52,scanSeed:randomSeed(),blocks:[]},
+    document:{handwritingPercent:75,title:'Письмо у реки',text:defaultText,format:'a4',orientation:'portrait',ruling:'ruled',ink:'blue',strength:52,scanSeed:randomSeed(),blocks:[]},
     handwriting:{hand:{family:'round',slant:8,joins:95,roughness:18,spacing:15,size:100,seed:17,forms:{},locked:[]},notebook:{text:'Мама',letters:{}},passages:{ru:0,en:0}},
     user:{name:'',theme:matchMedia('(prefers-color-scheme: dark)').matches?'tide':'apricot',onboarded:false},
   }

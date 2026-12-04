@@ -61,7 +61,7 @@ func (o trialOptions) plan() (trialPlan, error) {
 	p := trialPlan{Name: o.name, Bed: [2]int{210, 300}, Grid: 10, ClipEdge: o.edge, Depth: o.depth, StandWidth: standWidth, Feed: feed}
 	p.CenterProbe = o.btwriterCenter
 	if o.btwriterCenter && o.name != "x" && o.name != "y" {
-		return p, errors.New("центральная проба BtWriter допускает только x или y")
+		return p, errors.New("центральная проба допускает только x или y")
 	}
 	switch o.name {
 	case "x":
@@ -93,7 +93,7 @@ func (o trialOptions) plan() (trialPlan, error) {
 		return p, errors.New("проверьте глубину зажима")
 	}
 	if p.Depth == 0 && p.ClipEdge != "none" {
-		p.Depth = 14
+		p.Depth = 23
 	}
 	// Before direction calibration, X/Y may be swapped or reversed. Reserve
 	// clearance on either side of each physical axis and along every edge.
@@ -245,10 +245,10 @@ func (s *trialSession) status(deadline time.Time) (motionStatus, error) {
 }
 
 func (s *trialSession) verifySettings() error {
-	return s.checkSettings(s.expectedPins == "XY")
+	return s.checkSettings(s.expectedPins == "XY", false)
 }
 
-func (s *trialSession) checkSettings(btWriter bool) error {
+func (s *trialSession) checkSettings(btWriter, movesZ bool) error {
 	if err := send(s.port, "$$\n"); err != nil {
 		return err
 	}
@@ -256,6 +256,9 @@ func (s *trialSession) checkSettings(btWriter bool) error {
 	expected := map[string]float64{"$13": 0}
 	if btWriter {
 		expected = map[string]float64{"$3": 7, "$5": 1, "$13": 0, "$20": 0, "$21": 0, "$22": 0, "$100": 80, "$101": 80}
+	}
+	if movesZ {
+		expected["$102"] = 100
 	}
 	seen := make(map[string]bool, len(expected))
 	for {
@@ -376,7 +379,7 @@ func (p trialPlan) initial(r report) (motionStatus, string, error) {
 	pins := ""
 	if p.CenterProbe {
 		if r.Build != "1.3a.20221114:" || r.Machine != "" && r.Machine != "BtWriter" {
-			return motionStatus{}, "", errors.New("не подтверждена ожидаемая сборка BtWriter 1.3a.20221114")
+			return motionStatus{}, "", errors.New("не подтверждена ожидаемая прошивка контроллера 1.3a.20221114")
 		}
 		pins = "XY"
 	}
@@ -414,7 +417,7 @@ func (o trialOptions) run(name string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	port, err := openController(name)
+	port, err := openMovementController(name)
 	if err != nil {
 		return err
 	}

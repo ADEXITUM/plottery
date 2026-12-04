@@ -24,8 +24,8 @@ function save(){if(ready.value) emit('save',{x:Number(x.value),y:Number(y.value)
     <p class="meta">Вправо и вниз — положительные значения, влево и вверх — отрицательные. Если метки совпадают, введите нули.</p>
     <button type="submit" class="quiet" :disabled="!ready">Сохранить замер</button>
   </form>
-  <p role="status" class="bed-result">{{offset?(defaultMeasurement?'Замер этого BtWriter. ':'Ваш замер. ')+'X '+offset.x+' мм · Y '+offset.y+' мм':'Обе оси ожидают замера.'}}</p>
+  <p role="status" class="bed-result">{{offset?(defaultMeasurement?'Исходный замер. ':'Ваш замер. ')+'X '+offset.x+' мм · Y '+offset.y+' мм':'Обе оси ожидают замера.'}}</p>
   <p v-if="check" class="meta">Для начала строки на {{notebookStart.x}} × {{notebookStart.y}} мм по линейке расстояние от угла каретки составит {{Number(check.x.toFixed(1))}} × {{Number(check.y.toFixed(1))}} мм.</p>
   <button v-if="offset" class="link-btn" @click="emit('clear')">Сбросить замер</button>
-  <button v-if="!defaultMeasurement" class="link-btn" @click="emit('restore')">Вернуть замер BtWriter</button>
+  <button v-if="!defaultMeasurement" class="link-btn" @click="emit('restore')">Вернуть исходный замер</button>
 </template>

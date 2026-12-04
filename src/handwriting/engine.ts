@@ -13,7 +13,7 @@ import type {Hand,Glyph,Notebook} from '../data/model'
 export type RenderHand=Hand & {personalForms?:Record<string,Glyph>}
 
 export interface Pages { count:number; absent:string[]; text(index:number):string; flow(index:number,interactive?:boolean):SVGGElement }
-export interface PenLine {first:number;end:number;next:number;stops:number[]}
+export interface PenLine {first:number;end:number;next:number;stops:number[];hyphen?:number}
 interface Engine {
   writer(text:string,hand:RenderHand):{chars:string[];absent:string[];take(first:number,width:number):PenLine;paint(line:PenLine,interactive:boolean):SVGGElement}
   lines(text:string,hand:RenderHand,options:{width:number; lineHeight:number; wrap:boolean}):{starts:number[];absent:string[];flow(first:number,count:number,offset:number,interactive:boolean):SVGGElement;text(first:number,count:number):string}

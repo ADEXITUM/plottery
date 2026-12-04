@@ -4,3 +4,5 @@ dist/
 .env.*
 !.env.example
 /agent/*.exe
+/agent/studio.zip
+/build/Plottery.exe

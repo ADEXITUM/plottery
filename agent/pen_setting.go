@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"math"
 	"net/url"
 	"os"
@@ -13,7 +14,14 @@ import (
 // The setting is relative to the raised tip. It contains no machine coordinates.
 type penSetting string
 
-func penSettingFor(port string) (penSetting, error) {
+func (p penSetting) forFace(face string) penSetting {
+	if p == "" || face == "" {
+		return p
+	}
+	return penSetting(string(p) + "." + face)
+}
+
+func penSettingsDir() (string, error) {
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
 		dir, err := os.UserConfigDir()
@@ -22,13 +30,51 @@ func penSettingFor(port string) (penSetting, error) {
 		}
 		base = dir
 	}
-	return penSetting(filepath.Join(base, "Plottery", "agent", "btwriter-"+url.PathEscape(port)+".depth-mm")), nil
+	return filepath.Join(base, "Plottery", "agent"), nil
+}
+
+func penSettingFor(port string) (penSetting, error) {
+	dir, err := penSettingsDir()
+	if err != nil {
+		return "", err
+	}
+	return penSetting(filepath.Join(dir, "btwriter-"+url.PathEscape(port)+".depth-mm")), nil
+}
+
+func savedPlotterPorts() ([]string, error) {
+	dir, err := penSettingsDir()
+	if err != nil {
+		return nil, err
+	}
+	files, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var ports []string
+	for _, file := range files {
+		name := file.Name()
+		if file.IsDir() || !strings.HasPrefix(name, "btwriter-") || !strings.HasSuffix(name, ".lift-mm") {
+			continue
+		}
+		port := strings.TrimSuffix(strings.TrimPrefix(name, "btwriter-"), ".lift-mm")
+		if comName.MatchString(port) {
+			ports = append(ports, port)
+		}
+	}
+	return ports, nil
 }
 
 func parsePenDepth(raw string) (float64, error) {
+	return parsePenTravel(raw, 10)
+}
+
+func parsePenTravel(raw string, limit float64) (float64, error) {
 	d, err := strconv.ParseFloat(strings.ReplaceAll(strings.TrimSpace(raw), ",", "."), 64)
-	if err != nil || math.IsNaN(d) || math.Abs(d) < .1 || math.Abs(d) > 5 {
-		return 0, errors.New("допустимый ход ручки от 0.1 до 5 мм со знаком")
+	if err != nil || math.IsNaN(d) || math.Abs(d) < .1 || math.Abs(d) > limit {
+		return 0, fmt.Errorf("допустимый ход ручки от 0.1 до %g мм со знаком", limit)
 	}
 	return d, nil
 }

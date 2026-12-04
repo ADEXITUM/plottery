@@ -1,10 +1,18 @@
 import type {BedPlacement,BedProfile,GridDirection,PaperMargins,PointMm} from '../data/model'
+import {ascender,lineBoxHeight} from '../rendering/margins'
 
 export const bed={w:210,h:300,grid:10} as const
-export const standardClamp:BedProfile={edge:'left',depth:14}
+export const standardClamp:BedProfile={edge:'left',depth:23}
 // The fixed stand occupies the first two grid columns, even without the clip.
 export const stand={x:0,y:0,w:20,h:bed.h} as const
 export const notebookStart={x:stand.w+5,y:10}
+export const notebookPlacement={x:30,y:0,rotated:false,anchor:'firstLine'} as const
+export const notebookRedLineX=160
+export const topReach=20
+export const upperRightStop:PointMm={x:216,y:22}
+export const upperRightPark:PointMm={x:200,y:30}
+// This open school notebook, referenced with the bed labels upright.
+export const measuredSpread={firstRuleX:20,foldY:142.5,outerMargin:21.5,widths:{upper:160.5,lower:161}}
 // Each axis has its own ruler mark and distance from the manual upper-left stop, in mm.
 const horizontal={ruler:bed.w,corner:202},vertical={ruler:30,corner:62}
 export const btWriterOffset={x:horizontal.corner-horizontal.ruler,y:vertical.corner-vertical.ruler}
@@ -35,15 +43,18 @@ export function observeDirection(profile:BedProfile,axis:'x'|'y',direction:GridD
 export function freeArea(profile:BedProfile):Rect {
   const {edge,depth}=profile
   const left=edge==='left'?Math.max(stand.w,depth):stand.w
+  const top=edge==='top'?Math.max(topReach,depth):topReach
   return {
-    x:left,y:edge==='top'?depth:0,
+    x:left,y:top,
     w:bed.w-left-(edge==='right'?depth:0),
-    h:bed.h-(edge==='top'||edge==='bottom'?depth:0)
+    h:bed.h-top-(edge==='bottom'?depth:0)
   }
 }
 export function placementProblem(bounds:Rect|undefined,sheet:Size,placement:BedPlacement,profile:BedProfile):string {
   if(!bounds) return 'На этом листе ещё нет штрихов.'
+  if(!contains({x:0,y:0,...sheet},bounds)) return 'Штрихи выходят за границы листа. Проверьте размер тетради и поля.'
   const area=onBed(bounds,sheet,placement)
+  if(area.y<topReach) return 'Штрихи попали в верхнюю слепую зону стола. Сдвиньте их ниже Y20.'
   if(!contains({x:0,y:0,...bed},area)) return 'Границы штрихов выходят за сетку.'
   if(area.x<=stand.w+.001) return 'Штрихи заходят в зону подставки. Сдвиньте их правее 20 мм по сетке.'
   const clip=clampStrip(profile)
@@ -65,23 +76,28 @@ export function centered(sheet:Size,rotated=sheet.w>bed.w&&sheet.h<=bed.w):BedPl
   return {rotated,x:(bed.w-(rotated?sheet.h:sheet.w))/2,y:(bed.h-(rotated?sheet.w:sheet.h))/2}
 }
 export function onBed(r:Rect,sheet:Size,p:BedPlacement):Rect {
+  if(p.rotated && p.turn==='left')
+    return {x:p.x+r.y,y:p.y+sheet.w-r.x-r.w,w:r.h,h:r.w}
   return p.rotated?{x:p.x+sheet.h-r.y-r.h,y:p.y+r.x,w:r.h,h:r.w}:{...r,x:p.x+r.x,y:p.y+r.y}
 }
 export function firstLineOnRuler(sheet:Size,placement:BedPlacement,local:PointMm):PointMm {
   const {x,y}=onBed({...local,w:0,h:0},sheet,placement)
   return {x,y}
 }
-export function marginsAtRulerPoint(sheet:Size,p:BedPlacement,target:PointMm,previous:PaperMargins,ascender:number):PaperMargins|undefined {
+export function marginsAtRulerPoint(sheet:Size,p:BedPlacement,target:PointMm,previous:PaperMargins):PaperMargins|undefined {
   const x=target.x-p.x,y=target.y-p.y
-  const left=p.rotated?y:x,top=(p.rotated?sheet.h-x:y)-ascender
-  if(left<0||top<0||sheet.w-left-previous.right<24||sheet.h-top-previous.bottom<24) return
-  return {...previous,left,top}
+  const ccw=p.rotated&&p.turn==='left'
+  const left=ccw?sheet.w-y:p.rotated?y:x,top=(ccw?x:p.rotated?sheet.h-x:y)-ascender
+  const roomBelow=sheet.h-top-lineBoxHeight
+  if(left<0||top<0||sheet.w-left-previous.right<24||roomBelow<0) return
+  return {...previous,left,top,bottom:Math.min(previous.bottom,roomBelow)}
 }
 // In physical right/down millimetres. The printed origin can lie on either side of the pen.
 export function fromCarriageCorner(point:PointMm,offset:PointMm):PointMm {
   return {x:point.x+offset.x,y:point.y+offset.y}
 }
 export function sheetTransform(sheet:Size,p:BedPlacement) {
+  if(p.rotated&&p.turn==='left') return 'translate('+p.x+' '+(p.y+sheet.w)+') rotate(-90)'
   return p.rotated?'translate('+(p.x+sheet.h)+' '+p.y+') rotate(90)':'translate('+p.x+' '+p.y+')'
 }
 export function contains(outer:Rect,inner:Rect) {
@@ -96,13 +112,39 @@ export function fitMargins(sheet:Size,p:BedPlacement,free:Rect,current:PaperMarg
   // One further millimetre inside the marked limits keeps the nominal text
   // area away from the clip. Free objects are checked against the actual ink.
   const x=free.x+1-p.x,y=free.y+1-p.y,w=free.w-2,h=free.h-2
-  const rect=p.rotated?{x:y,y:sheet.h-x-w,w:h,h:w}:{x,y,w,h}
+  const rect=p.rotated&&p.turn==='left'?{x:sheet.w-y-h,y:x,w:h,h:w}:p.rotated?{x:y,y:sheet.h-x-w,w:h,h:w}:{x,y,w,h}
   const m={
     left:Math.max(current.left,Math.ceil(rect.x)),top:Math.max(current.top,Math.ceil(rect.y)),
     right:Math.max(current.right,Math.ceil(sheet.w-rect.x-rect.w)),
     bottom:Math.max(current.bottom,Math.ceil(sheet.h-rect.y-rect.h))
   }
-  if(sheet.w-m.left-m.right>=24&&sheet.h-m.top-m.bottom>=24) return m
+  if(sheet.w-m.left-m.right>=24&&sheet.h-m.top-m.bottom>=lineBoxHeight) return m
+}
+
+export function notebookMargins(sheet:Size,profile:BedProfile,current:PaperMargins,step:number,gridTop=0) {
+  const baseline=gridTop+Math.ceil(30/step)*step
+  return fitMargins(sheet,{...notebookPlacement,y:-gridTop},freeArea(profile),{...current,left:5,top:baseline-ascender})
+}
+
+// Page top points left. Page-local (u,v) becomes (firstRuleX+v, baseY-u).
+export function suggestedFirstRule(profile:BedProfile,step:number) {
+  return Math.ceil(Math.max(0,freeArea(profile).x+1-step)/step)*step
+}
+// The top of a two-cell capital now reaches the first full ruling.
+export function firstCellOnBed(profile:BedProfile,step:number) {
+  return Math.ceil((freeArea(profile).x+1+step)/step)*step
+}
+// The two halves have the printed margin on opposite sides of the fold.
+export function spreadPage(sheet:Size,profile:BedProfile,side:'upper'|'lower',foldY:number,firstRuleX:number,outerMargin:number,step:number,gridTop=0) {
+  const placement:BedPlacement={x:firstRuleX-gridTop,y:side==='upper'?foldY-sheet.w:foldY,rotated:true,turn:'left'}
+  const outer=outerMargin+1.5
+  const margins=fitMargins(sheet,placement,freeArea(profile),{
+    left:side==='upper'?5:outer,right:side==='upper'?outer:5,top:gridTop+step,bottom:5,
+  })
+  if(!margins) return
+  margins.top=gridTop+Math.ceil((margins.top+ascender-gridTop-.00001)/step)*step-ascender
+  if(sheet.h-margins.top-margins.bottom<lineBoxHeight) return
+  return {placement,margins}
 }
 
 // Conservative per-path bounds in page millimetres including modelled pen

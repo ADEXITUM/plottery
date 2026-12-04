@@ -26,12 +26,12 @@ function findLine(offset:number) {
 }
 const caret=computed(()=>{
   const line=findLine(head.value)
-  return {x:line.xs[nearest(line.offsets,head.value)],y:line.y,page:line.page}
+  return {x:line.xs[nearest(line.offsets,head.value)],y:line.y,rise:line.rise,fall:line.fall,page:line.page}
 })
 const highlights=computed(()=>props.pages.pageLines(props.index).flatMap(l=>{
   if(start.value===end.value||end.value<=l.offsets[0]||start.value>l.offsets.at(-1)!) return []
   const x=l.xs[nearest(l.offsets,start.value)],right=l.xs[nearest(l.offsets,end.value)]
-  return [{x,y:l.y-6,width:Math.max(.8,right-x)}]
+  return [{x,y:l.y-l.rise,height:l.rise+l.fall,width:Math.max(.8,right-x)}]
 }))
 function sync(follow=false) {
   const el=input.value
@@ -50,7 +50,7 @@ function hit(e:PointerEvent|MouseEvent) {
   const r=surface.value!.getBoundingClientRect(),{w,h}=paper.value
   const x=(e.clientX-r.left)*w/r.width,y=(e.clientY-r.top)*h/r.height
   const candidates=props.pages.pageLines(props.index)
-  const distance=(line:WritingLine)=>Math.abs((line.page-props.index)*h+line.y-2-y)
+  const distance=(line:WritingLine)=>Math.abs((line.page-props.index)*h+line.y-line.rise/2-y)
   const line=(candidates.length?candidates:props.pages.writing).reduce((a,b)=>distance(a)<=distance(b)?a:b)
   return {line,offset:line.offsets[nearest(line.xs,x)]}
 }
@@ -133,13 +133,13 @@ watch(()=>props.doc.text,value=>{if(input.value && !composing.value && input.val
 defineExpose({begin,moving,finish,word,focus,insertText})
 </script>
 <template><div class="writing-surface" ref="surface">
-  <span v-if="!focused&&!doc.text&&!doc.blocks.length" class="empty-sheet" :style="{left:100*caret.x/paper.w+'%',top:100*(caret.y-6)/paper.h+'%'}">Начните писать…</span>
+  <span v-if="!focused&&!doc.text&&!doc.blocks.length" class="empty-sheet" :style="{left:100*caret.x/paper.w+'%',top:100*(caret.y-caret.rise)/paper.h+'%'}">Начните писать…</span>
   <svg v-if="focused" class="writing-marks" :viewBox="'0 0 '+paper.w+' '+paper.h" aria-hidden="true">
-    <rect v-for="(r,i) of highlights" :key="i" :x="r.x" :y="r.y" :width="r.width" height="8" fill="#4a93d54a"/>
-    <path v-if="start===end&&caret.page===index" class="writing-caret" :d="'M'+caret.x+' '+(caret.y-6)+'v8'"/>
+    <rect v-for="(r,i) of highlights" :key="i" :x="r.x" :y="r.y" :width="r.width" :height="r.height" fill="#4a93d54a"/>
+    <path v-if="start===end&&caret.page===index" class="writing-caret" :d="'M'+caret.x+' '+(caret.y-caret.rise)+'v'+(caret.rise+caret.fall)"/>
   </svg>
   <textarea id="phrase" ref="input" class="sheet-input" aria-label="Текст письма на листе" wrap="off" spellcheck="false"
-    :style="{left:Math.min(98,caret.x/paper.w*100)+'%',top:Math.min(98,Math.max(0,(caret.y-6)/paper.h*100))+'%'}"
+    :style="{left:Math.min(98,caret.x/paper.w*100)+'%',top:Math.min(98,Math.max(0,(caret.y-caret.rise)/paper.h*100))+'%'}"
     @focus="focused=true;emit('activate')" @blur="focused=false" @input="changed" @select="sync()" @keydown="key" @keyup="sync(true)"
     @compositionstart="composing=true" @compositionend="composing=false;changed()"></textarea>
 </div></template>

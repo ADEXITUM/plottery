@@ -7,9 +7,67 @@ globalThis.window=globalThis
 const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null,hmr:false},logLevel:'error'})
 after(()=>vite.close())
 const {compose}=await vite.ssrLoadModule('/src/rendering/document-layout.ts')
+const {rulingStep,size,typeset}=await vite.ssrLoadModule('/src/rendering/pages.ts')
+const {notebookMargins,notebookPlacement}=await vite.ssrLoadModule('/src/plotter/bed.ts')
 const hand={...window.PocherkPen.families.round,seed:17,forms:{}}
 const layout=(text,blocks=[],alignments=[])=>compose({text,blocks,alignments},hand,210,297,8)
 const sketch=(props={})=>({id:'A',kind:'sketch',after:null,drawing:{width:120,height:80,marks:[],elements:[]},...props})
+
+test('long words fill the available row, with room for a drawn hyphen and no source edits',()=>{
+  for(const text of ['Вот достопримечательность реки','An extraordinarily detailed riverbank']) {
+    const writer=window.PocherkPen.writer(text,hand)
+    const first=writer.take(0,180)
+    assert.ok(first.hyphen>0 && first.end>text.indexOf(' ')+1)
+    let copy='',offset=0
+    while(offset<writer.chars.length) {
+      const line=writer.take(offset,180)
+      assert.ok(line.next>offset && line.stops.at(-1)<=180)
+      copy+=writer.chars.slice(offset,line.next).join('')
+      offset=line.next
+    }
+    assert.equal(copy,text)
+    assert.equal(writer.take(0,10000).hyphen,0)
+  }
+})
+
+test('notebook profiles restore independent paper measurements on a different document',async()=>{
+  const {applyPaper,snapshotPaper,lastCell,pageGrid}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const {placeSpread}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const doc={format:'notebook',orientation:'portrait',ruling:'grid',notebookSize:{w:148,h:205},cellGrid:{width:6,height:4,left:1.2,top:2.2},text:'А\nБ',blocks:[]}
+  const bed={edge:'left',depth:23}
+  assert.ok(placeSpread(doc,bed,'lower',{foldY:142.5,firstRuleX:10,outerMargin:18}))
+  assert.equal(doc.notebookSize.w,148)
+  assert.equal(doc.bedPlacement.x,7.8)
+  assert.ok(placeSpread(doc,bed,'upper',{outerMargin:26}))
+  const saved=snapshotPaper(doc),other={...doc,text:'В\nГ',blocks:[]}
+  applyPaper(other,saved,'notebook-one')
+  assert.ok(placeSpread(other,bed,'lower'))
+  assert.equal(other.spread.outerMargin,18)
+  assert.equal(saved.spread.side,'upper')
+  assert.equal(other.text,'В\nГ')
+  const rows=typeset(other,hand).writing
+  assert.ok(Math.abs(rows[1].y-rows[0].y-8)<1e-6)
+  assert.ok(Math.abs((rows[0].y-2.2)/4-Math.round((rows[0].y-2.2)/4))<1e-6)
+  assert.equal(lastCell(148,1.2,6),2.8)
+  assert.equal(lastCell(211.25,1.25,5),0)
+  assert.equal(lastCell(210,1.25,5),3.75)
+  assert.equal(pageGrid({...doc,orientation:'landscape'}).width,4)
+})
+
+test('justification reaches the margin on wrapped lines and preserves offsets and paragraph ends',()=>{
+  const text='Май пришёл в сад. '.repeat(9).trimEnd()+'\nЁж.'
+  const natural=layout(text),even=layout(text,[],['justify','justify'])
+  assert.deepEqual(even.writing.map(l=>l.offsets),natural.writing.map(l=>l.offsets))
+  for(const [i,l] of even.writing.entries()){
+    if(even.writing[i+1]?.paragraph===l.paragraph){
+      assert.ok(Math.abs(l.xs.at(-1)-196)<.001)
+      assert.ok(l.xs.every((x,j)=>!j||x>=l.xs[j-1]))
+      const a=natural.writing[i]
+      for(let j=1;j<l.xs.length;j++)
+        if(text[l.offsets[j-1]]!==' ') assert.ok(Math.abs((l.xs[j]-l.xs[j-1])-(a.xs[j]-a.xs[j-1]))<1e-8)
+    } else assert.deepEqual(l.xs,natural.writing[i].xs)
+  }
+})
 
 test('custom margins move writing, alignments and inline figures in page millimetres',()=>{
   const margins={left:30,right:35,top:40,bottom:35}
@@ -33,6 +91,27 @@ test('the remaining millimetres on a page determine whether an insert fits',()=>
   assert.equal(enlarged.count,2)
   assert.equal(enlarged.pageOf('A'),1)
 })
+test('a word on the last notebook ruling stays on that line on each page',()=>{
+  const margins={left:14,right:14,top:198,bottom:2}
+  const pages=compose({text:'Май\nМай',blocks:[],margins},hand,148,210,8)
+  assert.deepEqual(pages.writing.map(l=>[l.page,l.y]),[[0,205],[1,205]])
+})
+
+test('the first full ruling anchors the notebook, including a measured line pitch and clipped top',()=>{
+  for(const [ruling,step,pitch,first] of [['grid',5,10,10],['ruled',7.3,7.3,36.5]]) {
+    const doc={text:Array(40).fill('Май, ветер!').join('\n'),blocks:[],format:'notebook',notebookSize:{w:148,h:208.5},
+      ruledStep:7.3,ruling,orientation:'portrait',bedPlacement:notebookPlacement}
+    assert.equal(rulingStep(doc),step)
+    doc.margins=notebookMargins(size(doc),{edge:'left',depth:23},{left:10,right:23,top:0,bottom:5},step)
+    const result=typeset(doc,hand)
+    const lines=result.pageLines(0)
+    assert.equal(lines[0].y,first)
+    assert.ok(Math.abs(lines[1].y-first-pitch)<1e-8)
+    assert.ok(lines.at(-1).y<=200.5 && lines.at(-1).y+pitch>200.5)
+    assert.equal(result.pageLines(1)[0].y,first)
+    assert.equal(result.text(0)+Array.from({length:result.count-1},(_,i)=>result.text(i+1)).join(''),doc.text)
+  }
+})
 test('wrap changes writing positions while front and behind preserve line flow',()=>{
   const text='Строка\nВторая строка\nТретья'
   const rect={position:{x:14,y:17,page:0},width:50,height:20}
@@ -54,4 +133,78 @@ test('caret offsets remain browser UTF-16 positions across composition and line 
   const lines=layout('И\u0306🙂\r\n\nЯ').writing
   assert.deepEqual(lines.map(l=>l.offsets),[[0,2,4],[6],[7,8]])
   assert.ok(lines.every(l=>l.offsets.length===l.xs.length))
+})
+
+test('first side, mirrored red lines and clipped cells are resolved per physical page',async()=>{
+  const {redMargin,pageGrid}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const doc={format:'notebook',orientation:'portrait',ruling:'grid',notebookSize:{w:163,h:201},
+    cellGrid:{width:5,height:5,left:4,top:2},text:Array(65).fill('Мама').join('\n'),blocks:[]}
+  for(const firstPageSide of ['left','right']) {
+    const layout=typeset({...doc,firstPageSide},hand)
+    assert.ok(layout.count>=3)
+    for(let i=0;i<layout.count;i++){
+      const paper=layout.paper(i),left=(i%2===0)===(firstPageSide==='left')
+      assert.equal(paper.firstPageSide,left?'left':'right')
+      assert.equal(paper.spread.side,left?'lower':'upper')
+      assert.equal(paper.bedPlacement.y,left?paper.spread.foldY:paper.spread.foldY-paper.notebookSize.w)
+      assert.equal(paper.margins.top,2);assert.equal(paper.margins.bottom,4)
+      assert.equal(layout.pageLines(i)[0].y,12)
+      assert.ok(layout.pageLines(i).at(-1).y+5<=201-paper.bedBottomInset)
+      assert.ok(layout.pageLines(i).at(-1).y+5+paper.bedPlacement.x<210)
+      assert.ok(paper.margins[left?'left':'right']>=redMargin(paper,paper.firstPageSide)+1.5)
+    }
+    assert.equal(Array.from({length:layout.count},(_,i)=>layout.text(i)).join(''),doc.text)
+  }
+  const old={...doc,notebookSize:{w:162,h:201},spread:{side:'upper',foldY:156,firstRuleX:25,outerMargin:18,
+    widths:{upper:162,lower:163},outerMargins:{upper:20,lower:17}}}
+  const layout=typeset(old,hand)
+  assert.deepEqual([0,1].map(i=>[layout.paper(i).firstPageSide,layout.paper(i).notebookSize.w,pageGrid(layout.paper(i)).left]),
+    [['right',162,3],['left',163,4]])
+  assert.deepEqual([0,1].map(i=>redMargin(layout.paper(i),layout.paper(i).firstPageSide)),[20,17])
+  assert.equal(old.spread.side,'upper')
+})
+
+test('document handwriting size reflows words and pages without changing text or notebook ruling',()=>{
+  const text='Мама написала письмо о реке. '.repeat(70)
+  const doc={text,blocks:[],format:'notebook',orientation:'portrait',ruling:'grid',cellGrid:{width:5,height:5,top:2,left:2},notebookSize:{w:163,h:201}}
+  const small=typeset({...doc,handwritingPercent:50},hand),normal=typeset(doc,hand),large=typeset({...doc,handwritingPercent:150},hand)
+  assert.ok(small.count<normal.count && normal.count<large.count)
+  for(const [layout,pitch] of [[small,5],[normal,10],[large,15]]){
+    assert.equal(layout.writing[0].y,2+pitch)
+    assert.equal(layout.writing[1].y-layout.writing[0].y,pitch)
+    assert.equal(Array.from({length:layout.count},(_,i)=>layout.text(i)).join(''),text)
+    assert.equal(layout.paper(0).cellGrid.height,5)
+  }
+  assert.ok(small.writing[0].offsets.at(-1)>normal.writing[0].offsets.at(-1))
+  assert.ok(normal.writing[0].offsets.at(-1)>large.writing[0].offsets.at(-1))
+  assert.deepEqual(typeset({...doc,handwritingPercent:100},hand).writing,normal.writing)
+  assert.deepEqual(typeset({...doc,handwritingPercent:0},hand).writing,normal.writing)
+})
+
+test('saved notebook measurements stay fixed across page choices and manual documents keep their own copy',async()=>{
+  const {applyPaper,snapshotPaper,selectedNotebook,setTextMargins}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const {placeSpread}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const paper={orientation:'portrait',ruling:'grid',notebookSize:{w:163,h:201},cellGrid:{width:5,height:5,left:4,top:2},
+    bedPlacement:{x:45,y:28,rotated:false},margins:{left:5,top:2,bottom:4,right:23}}
+  const profile={id:'grid',name:'Тетрадь',paper},profiles=[profile],doc={}
+  applyPaper(doc,paper,'grid')
+  assert.equal(selectedNotebook(doc,profiles),profile)
+  setTextMargins(doc)
+  assert.equal(doc.redMarginMm,21.5)
+  assert.equal(doc.firstPageSide,'right')
+  assert.equal(selectedNotebook(doc,profiles),profile)
+  for(const side of ['upper','lower']){
+    assert.ok(placeSpread(doc,{edge:'left',depth:23},side))
+    assert.equal(selectedNotebook(doc,profiles),profile)
+  }
+  const manual=snapshotPaper(doc)
+  delete doc.notebookProfileId
+  assert.equal(selectedNotebook(doc,profiles),undefined)
+  assert.deepEqual(snapshotPaper(doc),manual)
+  doc.cellGrid.top=3
+  doc.notebookProfileId='grid'
+  assert.equal(selectedNotebook(doc,profiles),undefined)
+  assert.equal(profile.paper.cellGrid.top,2)
+  applyPaper(doc,paper,'grid')
+  assert.equal(selectedNotebook(doc,profiles),profile)
 })

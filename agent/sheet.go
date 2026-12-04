@@ -26,12 +26,43 @@ type sheetClip struct {
 	Depth float64 `json:"depth"`
 }
 
+type pageNumber struct {
+	Number int `json:"number"`
+	Total  int `json:"total"`
+}
+
 type sheetFile struct {
-	Version int           `json:"version"`
-	Device  string        `json:"device"`
-	Space   string        `json:"space"`
-	Clip    sheetClip     `json:"clip"`
-	Strokes [][]gridPoint `json:"strokes"`
+	Version      int           `json:"version"`
+	Device       string        `json:"device"`
+	Space        string        `json:"space"`
+	Clip         sheetClip     `json:"clip"`
+	Paper        []gridPoint   `json:"paper,omitempty"` // opposite corners on the bed grid (v2)
+	Home         *gridPoint    `json:"home,omitempty"`
+	Face         string        `json:"face,omitempty"`
+	Page         *pageNumber   `json:"page,omitempty"`
+	UprightHatch bool          `json:"uprightHatch,omitempty"` // two ordered passes on a single upright notebook page
+	Strokes      [][]gridPoint `json:"strokes"`
+}
+
+func (job *sheetFile) onPaper(p gridPoint) bool {
+	if len(job.Paper) == 0 {
+		return job.Version < 2
+	}
+	a, b := job.Paper[0], job.Paper[1]
+	return p.X > a.X+tolerance && p.X < b.X-tolerance && p.Y > a.Y+tolerance && p.Y < b.Y-tolerance
+}
+
+func (c sheetClip) validate() error {
+	switch c.Edge {
+	case "left", "right", "top", "bottom":
+		if c.Depth <= 0 || c.Depth > 100 {
+			return errors.New("неверный выступ зажима")
+		}
+	case "none":
+	default:
+		return errors.New("неизвестный край зажима")
+	}
+	return nil
 }
 
 func (c sheetClip) allows(p gridPoint) bool {
@@ -56,8 +87,12 @@ func loadSheet(path string) (*sheetFile, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return readSheet(f)
+}
+
+func readSheet(r io.Reader) (*sheetFile, error) {
 	const maxBytes = 8 << 20
-	data, err := io.ReadAll(io.LimitReader(f, maxBytes+1))
+	data, err := io.ReadAll(io.LimitReader(r, maxBytes+1))
 	if err != nil {
 		return nil, err
 	}
@@ -73,19 +108,27 @@ func loadSheet(path string) (*sheetFile, error) {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return nil, errors.New("лишние данные в файле задания")
 	}
-	if job.Version != 1 || job.Space != "grid-mm-right-down" || job.Device != "BtWriter" {
-		return nil, errors.New("требуется задание Plottery v1 для сетки BtWriter")
+	if (job.Version != 1 && job.Version != 2) || job.Space != "grid-mm-right-down" || job.Device != "BtWriter" {
+		return nil, errors.New("требуется задание Plottery v1 или v2 для этого плоттера")
 	}
-	switch job.Clip.Edge {
-	case "left", "right", "top", "bottom":
-		if job.Clip.Depth <= 0 || job.Clip.Depth > 100 {
-			return nil, errors.New("неверный выступ зажима")
+	if job.Version == 2 || job.Paper != nil {
+		if len(job.Paper) != 2 || job.Paper[1].X <= job.Paper[0].X || job.Paper[1].Y <= job.Paper[0].Y {
+			return nil, errors.New("не заданы два противоположных угла листа по сетке")
 		}
-	case "none":
-	default:
-		return nil, errors.New("неизвестный край зажима")
+	}
+	if err := job.Clip.validate(); err != nil {
+		return nil, err
 	}
 	points := 0
+	if job.Home != nil && (job.Version != 2 || job.Home.Y < 20 || !job.Clip.allows(*job.Home)) {
+		return nil, errors.New("парковка вне доступной зоны стола")
+	}
+	if job.Face != "" && (job.Version != 2 || (job.Face != "upper" && job.Face != "lower")) {
+		return nil, errors.New("неизвестная сторона разворота")
+	}
+	if job.Page != nil && (job.Version != 2 || job.Page.Number < 1 || job.Page.Number > job.Page.Total) {
+		return nil, errors.New("некорректный номер страницы документа")
+	}
 	if len(job.Strokes) == 0 {
 		return nil, errors.New("в задании нет штрихов")
 	}
@@ -95,6 +138,12 @@ func loadSheet(path string) (*sheetFile, error) {
 			return nil, errors.New("пустой штрих или более 100 000 точек")
 		}
 		for _, p := range line {
+			if p.Y < notebookTop.Y {
+				return nil, fmt.Errorf("штрих %d на Y %.2f мм попал в верхнюю слепую зону до Y20", i+1, p.Y)
+			}
+			if !job.onPaper(p) {
+				return nil, fmt.Errorf("штрих %d: точка %.3f, %.3f мм выходит за край листа", i+1, p.X, p.Y)
+			}
 			if !job.Clip.allows(p) {
 				return nil, fmt.Errorf("штрих %d: точка %.3f, %.3f мм вне свободной зоны стола", i+1, p.X, p.Y)
 			}
@@ -112,53 +161,105 @@ type sheetOrigin struct {
 // This is an operator-selected reference, never a homing target.
 var upperRightStop = gridPoint{X: 216, Y: 22}
 
-func (job *sheetFile) checkRightApproach() error {
-	// Once the raised pen enters from the right, the rest of the straight
-	// approach lies in the same convex free rectangle as the first stroke.
-	if job.Clip.Edge == "right" || !job.Clip.allows(gridPoint{X: 209, Y: upperRightStop.Y}) {
-		return errors.New("зажим перекрывает вход с правого упора")
-	}
+// Parking inside the upper-right work area leaves clearance from both switches.
+var desktopPark = gridPoint{X: 200, Y: 30}
+var notebookPark = gridPoint{X: 30, Y: 30}
+var notebookTop = gridPoint{X: 30, Y: 20}
+
+func (job *sheetFile) inkBounds() (lo, hi gridPoint) {
+	lo = job.Strokes[0][0]
+	hi = lo
 	for _, line := range job.Strokes {
 		for _, p := range line {
-			if p.Y <= upperRightStop.Y+tolerance {
-				return fmt.Errorf("штрих на Y %.2f мм достигает верхнего упора. Сдвиньте задание ниже Y %.0f мм", p.Y, upperRightStop.Y)
-			}
+			lo.X, lo.Y = math.Min(lo.X, p.X), math.Min(lo.Y, p.Y)
+			hi.X, hi.Y = math.Max(hi.X, p.X), math.Max(hi.Y, p.Y)
 		}
 	}
-	return nil
+	return lo, hi
+}
+
+func printSheetInfo(out io.Writer, job *sheetFile) {
+	if job.Page != nil {
+		fmt.Fprintf(out, "Страница документа %d из %d.\n", job.Page.Number, job.Page.Total)
+	}
+	switch job.Face {
+	case "upper":
+		fmt.Fprintln(out, "Положение на столе — верхняя половина разворота.")
+	case "lower":
+		fmt.Fprintln(out, "Положение на столе — нижняя половина разворота.")
+	}
+	points := 0
+	for _, stroke := range job.Strokes {
+		points += len(stroke)
+	}
+	lo, hi := job.inkBounds()
+	fmt.Fprintf(out, "Штрихов %d, точек %d. Границы чернил по сетке X %.2f…%.2f, Y %.2f…%.2f мм.\n", len(job.Strokes), points, lo.X, hi.X, lo.Y, hi.Y)
+	if len(job.Paper) == 0 {
+		fmt.Fprintln(out, "Старое задание без размеров бумаги. Проверены границы стола и зажима.")
+	} else {
+		fmt.Fprintf(out, "Проверен лист от X %.1f Y %.1f до X %.1f Y %.1f мм.\n", job.Paper[0].X, job.Paper[0].Y, job.Paper[1].X, job.Paper[1].Y)
+	}
 }
 
 func (o sheetOrigin) target(p gridPoint, z float64) position {
 	return position{o.work[0] + p.X - o.grid.X, o.work[1] + p.Y - o.grid.Y, o.work[2] + z}
 }
 
-// Depth zero rehearses the full page with the pen raised; no Z movement.
+// A clearance move consists of separate vertical and horizontal legs. Never
+// descend while the pen is still crossing the paper. The signed extra lift is
+// relative to the normal raised reference, independent of the contact depth.
+func (s *sheetSession) travel(path *sheetPath, target position, force bool) {
+	distance := math.Hypot(target[0]-path.last[0], target[1]-path.last[1])
+	if distance < .001 {
+		path.move(target, s.zFeed)
+		return
+	}
+	z := target[2]
+	if force || distance >= 20 {
+		z += s.lift
+	}
+	path.move(position{path.last[0], path.last[1], z}, s.zFeed)
+	path.move(position{target[0], target[1], z}, s.travelFeed)
+	path.move(target, s.zFeed)
+}
+
+func (s *sheetSession) travelTo(target position) error {
+	path := sheetPath{last: s.current}
+	s.travel(&path, target, true)
+	return s.stream(path, nil)
+}
+
 func (s *sheetSession) follow(job *sheetFile, origin sheetOrigin, depth float64, progress func(int)) error {
 	if !job.Clip.allows(origin.grid) {
 		return errors.New("точка привязки вне свободной части сетки")
 	}
-	strokeFeed := s.writeFeed
+	path := sheetPath{last: s.current}
 	if depth == 0 {
-		strokeFeed = s.travelFeed
+		// For a frame or dry run stay at clearance through every corner.
+		path.move(origin.target(origin.grid, s.lift), s.zFeed)
+		for i, line := range job.Strokes {
+			for _, p := range line {
+				path.move(origin.target(p, s.lift), s.travelFeed)
+			}
+			if len(path.blocks) > 0 {
+				path.blocks[len(path.blocks)-1].stroke = i + 1
+			}
+		}
+		path.move(origin.target(origin.grid, s.lift), s.travelFeed)
+		path.move(origin.work, s.zFeed)
+		return s.stream(path, progress)
 	}
 	for i, line := range job.Strokes {
-		if err := s.move(origin.target(line[0], 0), s.travelFeed); err != nil {
-			return err
+		s.travel(&path, origin.target(line[0], 0), i == 0 && job.Home != nil)
+		path.move(origin.target(line[0], depth), s.zFeed)
+		for _, point := range line[1:] {
+			path.move(origin.target(point, depth), s.writeFeed)
 		}
-		if depth != 0 {
-			if err := s.move(origin.target(line[0], depth), feed); err != nil {
-				return err
-			}
+		path.move(origin.target(line[len(line)-1], 0), s.zFeed)
+		if len(path.blocks) > 0 {
+			path.blocks[len(path.blocks)-1].stroke = i + 1
 		}
-		if err := s.stroke(line[1:], origin, depth, strokeFeed); err != nil {
-			return err
-		}
-		if depth != 0 {
-			if err := s.move(origin.target(line[len(line)-1], 0), feed); err != nil {
-				return err
-			}
-		}
-		progress(i + 1)
 	}
-	return s.move(origin.work, s.travelFeed)
+	s.travel(&path, origin.work, true)
+	return s.stream(path, progress)
 }

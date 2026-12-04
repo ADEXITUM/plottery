@@ -5,180 +5,187 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 )
 
-// GRBL acknowledges a line when it enters the planner. Keep its RX window
-// below 96 bytes and stop at each pen lift, not at polyline vertices.
-func (s *sheetSession) stroke(points []gridPoint, origin sheetOrigin, depth float64, speed int) (err error) {
-	if len(points) == 0 {
-		return nil
+// Speeds of the BtWriter Z axis in Pero's SheetJob and touch test.
+const penFeed = 600
+const touchFeed = 200
+
+type sheetBlock struct {
+	line   string
+	target position
+	stroke int // completed by this block, for reporting queue progress
+}
+
+type sheetPath struct {
+	blocks []sheetBlock
+	last   position
+	feed   int
+}
+
+func (p *sheetPath) move(target position, speed int) {
+	var cmd strings.Builder
+	if len(p.blocks) == 0 {
+		cmd.WriteString("G21 G90 G94 G1")
+	} else {
+		cmd.WriteString("G1")
 	}
-	if len(points) == 1 {
-		return s.move(origin.target(points[0], depth), speed)
+	for i := range target {
+		target[i] = math.Round(target[i]*1000) / 1000
+		if target[i] != p.last[i] {
+			cmd.WriteByte(' ')
+			cmd.WriteByte("XYZ"[i])
+			cmd.WriteString(strconv.FormatFloat(target[i], 'f', -1, 64))
+		}
 	}
-	start := s.current
-	low, high, last := start, start, start
-	var batch []string
-	bytes := 0
+	if target == p.last {
+		return
+	}
+	if speed != p.feed {
+		fmt.Fprintf(&cmd, " F%d", speed)
+	}
+	cmd.WriteByte('\n')
+	p.blocks = append(p.blocks, sheetBlock{line: cmd.String(), target: target})
+	p.last, p.feed = target, speed
+}
+
+// Check only segments that have already been sent, in traversal order.
+// A status report can skip any number of short segments, including a lift.
+func checkSheetStatus(st motionStatus, start position, sent []sheetBlock, first int) (int, error) {
+	if st.frame != "WPos" || st.state != "Idle" && st.state != "Run" {
+		return first, fmt.Errorf("движение прервано: %s %s", st.state, st.frame)
+	}
+	if first > 0 {
+		start = sent[first-1].target
+	}
+	for i := first; i < len(sent); i++ {
+		end := sent[i].target
+		if onSheetSegment(st.pos, start, end) {
+			return i, nil
+		}
+		start = end
+	}
+	return first, fmt.Errorf("WPos %v вне переданной траектории", st.pos)
+}
+
+func onSheetSegment(pos, start, end position) bool {
+	minT, maxT := 0., 1.
+	for axis, v := range pos {
+		// The same fraction of the move must fit all three axis readings.
+		delta := end[axis] - start[axis]
+		if delta == 0 {
+			if math.Abs(v-start[axis]) > tolerance {
+				return false
+			}
+			continue
+		}
+		t := (v - start[axis]) / delta
+		dt := tolerance / math.Abs(delta)
+		minT = math.Max(minT, t-dt)
+		maxT = math.Min(maxT, t+dt)
+	}
+	return minT <= maxT
+}
+
+// Refill the RX window on each acknowledgement. Never wait for Idle with
+// the pen down. G4 P0 synchronizes the planner only after the raised return.
+func (s *sheetSession) stream(path sheetPath, progress func(int)) (err error) {
+	if len(path.blocks) == 0 {
+		return s.ctx.Err()
+	}
+	blocks := append(path.blocks, sheetBlock{line: "G4 P0\n", target: path.last})
+	next, acked, used, segment := 0, 0, 0, 0
 	defer func() {
 		if err != nil {
+			if s.ctx.Err() != nil && errors.Is(err, s.ctx.Err()) {
+				s.cancelledMoves = blocks[:next]
+			}
 			_ = send(s.port, "!")
 		}
 	}()
-	for _, p := range points {
-		target := origin.target(p, depth)
-		for i := range target {
-			target[i] = math.Round(target[i]*1000) / 1000
+
+	const window = 96
+	nextPoll, lastProgress := time.Now(), time.Now()
+	var reportDue time.Time
+	finalPoll := false
+	lastPos := s.current
+	for {
+		if err := s.ctx.Err(); err != nil {
+			return err
 		}
-		if target == last {
-			continue
-		}
-		cmd := fmt.Sprintf("G21 G90 G94 G1 X%.3f Y%.3f F%d\n", target[0], target[1], speed)
-		if bytes+len(cmd) > 96 {
-			if err = s.strokeBatch(batch, low, high); err != nil {
+		for next < len(blocks) && used+len(blocks[next].line) <= window {
+			if err := s.ctx.Err(); err != nil {
 				return err
 			}
-			batch = batch[:0]
-			bytes = 0
-		}
-		for i := 0; i < 2; i++ {
-			low[i] = math.Min(low[i], target[i])
-			high[i] = math.Max(high[i], target[i])
-		}
-		batch = append(batch, cmd)
-		bytes += len(cmd)
-		last = target
-	}
-	if len(batch) == 0 {
-		return nil
-	}
-	if err = s.strokeBatch(batch, low, high); err != nil {
-		return err
-	}
-	// Some BtWriter builds acknowledge zero dwell before the axes settle.
-	if err = s.strokeBatch([]string{"G4 P0\n"}, low, high); err != nil {
-		return err
-	}
-	if err = s.waitStrokeEnd(low, high, last); err != nil {
-		return err
-	}
-	s.current = last
-	return nil
-}
-
-func strokeStatus(st motionStatus, low, high position) error {
-	if st.frame != "WPos" || st.state != "Idle" && st.state != "Run" {
-		return fmt.Errorf("штрих прерван: %s %s", st.state, st.frame)
-	}
-	for i, v := range st.pos {
-		if v < low[i]-tolerance || v > high[i]+tolerance {
-			return fmt.Errorf("позиция %v вышла за границы штриха", st.pos)
-		}
-	}
-	return nil
-}
-
-func (s *sheetSession) waitStrokeEnd(low, high, target position) error {
-	until := time.Now().Add(15 * time.Minute)
-	lastChange := time.Now()
-	var previous position
-	for time.Now().Before(until) {
-		st, err := s.status(time.Now().Add(2 * time.Second))
-		if err != nil {
-			return err
-		}
-		if err = strokeStatus(st, low, high); err != nil {
-			return err
-		}
-		if st.state == "Idle" && near(st.pos, target) {
-			return nil
-		}
-		if st.pos != previous {
-			previous = st.pos
-			lastChange = time.Now()
-		}
-		if time.Since(lastChange) > 4*time.Second {
-			return fmt.Errorf("конец штриха не подтверждён: %s %v, цель %v", st.state, st.pos, target)
-		}
-		select {
-		case <-s.ctx.Done():
-			return s.ctx.Err()
-		case <-time.After(40 * time.Millisecond):
-		}
-	}
-	return errors.New("истекло время ожидания конца штриха")
-}
-
-func (s *sheetSession) strokeBatch(batch []string, low, high position) error {
-	for _, line := range batch {
-		if err := s.ctx.Err(); err != nil {
-			return err
-		}
-		if err := send(s.port, line); err != nil {
-			return err
-		}
-	}
-	acks := len(batch)
-	pendingStatus := false
-	nextPoll := time.Now()
-	// A pending acknowledgement can wait for earlier blocks already in the
-	// controller. Bound the wait as well as monitoring position and replies.
-	deadline := nextPoll.Add(15 * time.Minute)
-	var reportDeadline time.Time
-	progress := time.Now()
-	var lastPos position
-	for acks > 0 || pendingStatus {
-		if err := s.ctx.Err(); err != nil {
-			return err
+			if err := send(s.port, blocks[next].line); err != nil {
+				return err
+			}
+			used += len(blocks[next].line)
+			next++
 		}
 		now := time.Now()
-		if !now.Before(deadline) {
-			return errors.New("истекло время ожидания очереди плоттера")
+		if now.Sub(lastProgress) > 4*time.Second {
+			return errors.New("нет движения или подтверждения команд плоттера")
 		}
-		if now.Sub(progress) > 4*time.Second {
-			return errors.New("нет подтверждения или движения внутри штриха")
+		if !reportDue.IsZero() && !now.Before(reportDue) {
+			return errors.New("нет ответа на запрос состояния плоттера")
 		}
-		if !pendingStatus && !now.Before(nextPoll) {
+		if reportDue.IsZero() && !now.Before(nextPoll) {
+			finalPoll = acked == len(blocks)
 			if err := send(s.port, "?"); err != nil {
 				return err
 			}
-			pendingStatus = true
-			reportDeadline = now.Add(2 * time.Second)
+			reportDue = now.Add(2 * time.Second)
 		}
-		until := nextPoll
-		if pendingStatus {
-			until = reportDeadline
+		until := reportDue
+		if until.IsZero() {
+			until = nextPoll
 		}
 		line, err := s.line(until)
-		if errors.Is(err, os.ErrDeadlineExceeded) && !pendingStatus {
+		if errors.Is(err, os.ErrDeadlineExceeded) && reportDue.IsZero() {
 			continue
 		}
 		if err != nil {
 			return err
 		}
-		if line == "ok" && acks > 0 {
-			acks--
-			progress = time.Now()
+		if line == "ok" && acked < next {
+			b := blocks[acked]
+			used -= len(b.line)
+			acked++
+			lastProgress = time.Now()
+			if b.stroke != 0 && progress != nil {
+				progress(b.stroke)
+			}
+			if acked == len(blocks) && reportDue.IsZero() {
+				nextPoll = time.Now()
+			}
 			continue
 		}
-		if !strings.HasPrefix(line, "<") {
-			return fmt.Errorf("неожиданный ответ внутри штриха: %s", line)
+		if reportDue.IsZero() || !strings.HasPrefix(line, "<") {
+			return fmt.Errorf("неожиданный ответ плоттера: %q", line)
 		}
 		st, err := parseStatus(line, s.expectedPins)
 		if err != nil {
 			return err
 		}
-		if err = strokeStatus(st, low, high); err != nil {
+		segment, err = checkSheetStatus(st, s.current, blocks[:next], segment)
+		if err != nil {
 			return err
 		}
 		if st.pos != lastPos {
-			progress = time.Now()
-			lastPos = st.pos
+			lastProgress, lastPos = time.Now(), st.pos
 		}
-		pendingStatus = false
+		if finalPoll && st.state == "Idle" && near(st.pos, path.last) {
+			s.current = path.last
+			return nil
+		}
+		reportDue = time.Time{}
 		nextPoll = time.Now().Add(150 * time.Millisecond)
+		if !finalPoll && acked == len(blocks) {
+			nextPoll = time.Now()
+		}
 	}
-	return nil
 }

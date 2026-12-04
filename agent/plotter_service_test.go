@@ -1,0 +1,494 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"slices"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func settle(t *testing.T, d *plotterService, err error) PlotterStatus {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.mu.Lock()
+	done := d.done
+	d.mu.Unlock()
+	if done != nil {
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatal("operation timed out")
+		}
+	}
+	return d.status()
+}
+
+func bindSim(t *testing.T, d *plotterService) {
+	t.Helper()
+	if s := settle(t, d, d.connect(simulatorName)); s.Port != simulatorName || !s.Simulated || !s.Bound || s.Checked {
+		t.Fatal(s)
+	}
+}
+
+func TestDesktopPrintAndPark(t *testing.T) {
+	d := &plotterService{open: openPlotter}
+	bindSim(t, d)
+	if err := d.manual(`{"action":"bind","corner":"TL"}`); err == nil {
+		t.Fatal("unexpected second reference corner")
+	}
+	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"lower","page":{"number":2,"total":3},"strokes":[[[45,50],[46,55]],[[48,54],[50,52]]]}`
+	if s := d.status(); s.X == desktopPark.X && s.Y == desktopPark.Y {
+		t.Fatal("expected off-park simulator start", s)
+	}
+	if s := settle(t, d, d.page(job, true)); s.X != 200 || s.Y != 30 || !s.Bound || s.Checked || s.Sent != 2 || s.Page != 2 || s.Pages != 3 || s.Face != "lower" || !strings.Contains(s.Message, "парковка") {
+		t.Fatal(s)
+	}
+	ordered := eventsInOrder(d.status().SimulatorLog, "Виртуальный контроллер", "Печать страницы 2 из 3", "Исходная точка", "Начало штриха", "Штрихов 2 из 2", "парковка X200 Y30 подтверждена")
+	if !ordered {
+		t.Fatal(d.status().SimulatorLog)
+	}
+	if got := d.port.(*simulatedPort).pos; got != (position{}) {
+		t.Fatal("unexpected final WPos", got)
+	}
+}
+
+// Fault injection is confined to this in-memory serial endpoint.
+type unplugPort struct {
+	*simulatedPort
+	unplug atomic.Bool
+}
+
+func (p *unplugPort) Read(b []byte) (int, error) {
+	if p.unplug.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	return p.simulatedPort.Read(b)
+}
+func (p *unplugPort) Write(b []byte) (int, error) {
+	if p.unplug.Load() {
+		return 0, io.ErrClosedPipe
+	}
+	return p.simulatedPort.Write(b)
+}
+
+func TestDesktopAbortAndReconnect(t *testing.T) {
+	raw, err := os.ReadFile("../tests/plotter/jobs/text-lower.plottery.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The fixture is a historical CLI job. Print its strokes with the desktop parking point.
+	var job map[string]json.RawMessage
+	if err = json.Unmarshal(raw, &job); err != nil {
+		t.Fatal(err)
+	}
+	job["home"] = json.RawMessage(`[200,30]`)
+	raw, err = json.Marshal(job)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, mode := range []string{"stop", "unplug"} {
+		t.Run(mode, func(t *testing.T) {
+			var port *unplugPort
+			d := &plotterService{open: func(string) (io.ReadWriteCloser, error) {
+				port = &unplugPort{simulatedPort: newSimulator()}
+				return port, nil
+			}}
+			bindSim(t, d)
+			if s := settle(t, d, d.page(string(raw), false)); !s.Checked {
+				t.Fatal(s)
+			}
+			if err := d.page(string(raw), true); err != nil {
+				t.Fatal(err)
+			}
+			end := time.Now().Add(3 * time.Second)
+			for d.status().Sent == 0 && time.Now().Before(end) {
+				time.Sleep(5 * time.Millisecond)
+			}
+			if s := d.status(); !s.Busy || s.Sent == 0 || s.Sent >= s.Strokes {
+				t.Fatal(s)
+			}
+			if d.page(string(raw), true) == nil {
+				t.Fatal("accepted second concurrent print")
+			}
+			if mode == "stop" {
+				d.stopMotion()
+			} else {
+				port.unplug.Store(true)
+			}
+			s := settle(t, d, nil)
+			if s.Checked || s.Sent >= s.Strokes {
+				t.Fatal(s)
+			}
+			if mode == "stop" {
+				if s.Phase != "stopped" || !s.Bound || port.closed || len(port.targets) != 0 {
+					t.Fatal("stop did not preserve verified reference", s)
+				}
+			} else {
+				if s.Phase != "error" || s.Bound || !port.closed {
+					t.Fatal(s)
+				}
+				bindSim(t, d)
+			}
+			const small = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"lower","strokes":[[[45,50],[46,55]]]}`
+			if s := settle(t, d, d.page(small, true)); s.Phase != "print" || s.X != 200 || s.Y != 30 || s.Down {
+				t.Fatal("direct print from stopped position", s)
+			}
+		})
+	}
+}
+
+func TestDesktopBusyAndIdleDisconnect(t *testing.T) {
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return nil, errors.New("порт занят") }}
+	if s := settle(t, d, d.connect("COM3")); s.Port != "" || s.Phase != "error" {
+		t.Fatal(s)
+	}
+	port := &unplugPort{simulatedPort: newSimulator()}
+	d.open = func(string) (io.ReadWriteCloser, error) { return port, nil }
+	bindSim(t, d)
+	port.unplug.Store(true)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go d.monitor(ctx)
+	end := time.Now().Add(3 * time.Second)
+	for d.status().Bound && time.Now().Before(end) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if s := d.status(); s.Bound || s.Port != "" || s.Phase != "error" {
+		t.Fatal(s)
+	}
+}
+
+type recordingPort struct {
+	*simulatedPort
+	moves []position
+}
+
+func (p *recordingPort) Write(b []byte) (int, error) {
+	n, err := p.simulatedPort.Write(b)
+	if err == nil && strings.Contains(string(b), "G1 ") {
+		p.moves = append(p.moves, p.targets[len(p.targets)-1])
+	}
+	return n, err
+}
+
+func TestDesktopSamePlotterOnNewPort(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	settings, err := penSettingFor("COM3")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = settings.forFace("upper").save(2); err != nil {
+		t.Fatal(err)
+	}
+	lift := penSetting(strings.TrimSuffix(string(settings), ".depth-mm") + ".lift-mm")
+	if err = lift.save(-1); err != nil {
+		t.Fatal(err)
+	}
+	ports, err := savedPlotterPorts()
+	if err != nil || len(ports) != 1 || ports[0] != "COM3" {
+		t.Fatal(ports, err)
+	}
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(name string) (io.ReadWriteCloser, error) {
+		if name != "COM12" {
+			return nil, errors.New("wrong physical port")
+		}
+		return port, nil
+	}}
+	if s := settle(t, d, d.connectWithSettings("COM12", "COM3")); s.Port != "COM12" || s.Bound || s.Simulated {
+		t.Fatal(s)
+	}
+	if s := settle(t, d, d.manual(`{"action":"bind","corner":"TR","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]]}`)); !s.Bound {
+		t.Fatal(s)
+	}
+	if len(port.moves) != 0 {
+		t.Fatal("connection or binding moved the pen", port.moves)
+	}
+	if d.manual(`{"action":"move","x":65,"y":65}`) == nil {
+		t.Fatal("desktop accepted a manual move")
+	}
+	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","strokes":[[[45,50],[46,55]]]}`
+	if s := settle(t, d, d.page(job, false)); !s.Checked {
+		t.Fatal(s)
+	}
+	want := []position{{0, 0, -1}, {-171, 28, -1}}
+	if !slices.Equal(port.moves, want) {
+		t.Fatal("preview must lift, go directly to the first point and hold clearance", port.moves)
+	}
+
+	if s := settle(t, d, d.page(job, true)); s.Phase == "error" || s.X != 200 || s.Y != 30 {
+		t.Fatal(s)
+	}
+	if s := settle(t, d, d.manual(`{"action":"close"}`)); s.Port != "" || s.Strokes != 0 {
+		t.Fatal(s)
+	}
+	// Unexpected coordinates invalidate the previous position. Rebind only at the upper-right stop.
+	port = &recordingPort{simulatedPort: newSimulator()}
+	port.pos = position{73, 11, 0}
+	settle(t, d, d.connectWithSettings("COM12", "COM3"))
+	if d.manual(`{"action":"bind","corner":"park"}`) == nil || d.manual(`{"action":"bind","x":200,"y":30}`) == nil {
+		t.Fatal("accepted an alternate calibration point")
+	}
+	if s := settle(t, d, d.manual(`{"action":"bind"}`)); !s.Bound || s.X != upperRightStop.X || s.Y != upperRightStop.Y || len(port.moves) != 0 {
+		t.Fatal(s, port.moves)
+	}
+	if s := settle(t, d, d.page(job, false)); !s.Checked {
+		t.Fatal(s)
+	}
+	if s := settle(t, d, d.page(job, true)); s.Phase != "print" || port.pos != (position{57, 19, 0}) {
+		t.Fatal(s, port.pos)
+	}
+	d.stopMotion()
+	if s := d.status(); s.Phase != "print" || !s.Bound {
+		t.Fatal("idle stop changed completed job", s)
+	}
+
+}
+
+func eventsInOrder(value string, events ...string) bool {
+	for _, event := range events {
+		_, tail, found := strings.Cut(value, event)
+		if !found {
+			return false
+		}
+		value = tail
+	}
+	return true
+}
+
+func TestDesktopStopOnlyActiveMotion(t *testing.T) {
+	d := &plotterService{open: openPlotter}
+	bindSim(t, d)
+	d.stopMotion()
+	if s := d.status(); s.Phase != "connect" || !s.Bound {
+		t.Fatal(s)
+	}
+	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"lower","strokes":[[[45,50],[46,55]]]}`
+	if err := d.page(job, false); err != nil {
+		t.Fatal(err)
+	}
+	d.stopMotion()
+	if s := settle(t, d, nil); s.Phase != "previewStopped" || !s.Bound || strings.Contains(s.Message, "Очередь печати") {
+		t.Fatal(s)
+	}
+}
+
+const referenceJob = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","strokes":[[[45,50],[46,55]]]}`
+const referenceTR = `{"action":"bind","corner":"TR","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]]}`
+
+func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	depth, _ := penSettingFor("COM12")
+	if err := depth.forFace("upper").save(2); err != nil {
+		t.Fatal(err)
+	}
+	lift := penSetting(strings.TrimSuffix(string(depth), ".depth-mm") + ".lift-mm")
+	if err := lift.save(-1); err != nil {
+		t.Fatal(err)
+	}
+	var port *recordingPort
+	open := func(string) (io.ReadWriteCloser, error) { return port, nil }
+	setup := func(at position) *plotterService {
+		port = &recordingPort{simulatedPort: newSimulator()}
+		port.pos = at
+		d := &plotterService{open: open}
+		settle(t, d, d.connect("COM12"))
+		return d
+	}
+	d := setup(position{42, -30, 0})
+	if d.status().Bound || len(port.moves) > 0 {
+		t.Fatal("assumed a physical origin on first use")
+	}
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "error" || len(port.moves) > 0 {
+		t.Fatal("unknown origin accepted", s)
+	}
+	settle(t, d, d.manual(`{"action":"bind"}`))
+	settle(t, d, d.manual(`{"action":"close"}`))
+	d = setup(position{42, -30, 0})
+	if s := d.status(); !s.Bound || s.X != upperRightStop.X || s.Y != upperRightStop.Y || len(port.moves) != 0 {
+		t.Fatal("first reference must survive reconnect without motion", s, port.moves)
+	}
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{26, -22, 0}) {
+		t.Fatal(s, port.pos)
+	}
+	settle(t, d, d.manual(`{"action":"close"}`))
+	d = setup(position{}) // same parked carriage after the controller zeroed WPos
+	if s := d.status(); !s.Bound || s.X != 200 || s.Y != 30 || len(port.moves) > 0 {
+		t.Fatal("did not restore parked carriage", s)
+	}
+	settle(t, d, d.page(referenceJob, false))
+	if s := d.status(); s.X != 45 || s.Y != 50 {
+		t.Fatal(s)
+	}
+	settle(t, d, d.manual(`{"action":"close"}`))
+	d = setup(position{}) // restarted with pen still at the first stroke
+	if s := d.status(); !s.Bound || s.X != 45 || s.Y != 50 || s.Checked {
+		t.Fatal("assumed parked at restart", s)
+	}
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{155, -20, 1}) {
+		t.Fatal(s, port.pos)
+	}
+	want := []position{{155, -20, 0}, {155, -20, 1}}
+	if len(port.moves) < len(want) {
+		t.Fatal(port.moves)
+	}
+	for i := range want {
+		if port.moves[i] != want[i] {
+			t.Fatal("missing raised route through park", port.moves)
+		}
+	}
+	settle(t, d, d.manual(`{"action":"close"}`))
+	d = setup(position{77, 99, 0})
+	if s := d.status(); s.Bound || len(port.moves) > 0 {
+		t.Fatal("unexplained WPos change accepted", s)
+	}
+}
+
+type dropOnFirstMove struct {
+	*unplugPort
+	armed bool
+}
+
+func (p *dropOnFirstMove) Write(b []byte) (int, error) {
+	n, err := p.unplugPort.Write(b)
+	if p.armed && err == nil && strings.Contains(string(b), "G1 ") {
+		p.unplug.Store(true)
+	}
+	return n, err
+}
+
+func TestNoPreviousReferenceAfterUnpluggingDuringMotion(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	base, _ := penSettingFor("COM12")
+	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
+	if err := lift.save(-1); err != nil {
+		t.Fatal(err)
+	}
+	port := &dropOnFirstMove{unplugPort: &unplugPort{simulatedPort: newSimulator()}}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.manual(referenceTR))
+	file, _ := restingFile()
+	if _, err := os.Stat(file); err != nil {
+		t.Fatal(err)
+	}
+	port.armed = true
+	if s := settle(t, d, d.page(referenceJob, false)); s.Phase != "error" || s.Bound || !port.unplug.Load() {
+		t.Fatal(s)
+	}
+	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("stale reference", err)
+	}
+	port = &dropOnFirstMove{unplugPort: &unplugPort{simulatedPort: newSimulator()}}
+	if s := settle(t, d, d.connect("COM12")); s.Bound {
+		t.Fatal("lost position restored", s)
+	}
+}
+
+func TestRestartLiftsBeforeHorizontalTravelAfterStoppedInkStroke(t *testing.T) {
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	bindSim(t, d)
+	p := d.panel
+	p.s.lift = -1
+	port.pos = position{-155, 20, 2}
+	p.s.current = position{-155, 20, 0}
+	p.s.cancelledMoves = []sheetBlock{{target: port.pos}}
+	if !d.recoverStop(port.pos) || !p.down {
+		t.Fatal("could not establish the stopped pen height")
+	}
+	if len(port.moves) != 0 {
+		t.Fatal("stop moved the pen")
+	}
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || s.Down {
+		t.Fatal(s)
+	}
+	if len(port.moves) < 3 || port.moves[0] != (position{-155, 20, -1}) || port.moves[1] != (position{0, 0, -1}) {
+		t.Fatal("XY before lift or missed park", port.moves)
+	}
+}
+
+type resetMovesOrigin struct{ *simulatedPort }
+
+func (p *resetMovesOrigin) Write(b []byte) (int, error) {
+	n, err := p.simulatedPort.Write(b)
+	if string(b) == "\x18" {
+		p.pos[0] += 15
+	}
+	return n, err
+}
+func TestChangedReferenceDuringStopIsNotReused(t *testing.T) {
+	p := &resetMovesOrigin{newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return p, nil }}
+	bindSim(t, d)
+	if err := d.page(referenceJob, true); err != nil {
+		t.Fatal(err)
+	}
+	d.stopMotion()
+	if s := settle(t, d, nil); s.Bound || s.Port != "" || !p.closed {
+		t.Fatal("unverified frame reused", s)
+	}
+}
+
+func TestForeignPlotterCannotInheritRestingPosition(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	id := "usb-one"
+	d := &plotterService{identify: func(string) string { return id }, open: func(string) (io.ReadWriteCloser, error) { return newSimulator(), nil }}
+	settle(t, d, d.connect("COM3"))
+	settle(t, d, d.manual(referenceTR))
+	settle(t, d, d.manual(`{"action":"close"}`))
+	id = "usb-two"
+	if s := settle(t, d, d.connect("COM3")); s.Bound {
+		t.Fatal("replaced device inherited position", s)
+	}
+}
+
+func TestDesktopParkingIsIndependentOfPage(t *testing.T) {
+	port := &recordingPort{simulatedPort: newSimulator()}
+	port.pos = position{-45, 35, 0}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	clip := sheetClip{Edge: "left", Depth: 23}
+	if s := settle(t, d, d.park(clip)); s.Phase != "error" || len(port.moves) != 0 {
+		t.Fatal("unknown reference accepted", s)
+	}
+	bindSim(t, d)
+	if s := settle(t, d, d.park(sheetClip{Edge: "right", Depth: 25})); s.Phase != "error" || len(port.moves) != 0 {
+		t.Fatal("blocked parking accepted", s)
+	}
+	if s := settle(t, d, d.park(clip)); s.Phase != "park" || s.X != 200 || s.Y != 30 || s.Checked || s.Sent != 0 || s.Down {
+		t.Fatal(s)
+	}
+	want := []position{{-45, 35, -1}, {0, 0, -1}}
+	if !slices.Equal(port.moves, want) {
+		t.Fatal("park must stay at the raised destination", port.moves)
+	}
+	if s := settle(t, d, d.park(clip)); s.Phase != "park" || !slices.Equal(port.moves, want) {
+		t.Fatal("moving when already parked", s, port.moves)
+	}
+}
+
+func TestDesktopParkRejectsLiftTowardsPaper(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.manual(referenceTR))
+	base, _ := penSettingFor("COM12")
+	if err := base.forFace("lower").save(6); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.panel.s.liftSetting.save(1.5); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, d, d.park(sheetClip{Edge: "left", Depth: 23})); s.Phase != "error" || len(port.moves) > 0 {
+		t.Fatal("wrong-direction Z caused motion", s, port.moves)
+	}
+}

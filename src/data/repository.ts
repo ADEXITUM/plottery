@@ -8,6 +8,21 @@ export interface Repository {
   save<K extends Kind>(kind:K,id:string,value:Records[K]):Promise<void>
 }
 function key(kind:Kind,id:string) { return 'plottery.v1.'+kind+'.'+id }
+function writeRecord(kind:Kind,id:string,value:Records[Kind]) {
+  localStorage.setItem(key(kind,id),JSON.stringify({version:1,id,updatedAt:new Date().toISOString(),value}))
+}
+export function installLocalDocument(records:Records) {
+  const undo=new Map<string,string|null>()
+  try {
+    for(const kind of Object.keys(ids) as Kind[]) {
+      const k=key(kind,ids[kind]),before=localStorage.getItem(k)
+      writeRecord(kind,ids[kind],records[kind]);undo.set(k,before)
+    }
+  } catch(e) {
+    for(const [k,raw] of undo) {if(raw===null)localStorage.removeItem(k);else localStorage.setItem(k,raw)}
+    throw e
+  }
+}
 function migrated<K extends Kind>(kind:K):Records[K] {
   const state=blankState()
   if(kind==='handwriting') {
@@ -35,6 +50,6 @@ export const localRepository:Repository = {
     return record.value
   },
   async save(kind,id,value) {
-    localStorage.setItem(key(kind,id),JSON.stringify({version:1,id,updatedAt:new Date().toISOString(),value}))
+    writeRecord(kind,id,value)
   },
 }

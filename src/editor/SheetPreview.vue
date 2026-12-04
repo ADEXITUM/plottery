@@ -9,7 +9,7 @@ import SheetWriting from './SheetWriting.vue'
 import ObjectHandles from './ObjectHandles.vue'
 import {size,makePage,drawTravel,scanned} from '../rendering/pages'
 import {paperMargins} from '../rendering/margins'
-const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;selection:string;part:string}>()
+const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;artwork?:boolean;selection:string;part:string}>()
 const emit=defineEmits<{edit:[text:string];range:[start:number,end:number,head:number];activate:[];scan:[HTMLCanvasElement|null];select:[id:string,part:string];move:[id:string,node:string,x:number,y:number];place:[id:string,after:number|null];turn:[index:number]}>()
 const host=ref<HTMLDivElement>(), busy=ref(false), error=ref('')
 const writer=ref<InstanceType<typeof SheetWriting>>()
@@ -32,7 +32,7 @@ watchEffect(onCleanup=>{
   const doc={...props.doc}
   let active=true
   emit('scan',null);error.value=''
-  const page=makePage(pages,index,doc,mode,theme,true)
+  const page=props.artwork?makePage(pages,index,doc,'write',theme):makePage(pages,index,doc,mode,theme,true)
   if(mode==='write' && props.selection) {
     const selected=[...page.querySelectorAll<SVGGElement>('[data-block-id]')].find(g=>g.dataset.blockId===props.selection)
     selected?.classList.add('active-block')
@@ -112,7 +112,7 @@ function finish(e:PointerEvent,cancelled=false) {
   if(x!==d.node.x||y!==d.node.y) emit('move',d.diagram.id,d.node.id,x,y)
 }
 </script>
-<template><div class="board"><div class="sheet-frame" :style="{'--sw':size(doc).w,'--share':(size(doc).w/(doc.orientation==='portrait'?210:297)*100)+'%','aspect-ratio':size(doc).w+'/'+size(doc).h}"><div ref="host" class="sheet" :aria-busy="busy" @click="click" @dblclick="!($event.target as Element).closest('[data-block-id]') && writer?.word($event)" @pointerdown="begin" @touchstart="touchStart" @pointermove="moving" @pointerup="finish($event)" @pointercancel="finish($event,true)" @lostpointercapture="finish($event,true)"></div>
+<template><div class="board"><div class="sheet-frame" :style="{'--sw':size(doc).w,'--page-ratio':size(doc).w/size(doc).h,'aspect-ratio':size(doc).w+'/'+size(doc).h}"><div ref="host" class="sheet" :aria-busy="busy" @click="click" @dblclick="!($event.target as Element).closest('[data-block-id]') && writer?.word($event)" @pointerdown="begin" @touchstart="touchStart" @pointermove="moving" @pointerup="finish($event)" @pointercancel="finish($event,true)" @lostpointercapture="finish($event,true)"></div>
   <SheetWriting v-if="mode==='write'" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="emit('edit',$event)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
   <ObjectHandles v-if="mode==='write'&&active&&box?.page===index" :block="active" :box="box" :paper="size(doc)" :flow-size="flowSize" @resize="resize" @move="moveFigure"/>
   <PlacementOverlay v-if="mode==='write'&&selection&&(!active?.mode||active.mode==='flow')" :id="selection" :pages="pages" :index="index" :doc="doc" @place="(id,after)=>emit('place',id,after)" @turn="emit('turn',$event)"/>

@@ -1,14 +1,34 @@
 import {pointsOnPath} from 'points-on-path'
-import type {BedProfile,PenPoint} from '../data/model'
-import {freeArea} from './bed'
+import {simplify} from 'points-on-curve'
+import type {BedProfile,PenPoint,PointMm} from '../data/model'
+import {freeArea,topReach,type Rect} from './bed'
+
+// RDP preserves the outline, but can remove a deliberate retrace along the
+// same line. Keep turning points where the pen reverses direction.
+function simplifyCurve(line:PenPoint[]) {
+  if(line.length<=2 || line.length>2048) return line
+  let first=0
+  const compact:PenPoint[]=[]
+  for(let i=1;i<line.length;i++) {
+    const [x,y]=line[i],before=line[i-1],after=line[i+1]
+    if(after && (x-before[0])*(after[0]-x)+(y-before[1])*(after[1]-y)>=0) continue
+    const span=line.slice(first,i+1)
+    const reduced=simplify(span,.035)
+    const closed=reduced.length===2 && reduced[0][0]===x && reduced[0][1]===y
+    const points=closed?span:reduced
+    for(let j=first===0?0:1;j<points.length;j++) compact.push([points[j][0],points[j][1]])
+    first=i
+  }
+  return compact
+}
 
 // The bed SVG's own coordinates are the physical grid in mm, also for a rotated sheet.
-export function sheetJob(ink:SVGGElement,profile:BedProfile) {
+export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'upper'|'lower',park:PointMm={x:30,y:30}) {
   const svg=ink.ownerSVGElement
   const screen=svg?.getScreenCTM()
   if(!screen) throw Error('Откройте размещение листа на столе.')
   if((profile.axes?.x&&profile.axes.x!=='right')||(profile.axes?.y&&profile.axes.y!=='down'))
-    throw Error('Профиль агента BtWriter рассчитан на +X вправо и +Y вниз.')
+    throw Error('Для этого профиля ось X должна быть направлена вправо, а ось Y — вниз.')
   const inverse=screen.inverse(),strokes:PenPoint[][]=[],free=freeArea(profile)
   let count=0
   let previousPath:SVGPathElement|undefined
@@ -30,28 +50,38 @@ export function sheetJob(ink:SVGGElement,profile:BedProfile) {
     const subpaths=pointsOnPath(d,(.12/scale)**2)
     for(const [index,subpath] of subpaths.entries()) {
       if(subpath.length<2) continue
-      const line:PenPoint[]=[]
+      let line:PenPoint[]=[]
       for(const [x,y] of subpath) {
         const tx=Number((m.a*x+m.c*y+m.e).toFixed(3)),ty=Number((m.b*x+m.d*y+m.f).toFixed(3))
         if(!Number.isFinite(tx)||!Number.isFinite(ty)) throw Error('Некорректные координаты штриха.')
-        if(tx<=free.x+.08||tx>=free.x+free.w-.08||ty<=free.y+.08||ty>=free.y+free.h-.08)
+        if(ty<topReach) throw Error('Штрих выше доступной отметки Y20.')
+        if(tx<=free.x+.08||tx>=free.x+free.w-.08||(profile.edge==='top'&&ty<=profile.depth+.08)||ty>=free.y+free.h-.08)
           throw Error('Сдвиньте штрихи внутрь рабочей области. Допуск позиционирования агента — 0,08 мм.')
+        if(tx<=paper.x+.08||tx>=paper.x+paper.w-.08||ty<=paper.y+.08||ty>=paper.y+paper.h-.08)
+          throw Error('Штрих выходит за край листа. Проверьте замер тетради и поля.')
         const last=line.at(-1)
         if(!last||last[0]!==tx||last[1]!==ty) {
-          if(++count>100000) throw Error('Больше 100 000 точек на листе. Уменьшите детализацию рисунка.')
           line.push([tx,ty])
         }
       }
+      // Validate the dense curve first. Work in bed mm so the tolerance also
+      // holds for scaled or rotated glyphs. Keep short closed marks intact.
+      if(/[cqsta]/i.test(d)) line=simplifyCurve(line)
       const previous=strokes.at(-1),end=previous?.at(-1)
       // Coordinates are rounded to 0.001 mm. Preserve genuine gaps and
       // pen lifts inside a glyph, including dots and accents.
       if(index===0 && joinsPrevious && previous && previous.length>1 && end && line.length>1 &&
         Math.hypot(end[0]-line[0][0],end[1]-line[0][1])<=.002) {
         for(let i=1;i<line.length;i++) previous.push(line[i])
+        count--
       } else strokes.push(line)
+      count+=line.length
+      if(count>100000) throw Error('Больше 100 000 точек на листе. Уменьшите детализацию рисунка.')
       if(index===subpaths.length-1) previousPath=path
     }
   }
   if(!strokes.length) throw Error('На листе нет штрихов для плоттера.')
-  return {version:1,device:'BtWriter',space:'grid-mm-right-down',clip:{edge:profile.edge,depth:profile.depth},strokes}
+  return {version:2,device:'BtWriter',space:'grid-mm-right-down',clip:{edge:profile.edge,depth:profile.depth},
+    home:free.x+.08<park.x && park.x<free.x+free.w-.08 && free.y+.08<park.y && park.y<free.y+free.h-.08?[park.x,park.y]:undefined,
+    face,paper:[[paper.x,paper.y],[paper.x+paper.w,paper.y+paper.h]],strokes}
 }

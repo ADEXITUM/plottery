@@ -16,6 +16,7 @@ import (
 )
 
 type report struct {
+	powerOn  bool   // observed power-on banner while opening this port
 	Port     string `json:"port"`
 	Baud     int    `json:"baud"`
 	State    string `json:"state"`
@@ -53,6 +54,9 @@ func (r *lineReader) next(deadline time.Time) (string, error) {
 }
 
 func (r *report) inspect(line string) {
+	if strings.Contains(line, "POWERON_RESET") {
+		r.powerOn = true
+	}
 	if msg, ok := strings.CutPrefix(line, "[MSG:"); ok && strings.HasSuffix(msg, "]") {
 		msg = strings.TrimSuffix(msg, "]")
 		switch {
@@ -89,6 +93,12 @@ func probe(port io.ReadWriter, r *report) error {
 	// Some USB boards boot on open and discard the first query.
 	for attempt := 0; attempt < 6 && r.State == ""; attempt++ {
 		if err := send(port, "?"); err != nil {
+			// A just-opened USB adapter can accept zero bytes. Only retry the
+			// single-byte, read-only status query, never a motion command.
+			if errors.Is(err, io.ErrShortWrite) && attempt < 5 {
+				time.Sleep(80 * time.Millisecond)
+				continue
+			}
 			return err
 		}
 		until := time.Now().Add(700 * time.Millisecond)
@@ -169,6 +179,12 @@ func diagnose(name string) error {
 }
 
 func run() error {
+	if len(os.Args) > 1 && os.Args[1] == "corners" {
+		return cornersCommand(os.Args[2:])
+	}
+	if len(os.Args) > 1 && os.Args[1] == "manual" {
+		return manualCommand(os.Args[2:])
+	}
 	if len(os.Args) > 1 && os.Args[1] == "sheet" {
 		return sheetCommand(os.Args[2:])
 	}
@@ -178,11 +194,11 @@ func run() error {
 	flag.StringVar(&trial.name, "trial", "", "проба без пера: x, y или square")
 	flag.StringVar(&trial.start, "start", "", "измеренная позиция на сетке в мм от левого верхнего угла, X,Y")
 	flag.StringVar(&trial.edge, "clip-edge", "", "край зажима: left (по умолчанию), top, bottom, right, unknown или none")
-	flag.Float64Var(&trial.depth, "clip-depth", 0, "глубина зажима в мм, по умолчанию 14")
+	flag.Float64Var(&trial.depth, "clip-depth", 0, "глубина зажима в мм, по умолчанию 23")
 	flag.StringVar(&trial.observed, "observed-status", "", "проверить сохранённый отчёт GRBL без подключения")
 	flag.BoolVar(&trial.execute, "execute", false, "выполнить выбранную пробу на явном порту")
 	flag.BoolVar(&trial.penOut, "pen-out", false, "подтверждаю, что перо физически снято")
-	flag.BoolVar(&trial.btwriterCenter, "btwriter-center", false, "наблюдаемая проба одной оси в центре BtWriter при стабильном Pn:XY")
+	flag.BoolVar(&trial.btwriterCenter, "btwriter-center", false, "наблюдаемая проба одной оси в центре стола при стабильном Pn:XY")
 	flag.Parse()
 	if trial != (trialOptions{}) {
 		if flag.NArg() != 0 || *list {
@@ -205,11 +221,4 @@ func run() error {
 		return nil
 	}
 	return diagnose(*name)
-}
-
-func main() {
-	if err := run(); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
-	}
 }

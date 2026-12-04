@@ -1,7 +1,7 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { blankState, type Records } from './model'
-import { ids, localRepository, type Repository } from './repository'
+import { ids, installLocalDocument, localRepository, type Repository } from './repository'
 
 export const useStudio = defineStore('studio',()=>{
   const state=reactive(blankState())
@@ -16,7 +16,11 @@ export const useStudio = defineStore('studio',()=>{
   async function start(repository:Repository=localRepository) {
     if(ready.value) return
     await Promise.all(keys.map(async kind=>{
-      try { Object.assign(state[kind],await repository.load(kind,ids[kind])) }
+      try {
+        const loaded=await repository.load(kind,ids[kind])
+        if(kind==='document')delete state.document.handwritingPercent
+        Object.assign(state[kind],loaded)
+      }
       catch { saveError.value='Не удалось прочитать сохранение. Доступна работа в текущем сеансе.' }
       // Capture each snapshot before the request. Remote writes for one record
       // must reach the server in edit order, even on a slow connection.
@@ -30,5 +34,16 @@ export const useStudio = defineStore('studio',()=>{
     }))
     ready.value=true
   }
-  return {state,drawings,activeDrawings,saveError,ready,start}
+  function openDocument(records:Records) {
+    const notebooks=new Map(state.user.notebooks?.map(p=>[p.id,p]))
+    for(const p of records.user.notebooks??[])notebooks.set(p.id,p)
+    const next={...records,user:{...records.user,notebooks:[...notebooks.values()]}}
+    installLocalDocument(next)
+    for(const kind of keys) {
+      for(const k of Object.keys(state[kind]))Reflect.deleteProperty(state[kind],k)
+      Object.assign(state[kind],next[kind])
+    }
+    saveError.value=''
+  }
+  return {state,drawings,activeDrawings,saveError,ready,start,openDocument}
 })

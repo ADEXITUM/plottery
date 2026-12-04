@@ -2,20 +2,21 @@ import { type Pages, type RenderHand } from '../handwriting/engine'
 import {compose} from './document-layout'
 import type { LetterDocument, Mode, Theme } from '../data/model'
 import { pixels,scanPage } from './scanner'
-import {ascender,paperMargins} from './margins'
+import {ascender,lineMetrics,paperMargins} from './margins'
+import {pageGrid,redMargin,rulingStep,size,writingPitch} from '../data/notebook-paper'
+export {notebookSize,rulingStep,size,writingPitch} from '../data/notebook-paper'
+import {paperForPage} from '../plotter/notebook-layout'
+import {standardClamp} from '../plotter/bed'
+import type {BedProfile} from '../data/model'
 
-const pitches={ruled:8,narrow:6,grid:10,dots:10,plain:8}
 export function rowY(row:number,doc:LetterDocument) {
   const {w,h}=size(doc)
-  return paperMargins(doc,w,h).top+ascender+row*pitches[doc.ruling]
+  return lineMetrics(doc,w,h,pageGrid(doc)).baseline+row*writingPitch(doc)
 }
-export function size(doc:LetterDocument) {
-  const [w,h]=doc.format==='a4'?[210,297]:[148,210]
-  return doc.orientation==='portrait'?{w,h}:{w:h,h:w}
-}
-export function typeset(doc:LetterDocument,hand:RenderHand) {
-  const {w,h}=size(doc), pitch=pitches[doc.ruling]
-  return compose(doc,hand,w,h,pitch)
+export function typeset(doc:LetterDocument,hand:RenderHand,profile:BedProfile=standardClamp) {
+  const {w,h}=size(doc), pitch=writingPitch(doc)
+  const sides=[paperForPage(doc,0,profile),paperForPage(doc,1,profile)]
+  return compose(doc,hand,w,h,pitch,i=>sides[i%2])
 }
 function svg<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,number|string>={}) {
   const node=document.createElementNS('http://www.w3.org/2000/svg',tag)
@@ -26,20 +27,27 @@ function paper(doc:LetterDocument,w:number,h:number,mono:boolean) {
   const {left,top}=paperMargins(doc,w,h),baseline=top+ascender
   const layer=svg('g')
   layer.append(svg('rect',{width:w,height:h,fill:'#ffffff'}))
+  if(doc.format==='notebook') {
+    const side=doc.firstPageSide??'left',margin=redMargin(doc,side)
+    const x=side==='left'?margin:w-margin
+    layer.append(svg('line',{'data-paper-margin':side,x1:x,x2:x,y1:0,y2:h,stroke:mono?'#969696':'#da5869','stroke-width':.38}))
+  }
   if(doc.ruling==='plain') return layer
-  const grid=doc.ruling==='grid'||doc.ruling==='dots',step=grid?5:pitches[doc.ruling]
+  const grid=doc.ruling==='grid'||doc.ruling==='dots',step=rulingStep(doc)
+  const measuredGrid=pageGrid(doc),column=measuredGrid?.width??step
+  const gridLeft=measuredGrid?.left??left%column,gridTop=measuredGrid?.top??baseline%step
   const ink=mono?'#b6b6b6':'#b7cddf'
   // Use physical coordinates so preview, raster and plotter share the baseline.
   if(doc.ruling==='dots') {
-    const pattern=svg('pattern',{id:'dots',x:left,y:baseline,width:step,height:step,patternUnits:'userSpaceOnUse'})
+    const pattern=svg('pattern',{id:'dots',x:gridLeft,y:gridTop,width:column,height:step,patternUnits:'userSpaceOnUse'})
     pattern.append(svg('circle',{cx:.23,cy:.23,r:.22,fill:ink}))
     const defs=svg('defs'); defs.append(pattern); layer.append(defs,svg('rect',{width:w,height:h,fill:'url(#dots)'}))
   } else {
     const lines=[]
-    for(let y=baseline%step;y<=h;y+=step) lines.push('M0 '+y+'H'+w)
-    if(grid) for(let x=left%step;x<=w;x+=step) lines.push('M'+x+' 0V'+h)
+    for(let y=gridTop;y<=h;y+=step) lines.push('M0 '+y+'H'+w)
+    if(grid) for(let x=gridLeft;x<=w;x+=column) lines.push('M'+x+' 0V'+h)
     layer.append(svg('path',{d:lines.join(' '),fill:'none',stroke:ink,'stroke-width':.19}))
-    if(!grid && left>=3) layer.append(svg('path',{d:'M'+(left-3)+' 0V'+h,stroke:mono?'#a9a9a9':'#e1a7aa','stroke-width':.28}))
+    if(doc.format!=='notebook'&&!grid && left>=3) layer.append(svg('path',{d:'M'+(left-3)+' 0V'+h,stroke:mono?'#a9a9a9':'#e1a7aa','stroke-width':.28}))
   }
   return layer
 }

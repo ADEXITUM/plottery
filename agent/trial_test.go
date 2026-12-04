@@ -121,7 +121,7 @@ func TestJogUncertaintyNeverResends(t *testing.T) {
 
 func TestPlanUsesPhysicalGridAndClip(t *testing.T) {
 	p, err := (trialOptions{name: "x"}).plan()
-	if err != nil || p.Start != [2]float64{100, 150} || p.Grid != 10 || p.Depth != 14 || p.ClipEdge != "left" || !reflect.DeepEqual(p.Steps, []step{{2, 0}, {-2, 0}}) {
+	if err != nil || p.Start != [2]float64{100, 150} || p.Grid != 10 || p.Depth != 23 || p.ClipEdge != "left" || !reflect.DeepEqual(p.Steps, []step{{2, 0}, {-2, 0}}) {
 		t.Fatal(p, err)
 	}
 	for _, o := range []trialOptions{
