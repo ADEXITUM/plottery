@@ -5,4 +5,5 @@ dist/
 !.env.example
 /agent/*.exe
 /agent/studio.zip
+/agent/icon_windows_*.syso
 /build/Plottery.exe

@@ -10,6 +10,8 @@ tar.exe -a -cf "..\agent\studio.zip" index.html assets excalidraw
 if errorlevel 1 exit /b 1
 popd
 if not exist build mkdir build
+go -C agent run ./cmd/app-icon
+if errorlevel 1 exit /b 1
 go -C agent build -trimpath -tags "desktop,production,plottery_desktop" -ldflags="-H windowsgui -s -w" -o "..\build\Plottery.exe" .
 if errorlevel 1 exit /b 1
 echo %CD%\build\Plottery.exe
