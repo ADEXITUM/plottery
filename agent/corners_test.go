@@ -16,7 +16,7 @@ func TestSavedCornersInPanelAndSheet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, want := range map[string]gridPoint{"TL": {26, 22}, "TR": {216, 22}, "BL": {26, 298}, "BR": {216, 298}} {
+	for name, want := range map[string]gridPoint{"TL": {23, 22}, "TR": {213, 22}, "BL": {23, 298}, "BR": {213, 298}} {
 		t.Run(name, func(t *testing.T) {
 			c := &sheetController{build: "1.3a.20221114:"}
 			s, err := bindSheet(context.Background(), c)
@@ -25,7 +25,7 @@ func TestSavedCornersInPanelAndSheet(t *testing.T) {
 			}
 			s.corners = profile
 			p := manualPanel{s: s}
-			job := sheetFile{Clip: sheetClip{"left", 23}, Paper: []gridPoint{{0, 0}, {210, 300}}, Home: &notebookPark, Strokes: [][]gridPoint{{{55, 66}, {57, 64}}}}
+			job := sheetFile{Clip: sheetClip{"left", 14}, Paper: []gridPoint{{0, 0}, {210, 300}}, Home: &notebookPark, Strokes: [][]gridPoint{{{55, 66}, {57, 64}}}}
 			if err = p.action(manualRequest{Action: "bind", Corner: name, Clip: job.Clip, Paper: job.Paper}); err != nil || p.at != want || len(c.moves) != 0 {
 				t.Fatal(p.at, c.moves, err)
 			}

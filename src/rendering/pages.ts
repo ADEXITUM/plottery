@@ -6,14 +6,14 @@ import {ascender,lineMetrics,paperMargins} from './margins'
 import {pageGrid,redMargin,rulingStep,size,writingPitch} from '../data/notebook-paper'
 export {notebookSize,rulingStep,size,writingPitch} from '../data/notebook-paper'
 import {paperForPage} from '../plotter/notebook-layout'
-import {standardClamp} from '../plotter/bed'
+import {defaultBed} from '../plotter/bed'
 import type {BedProfile} from '../data/model'
 
 export function rowY(row:number,doc:LetterDocument) {
   const {w,h}=size(doc)
   return lineMetrics(doc,w,h,pageGrid(doc)).baseline+row*writingPitch(doc)
 }
-export function typeset(doc:LetterDocument,hand:RenderHand,profile:BedProfile=standardClamp) {
+export function typeset(doc:LetterDocument,hand:RenderHand,profile:BedProfile=defaultBed) {
   const {w,h}=size(doc), pitch=writingPitch(doc)
   const sides=[paperForPage(doc,0,profile),paperForPage(doc,1,profile)]
   return compose(doc,hand,w,h,pitch,i=>sides[i%2])

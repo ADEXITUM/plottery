@@ -97,12 +97,12 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 		}
 		// The operator may be at the exposed right edge. Only the measured
 		// upper-right entry and an inward leg to the free area are allowed.
-		rightEntry := pt.X >= 210-tolerance && pt.X <= upperRightStop.X && pt.Y >= 20 && pt.Y <= 25 && r.Clip.Edge != "right" && r.Clip.allows(gridPoint{209, pt.Y})
+		rightEntry := pt.X >= float64(modelBed.GridWidth)-tolerance && pt.X <= upperRightStop.X && pt.Y >= modelBed.TipTop && pt.Y <= modelBed.TipTop+3 && cornerEntry(r.Clip, pt) == nil
 		if r.Corner != "" {
 			if err = cornerEntry(r.Clip, pt); err != nil {
 				return err
 			}
-		} else if (!rightEntry && !r.Clip.allows(pt)) || pt.Y < 20 {
+		} else if !rightEntry && !r.Clip.allows(pt) {
 			return errors.New("точка привязки вне рабочей зоны")
 		}
 		p.bindAt(pt, r.Corner != "")
@@ -113,7 +113,7 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 		return errors.New("сначала привяжите поднятый кончик по сетке")
 	}
 	if r.Action == "correct" {
-		if p.down || !p.job.Clip.allows(pt) || pt.Y < 20 || (p.fromCorner && !p.s.corners.inside(pt)) {
+		if p.down || !p.job.Clip.allows(pt) || (p.fromCorner && !p.s.corners.inside(pt)) {
 			return errors.New("привязка требует поднятого кончика в рабочей зоне")
 		}
 		if err = p.s.checkPosition(); err != nil {
@@ -130,7 +130,7 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 			pt = desktopPark
 		}
 	}
-	if (r.Action == "park" || r.Action == "move") && (!p.job.Clip.allows(pt) || pt.Y < 20 || (p.fromCorner && !p.s.corners.inside(pt))) {
+	if (r.Action == "park" || r.Action == "move") && (!p.job.Clip.allows(pt) || (p.fromCorner && !p.s.corners.inside(pt))) {
 		return errors.New("цель попала на зажим, в слепую зону или за край стола")
 	}
 	if r.Feed == 0 {

@@ -119,7 +119,7 @@ func (c cornerProfile) resolve(key string) (gridPoint, bool, error) {
 }
 
 func (c cornerProfile) inside(p gridPoint) bool {
-	if p.X >= upperRightStop.X-tolerance || p.Y <= upperRightStop.Y+tolerance {
+	if p.X <= modelBed.TipLeft+tolerance || p.X >= modelBed.TipRight-tolerance || p.Y <= modelBed.TipTop+tolerance || p.Y >= modelBed.TipBottom-tolerance {
 		return false
 	}
 	return !c.valid() || (p.X > upperRightStop.X-c.Width+tolerance && p.Y < upperRightStop.Y+c.Height-tolerance)
@@ -142,8 +142,11 @@ func (c cornerProfile) checkJob(job *sheetFile) error {
 func cornerEntry(clip sheetClip, p gridPoint) error {
 	// The right and bottom stops may overhang the printed grid. Preserve
 	// obstacle checks all the way from the stop to the free rectangle.
-	if (clip.Edge == "right" && p.X >= 210-clip.Depth-tolerance) || (clip.Edge == "bottom" && p.Y >= 300-clip.Depth-tolerance) ||
-		!clip.allows(gridPoint{math.Min(p.X, 209.9), math.Min(p.Y, 299.9)}) {
+	right, bottom := float64(modelBed.GridWidth), float64(modelBed.GridHeight)
+	if p.X > modelBed.TipRight || p.Y < modelBed.TipTop || p.Y > modelBed.TipBottom ||
+		(clip.Edge == "top" && p.Y <= clip.Depth+tolerance) ||
+		(clip.Edge == "right" && p.X >= right-clip.Depth-tolerance) || (clip.Edge == "bottom" && p.Y >= bottom-clip.Depth-tolerance) ||
+		!clip.allows(gridPoint{math.Min(p.X, right-1), math.Min(math.Max(p.Y, modelBed.TipTop+1), bottom-1)}) {
 		return errors.New("путь из угла перекрывает подставка или зажим. Выберите свободный упор")
 	}
 	return nil

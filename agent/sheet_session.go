@@ -260,7 +260,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				return err
 			}
 		}
-	} else if !job.Clip.allows(point) || point.Y < notebookTop.Y {
+	} else if !job.Clip.allows(point) {
 		return errors.New("точка привязки попала за границу, на подставку или на зажим")
 	}
 	fmt.Fprintf(out, "Привязано: сетка %.1f, %.1f мм. Ctrl+C останавливает задание.\n", point.X, point.Y)
@@ -331,7 +331,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				message += "; 8 — припарковать поднятую ручку на X30 Y30"
 			}
 			if !fromCorner && job.Clip.allows(notebookTop) {
-				message += "; T — к верху тетради X30 Y20"
+				message += fmt.Sprintf("; T — к верху тетради X%g Y%g", notebookTop.X, notebookTop.Y)
 			}
 			message += fmt.Sprintf("; B — установить обычную высоту под поднятым держателем; H — проверить дополнительный подъём (%g мм); 6 — скорости переезда, письма и Z (%d, %d, %d); M — максимум XY 5000, Z 8000", s.lift, s.travelFeed, s.writeFeed, s.zFeed)
 			if total == 1 {
@@ -472,7 +472,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				return err
 			}
 			origin = sheetOrigin{grid: park, work: s.current}
-			fmt.Fprintf(out, "Парковка X30 Y%g. Каретка вернётся сюда после письма.\n", park.Y)
+			fmt.Fprintf(out, "Парковка X%g Y%g. Каретка вернётся сюда после письма.\n", park.X, park.Y)
 		case "9":
 			lo, hi := job.inkBounds()
 			frame := sheetFile{Clip: job.Clip, Strokes: [][]gridPoint{{lo, {hi.X, lo.Y}, hi, {lo.X, hi.Y}, lo}}}
@@ -568,7 +568,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 					fmt.Fprintf(out, "Пробная линия выходит за край листа. Подведите ручку к первому штриху командой %s.\n", startKey)
 					continue
 				}
-				if !job.Clip.allows(lineEnd) || lineEnd.Y < notebookTop.Y || (fromCorner && !s.corners.inside(lineEnd)) {
+				if !job.Clip.allows(lineEnd) || (fromCorner && !s.corners.inside(lineEnd)) {
 					fmt.Fprintf(out, "Для линии требуется 10 мм свободной рабочей зоны %s от точки привязки.\n", direction)
 					continue
 				}

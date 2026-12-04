@@ -121,11 +121,11 @@ func TestJogUncertaintyNeverResends(t *testing.T) {
 
 func TestPlanUsesPhysicalGridAndClip(t *testing.T) {
 	p, err := (trialOptions{name: "x"}).plan()
-	if err != nil || p.Start != [2]float64{100, 150} || p.Grid != 10 || p.Depth != 23 || p.ClipEdge != "left" || !reflect.DeepEqual(p.Steps, []step{{2, 0}, {-2, 0}}) {
+	if err != nil || p.Start != [2]float64{100, 150} || p.Grid != 10 || p.Depth != 0 || p.ClipEdge != "none" || !reflect.DeepEqual(p.Steps, []step{{2, 0}, {-2, 0}}) {
 		t.Fatal(p, err)
 	}
 	for _, o := range []trialOptions{
-		{name: "square", start: "32,150"}, {name: "x", start: "15,150"}, {name: "y", start: "0,0", edge: "none"},
+		{name: "square", start: "28,150"}, {name: "x", start: "10,150"}, {name: "y", start: "0,0", edge: "none"},
 		{name: "square", start: "100,NaN"}, {name: "square", depth: -1}, {name: "y", edge: "none", depth: 14},
 	} {
 		if _, err := o.plan(); err == nil {
@@ -135,11 +135,11 @@ func TestPlanUsesPhysicalGridAndClip(t *testing.T) {
 	if _, err := (trialOptions{name: "square", start: "40.1,150", edge: "right"}).plan(); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := (trialOptions{name: "x", start: "15.5,150", depth: 13.5}).plan(); err == nil {
+	if _, err := (trialOptions{name: "x", start: "15.5,150", edge: "left", depth: 13.5}).plan(); err == nil {
 		t.Fatal("trial would touch the edge of the 13.5 mm clamp")
 	}
 	for _, edge := range []string{"none", "left", "right", "unknown"} {
-		if _, err := (trialOptions{name: "square", start: "40,150", edge: edge}).plan(); err == nil {
+		if _, err := (trialOptions{name: "square", start: "28,150", edge: edge}).plan(); err == nil {
 			t.Fatalf("square envelope touches the stand with clamp %s", edge)
 		}
 	}

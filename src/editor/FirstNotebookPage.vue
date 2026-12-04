@@ -3,14 +3,14 @@ import {computed,ref} from 'vue'
 import type {BedProfile,LetterDocument} from '../data/model'
 import {notebookSide,type PageSide} from '../data/notebook-paper'
 import {placeSpread} from '../plotter/notebook-layout'
-import {standardClamp} from '../plotter/bed'
+import {defaultBed} from '../plotter/bed'
 const props=defineProps<{doc:LetterDocument;bed?:BedProfile}>()
 const emit=defineEmits<{change:[]}>()
 const side=computed(()=>notebookSide(props.doc,0)),error=ref('')
 function select(first:PageSide) {
   const doc=props.doc
   if(doc.orientation==='portrait'&&doc.bedPlacement&&!doc.spread &&
-    !placeSpread(doc,props.bed??standardClamp,first==='left'?'lower':'upper')){
+    !placeSpread(doc,props.bed??defaultBed,first==='left'?'lower':'upper')){
     error.value='Проверьте размеры разворота и укладку на столе.';return
   }
   doc.firstPageSide=first

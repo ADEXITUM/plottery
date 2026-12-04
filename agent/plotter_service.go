@@ -391,7 +391,7 @@ func (d *plotterService) connectWithSettings(name, settingsPort string) error {
 			}
 			s.liftSetting = penSetting(strings.TrimSuffix(string(s.penSetting), ".depth-mm") + ".lift-mm")
 		} else {
-			s.corners = cornerProfile{191, 278}
+			s.corners = cornerProfile{modelBed.TipRight - modelBed.TipLeft, modelBed.TipBottom - modelBed.TipTop}
 		}
 		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
 		if name == simulatorName {

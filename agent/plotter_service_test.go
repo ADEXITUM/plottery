@@ -257,7 +257,7 @@ func TestDesktopSamePlotterOnNewPort(t *testing.T) {
 	if s := settle(t, d, d.page(job, false)); !s.Checked {
 		t.Fatal(s)
 	}
-	want := []position{{0, 0, -1}, {-171, 28, -1}}
+	want := []position{{0, 0, -1}, {-168, 28, -1}}
 	if !slices.Equal(port.moves, want) {
 		t.Fatal("preview must lift, go directly to the first point and hold clearance", port.moves)
 	}
@@ -281,7 +281,7 @@ func TestDesktopSamePlotterOnNewPort(t *testing.T) {
 	if s := settle(t, d, d.page(job, false)); !s.Checked {
 		t.Fatal(s)
 	}
-	if s := settle(t, d, d.page(job, true)); s.Phase != "print" || port.pos != (position{57, 19, 0}) {
+	if s := settle(t, d, d.page(job, true)); s.Phase != "print" || port.pos != (position{60, 19, 0}) {
 		t.Fatal(s, port.pos)
 	}
 	d.stopMotion()
@@ -354,7 +354,7 @@ func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T)
 	if s := d.status(); !s.Bound || s.X != upperRightStop.X || s.Y != upperRightStop.Y || len(port.moves) != 0 {
 		t.Fatal("first reference must survive reconnect without motion", s, port.moves)
 	}
-	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{26, -22, 0}) {
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{29, -22, 0}) {
 		t.Fatal(s, port.pos)
 	}
 	settle(t, d, d.manual(`{"action":"close"}`))

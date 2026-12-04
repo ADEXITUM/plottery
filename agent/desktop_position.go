@@ -74,7 +74,7 @@ func (d *plotterService) rememberPosition() error {
 		return nil
 	}
 	work := p.s.current
-	pos := restingPosition{1, d.name, d.usbID, []float64{p.at.X, p.at.Y, work[2] - p.origin.work[2]}, work[:]}
+	pos := restingPosition{2, d.name, d.usbID, []float64{p.at.X, p.at.Y, work[2] - p.origin.work[2]}, work[:]}
 	file, err := restingFile()
 	if err != nil {
 		return err
@@ -114,7 +114,8 @@ func (d *plotterService) restorePosition() (bool, error) {
 		return false, err
 	}
 	var saved restingPosition
-	if json.Unmarshal(data, &saved) != nil || saved.Version != 1 || len(saved.Table) != 3 || len(saved.Work) != 3 || !comName.MatchString(saved.Port) {
+	// Version 1 was bound to the former X216 tip reference.
+	if json.Unmarshal(data, &saved) != nil || saved.Version != 2 || len(saved.Table) != 3 || len(saved.Work) != 3 || !comName.MatchString(saved.Port) {
 		return false, clearRestingPosition()
 	}
 	if saved.USBID != "" || d.usbID != "" {
@@ -136,7 +137,7 @@ func (d *plotterService) restorePosition() (bool, error) {
 	atClearance := err == nil && lift != 0 && math.Abs(lift) <= 5 && math.Abs(z-lift) < .001
 	raisedHeight := math.Abs(z) < .001 || atClearance
 	restartedRaised := (p.s.powerOn || work == (position{})) && raisedHeight
-	if (!unchanged && !restartedRaised) || math.Abs(z) > 10 || at.X < 0 || at.Y < 20 || at.X > upperRightStop.X || at.Y > 300 || (!p.s.corners.inside(at) && at != upperRightStop) {
+	if (!unchanged && !restartedRaised) || math.Abs(z) > 10 || (!p.s.corners.inside(at) && at != upperRightStop) {
 		return false, clearRestingPosition()
 	}
 	raised := work

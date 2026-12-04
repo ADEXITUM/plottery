@@ -4,7 +4,7 @@ import type {LetterDocument,PaperMargins} from '../data/model'
 import {size,setTextMargins} from '../data/notebook-paper'
 import {lineBoxHeight,paperMargins} from '../rendering/margins'
 import {placeSpread} from '../plotter/notebook-layout'
-import {standardClamp} from '../plotter/bed'
+import {defaultBed} from '../plotter/bed'
 import type {BedProfile} from '../data/model'
 const props=defineProps<{doc:LetterDocument;bed?:BedProfile}>()
 const sheet=computed(()=>size(props.doc))
@@ -18,14 +18,14 @@ function change(k:keyof PaperMargins,event:Event) {
   const input=event.target as HTMLInputElement,v=input.valueAsNumber
   if(Number.isFinite(v)) {
     const value=Math.max(0,Math.min(limit(k),v)),s=props.doc.spread
-    if(s) placeSpread(props.doc,props.bed??standardClamp,s.side,{sideMargins:{...s.sideMargins,[s.side]:{...s.sideMargins?.[s.side],[k]:value}}})
+    if(s) placeSpread(props.doc,props.bed??defaultBed,s.side,{sideMargins:{...s.sideMargins,[s.side]:{...s.sideMargins?.[s.side],[k]:value}}})
     else setTextMargins(props.doc,{...margins.value,[k]:value})
   }
   input.value=String(margins.value[k])
 }
 function reset() {
   const s=props.doc.spread
-  if(s) placeSpread(props.doc,props.bed??standardClamp,s.side,{sideMargins:{...s.sideMargins,[s.side]:undefined}})
+  if(s) placeSpread(props.doc,props.bed??defaultBed,s.side,{sideMargins:{...s.sideMargins,[s.side]:undefined}})
   else setTextMargins(props.doc)
 }
 </script>

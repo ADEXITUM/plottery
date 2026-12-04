@@ -193,7 +193,7 @@ func run() error {
 	var trial trialOptions
 	flag.StringVar(&trial.name, "trial", "", "проба без пера: x, y или square")
 	flag.StringVar(&trial.start, "start", "", "измеренная позиция на сетке в мм от левого верхнего угла, X,Y")
-	flag.StringVar(&trial.edge, "clip-edge", "", "край зажима: left (по умолчанию), top, bottom, right, unknown или none")
+	flag.StringVar(&trial.edge, "clip-edge", "", "край зажима: none (по умолчанию), left, top, bottom, right или unknown")
 	flag.Float64Var(&trial.depth, "clip-depth", 0, "глубина зажима в мм, по умолчанию 23")
 	flag.StringVar(&trial.observed, "observed-status", "", "проверить сохранённый отчёт GRBL без подключения")
 	flag.BoolVar(&trial.execute, "execute", false, "выполнить выбранную пробу на явном порту")

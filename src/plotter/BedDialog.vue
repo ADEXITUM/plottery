@@ -5,7 +5,7 @@ import type {DocumentPages} from '../rendering/document-layout'
 import {asBlob,rowY,size,rulingStep} from '../rendering/pages'
 import {basename,saveBlob} from '../rendering/exports'
 import {paperMargins} from '../rendering/margins'
-import {bed,stand,standardClamp,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
+import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
 import {cornerSvg} from './bed-export'
 import {sheetJob} from './sheet-job'
 import RulerCalibration from './RulerCalibration.vue'
@@ -23,7 +23,7 @@ const emit=defineEmits<{close:[];turn:[index:number]}>()
 const modal=ref<HTMLDialogElement>(),ink=ref<SVGGElement>(),bounds=shallowRef<Rect>()
 const tab=ref<'sheet'|'trial'|'ruler'|'manual'|'guide'>(props.printing?'manual':'sheet')
 const showSheet=computed(()=>tab.value==='sheet'||(tab.value==='manual'&&!!desktop))
-const profile=computed(()=>props.user.bed??standardClamp),free=computed(()=>freeArea(profile.value)),strip=computed(()=>clampStrip(profile.value))
+const profile=computed(()=>props.user.bed??defaultBed),free=computed(()=>freeArea(profile.value)),strip=computed(()=>clampStrip(profile.value))
 const pageDoc=computed(()=>props.pages.paper(props.index))
 const paperProfile=computed(()=>selectedNotebook(props.doc,props.user.notebooks))
 const sheet=computed(()=>size(pageDoc.value)),placement=computed(()=>pageDoc.value.bedPlacement??centered(sheet.value))
@@ -69,7 +69,6 @@ const viewBox=computed(()=>{
 function setOffset(value?:PointMm) {props.user.bed={...profile.value,rulerOffset:value??null}}
 function placeNotebook() {
   const bedProfile={...profile.value}
-  if(bedProfile.edge==='left') bedProfile.depth=Math.max(standardClamp.depth,bedProfile.depth)
   const custom=props.doc.format==='notebook'
   const first=custom?notebookSide(props.doc,0):'right'
   const outer=custom?redMargin(pageDoc.value,notebookSide(props.doc,props.index)):undefined
@@ -169,7 +168,10 @@ async function downloadJob() {
     jobNotice.value='Задание сохранено. Страница '+(props.index+1)+' из '+props.pages.count+', штрихов '+job.strokes.length+'.'
   } catch(e) { jobNotice.value=e instanceof Error?e.message:'Не удалось сохранить задание.' }
 }
-function setEdge(e:Event) {props.user.bed={...profile.value,edge:(e.target as HTMLSelectElement).value as ClampEdge}}
+function setEdge(e:Event) {
+  const edge=(e.target as HTMLSelectElement).value as ClampEdge
+  props.user.bed={...profile.value,edge,depth:edge==='none'?0:profile.value.depth||23}
+}
 function number(e:Event,previous:number,min:number,max:number) {
   const el=e.target as HTMLInputElement
   const v=Number.isFinite(el.valueAsNumber)?Math.min(max,Math.max(min,Math.round(el.valueAsNumber*10)/10)):previous
@@ -261,7 +263,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   </div>
   <NotebookPlacementGuide v-if="tab==='guide'" :side="pageDoc.spread?.side??'lower'" :fold-y="pageDoc.spread?.foldY??measuredSpread.foldY" :first-rule-x="pageDoc.spread?.firstRuleX??firstRuleForWriting"/>
   <div v-else class="bed-content" :class="{'print-layout':printing&&tab==='manual'}">
-    <div class="bed-preview"><figure><svg class="bed-map" :viewBox="viewBox" role="img" :aria-label="showSheet?'Размещение листа и штрихов на сетке':tab==='trial'?'План сухого прогона на сетке':'Ориентир держателя и ноль линейки'">
+    <div class="bed-preview"><figure><svg class="bed-map" :viewBox="viewBox" role="img" :aria-label="showSheet?'Размещение листа и штрихов на сетке':tab==='trial'?'План сухого прогона на сетке':'Ориентир кончика и ноль линейки'">
       <defs>
         <g id="bed-pen-shape" transform="rotate(-29)" stroke-linejoin="round" stroke-linecap="round">
           <path d="M0 0l-4-8v-18q0-3 3-3h2q3 0 3 3v18Z" fill="#178c83" stroke="#effcf9" stroke-width="2.4"/>
@@ -272,9 +274,9 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         </g>
         <pattern id="bed-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" stroke="#89a2a2" fill="none" stroke-width=".35"/></pattern>
         <pattern id="bed-clip" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#f5d2be"/><path d="M-1 1l2 -2M0 4l4 -4M3 5l2 -2" stroke="#b75734" stroke-width=".5"/></pattern></defs>
-      <rect width="210" height="300" fill="#dae5e2"/>
+      <rect :width="bed.w" :height="bed.h" fill="#dae5e2"/>
       <rect v-if="showSheet" :x="paperRect.x" :y="paperRect.y" :width="paperRect.w" :height="paperRect.h" fill="white" stroke="#668389" stroke-width=".8"/>
-      <rect width="210" height="300" fill="url(#bed-grid)" stroke="#667e7b" stroke-width=".7"/>
+      <rect :width="bed.w" :height="bed.h" fill="url(#bed-grid)" stroke="#667e7b" stroke-width=".7"/>
       <rect :x="stand.w" :width="bed.w-stand.w" :height="topReach" class="blind-zone"/>
       <line v-if="showSheet&&doc.format==='notebook'&&!placement.rotated" :x1="redLineX" :x2="redLineX" :y1="paperRect.y" :y2="paperRect.y+sheet.h" stroke="#bf6973" stroke-width=".45"/>
       <line v-if="showSheet&&pageDoc.spread&&placement.turn==='left'" :x1="paperRect.x" :x2="paperRect.x+paperRect.w" :y1="spreadRedY" :y2="spreadRedY" stroke="#bf6973" stroke-width=".45"/>
@@ -304,7 +306,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <g v-if="tab==='trial'"><polyline :points="path" fill="none" stroke="#087b70" stroke-width="1.2"/><circle :cx="cursor.x" :cy="cursor.y" r="2.3" fill="#9c382b"/></g>
     </svg><figcaption>
       <template v-if="printing&&tab==='manual'">{{pageHeading}}{{pageDoc.spread?(pageDoc.spread.side==='upper'?' · сверху на столе':' · снизу на столе'):''}}</template>
-      <template v-else>{{tab==='ruler'?'Крест — ноль сетки, точка — ориентир держателя':showSheet?'Сетка стола · клетка 10 мм':'210 × 300 мм · клетка 10 мм'}}</template>
+      <template v-else>{{tab==='ruler'?'Крест — ноль сетки, точка — ориентир кончика':showSheet?'Сетка стола · клетка 10 мм':'210 × 300 мм · клетка 10 мм'}}</template>
       <span v-if="showSheet" class="pen-note">{{penNote}}</span>
     </figcaption></figure>
       <details v-if="showSheet" class="map-legend" :open="!printing"><summary>Обозначения схемы</summary>
@@ -328,7 +330,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <div class="dimension-pair"><label class="field">Зажим<select :value="profile.edge" @change="setEdge"><option v-for="(label,k) of edges" :key="k" :value="k">{{label}}</option></select></label>
         <label v-if="profile.edge!=='none'" class="field">Выступ, мм<input type="number" min="1" max="100" step=".1" :value="profile.depth" @change="setDepth"></label></div>
       <p class="bed-free">Свободно по сетке <strong>{{free.w}} × {{free.h}} мм</strong></p>
-      <p class="meta">Первые 20 мм слева остаются в слепой зоне и при снятом зажиме.</p>
+      <p class="meta">Без зажима кончик ручки не достаёт до первых {{stand.w}} мм слева и {{topReach}} мм сверху.</p>
       </template>
       <RulerCalibration v-if="tab==='ruler'" :offset="offset" :default-measurement="profile.rulerOffset===undefined" @save="setOffset" @clear="setOffset()" @restore="user.bed={...profile,rulerOffset:undefined}"/>
       <template v-else-if="tab==='sheet'">
@@ -349,7 +351,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <p class="meta">Сгиб параллелен X. Строка идёт к меньшему Y, следующая строка смещается вправо. Каждая половина разворота получает своё задание и свой ход ручки.</p>
         </template>
         <label v-if="doc.format==='notebook'&&!placement.rotated" class="field">Красная линия X по сетке стола, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="mm(redLineX)" @change="setRedLine"></label>
-        <p v-if="doc.format==='notebook'&&!placement.rotated" class="meta">Для текста оставляется 1,5 мм перед полем. Верхние 20 мм стола вне хода каретки.</p>
+        <p v-if="doc.format==='notebook'&&!placement.rotated" class="meta">Для текста оставляется 1,5 мм перед полем. Верхние {{topReach}} мм стола вне хода ручки.</p>
         <p v-if="!placement.rotated" class="meta">Левый край листа — на X{{mm(placement.x)}}. {{pageGrid(pageDoc)?'Первую полную горизонталь совместите с Y'+mm(placement.y+pageGrid(pageDoc)!.top)+'.':'Верхний край — на Y'+mm(placement.y)+'.'}}</p>
         <label class="field">Что выставить по линейке<select :value="placement.anchor??'paper'" @change="changeAnchor"><option value="paper">Угол листа</option><option value="firstLine">Начало первой строки</option></select></label>
         <p class="meta">{{enteringStart?(pageGrid(pageDoc)?'Укажите начало строки по шкале. На схеме сдвинется весь лист.':'Укажите левый край первой строки. Поля текста подстроятся под эту точку.'):'Отсчёт от верхнего левого угла сетки. Пунктир показывает поля текста.'}}</p>

@@ -66,14 +66,14 @@ func (c sheetClip) validate() error {
 }
 
 func (c sheetClip) allows(p gridPoint) bool {
-	left, right, top, bottom := float64(standWidth), 210., 0., 300.
+	left, right, top, bottom := modelBed.TipLeft, float64(modelBed.GridWidth), modelBed.TipTop, float64(modelBed.GridHeight)
 	switch c.Edge {
 	case "left":
 		left = math.Max(left, c.Depth)
 	case "right":
 		right -= c.Depth
 	case "top":
-		top += c.Depth
+		top = math.Max(top, c.Depth)
 	case "bottom":
 		bottom -= c.Depth
 	}
@@ -120,7 +120,7 @@ func readSheet(r io.Reader) (*sheetFile, error) {
 		return nil, err
 	}
 	points := 0
-	if job.Home != nil && (job.Version != 2 || job.Home.Y < 20 || !job.Clip.allows(*job.Home)) {
+	if job.Home != nil && (job.Version != 2 || !job.Clip.allows(*job.Home)) {
 		return nil, errors.New("парковка вне доступной зоны стола")
 	}
 	if job.Face != "" && (job.Version != 2 || (job.Face != "upper" && job.Face != "lower")) {
@@ -138,8 +138,8 @@ func readSheet(r io.Reader) (*sheetFile, error) {
 			return nil, errors.New("пустой штрих или более 100 000 точек")
 		}
 		for _, p := range line {
-			if p.Y < notebookTop.Y {
-				return nil, fmt.Errorf("штрих %d на Y %.2f мм попал в верхнюю слепую зону до Y20", i+1, p.Y)
+			if p.Y <= modelBed.TipTop+tolerance {
+				return nil, fmt.Errorf("штрих %d на Y %.2f мм попал в верхнюю слепую зону до Y%g", i+1, p.Y, modelBed.TipTop)
 			}
 			if !job.onPaper(p) {
 				return nil, fmt.Errorf("штрих %d: точка %.3f, %.3f мм выходит за край листа", i+1, p.X, p.Y)
@@ -159,12 +159,12 @@ type sheetOrigin struct {
 
 // Tip position at the manually measured upper-right stop of this BtWriter.
 // This is an operator-selected reference, never a homing target.
-var upperRightStop = gridPoint{X: 216, Y: 22}
+var upperRightStop = gridPoint{X: modelBed.TipRight, Y: modelBed.TipTop}
 
 // Parking inside the upper-right work area leaves clearance from both switches.
 var desktopPark = gridPoint{X: 200, Y: 30}
 var notebookPark = gridPoint{X: 30, Y: 30}
-var notebookTop = gridPoint{X: 30, Y: 20}
+var notebookTop = gridPoint{X: 30, Y: modelBed.TipTop + 1}
 
 func (job *sheetFile) inkBounds() (lo, hi gridPoint) {
 	lo = job.Strokes[0][0]

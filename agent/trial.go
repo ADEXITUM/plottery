@@ -22,7 +22,6 @@ type trialOptions struct {
 
 const feed = 120       // mm/min
 const tolerance = 0.08 // mm; status rounding and XY step resolution
-const standWidth = 20  // mm from the left edge of the printed BtWriter grid
 
 type step struct {
 	DX int `json:"dx_mm"`
@@ -58,7 +57,7 @@ func numbers(s string, n int) ([]float64, error) {
 }
 
 func (o trialOptions) plan() (trialPlan, error) {
-	p := trialPlan{Name: o.name, Bed: [2]int{210, 300}, Grid: 10, ClipEdge: o.edge, Depth: o.depth, StandWidth: standWidth, Feed: feed}
+	p := trialPlan{Name: o.name, Bed: [2]int{modelBed.GridWidth, modelBed.GridHeight}, Grid: modelBed.GridPitch, ClipEdge: o.edge, Depth: o.depth, StandWidth: modelBed.TipLeft, Feed: feed}
 	p.CenterProbe = o.btwriterCenter
 	if o.btwriterCenter && o.name != "x" && o.name != "y" {
 		return p, errors.New("центральная проба допускает только x или y")
@@ -84,7 +83,7 @@ func (o trialOptions) plan() (trialPlan, error) {
 	copy(p.Start[:], xy)
 	switch p.ClipEdge {
 	case "":
-		p.ClipEdge = "left"
+		p.ClipEdge = "none"
 	case "unknown", "left", "right", "top", "bottom", "none":
 	default:
 		return p, errors.New("неизвестный край зажима")
@@ -116,6 +115,9 @@ func (o trialOptions) plan() (trialPlan, error) {
 		}
 		if edge == "left" {
 			reserved = math.Max(reserved, p.StandWidth)
+		}
+		if edge == "top" {
+			reserved = math.Max(reserved, modelBed.TipTop)
 		}
 		minimum := envelope + reserved
 		if distances[i] <= minimum {

@@ -5,7 +5,8 @@ import {createServer} from 'vite'
 const vite=await createServer({configFile:false,server:{middlewareMode:true,watch:null,hmr:false,ws:false},optimizeDeps:{noDiscovery:true,include:[]}})
 after(()=>vite.close())
 const {ascender,defaultMargins,paperMargins}=await vite.ssrLoadModule('/src/rendering/margins.ts')
-const {bed,standardClamp,centered,freeArea,clampStrip,onBed,contains,overlaps,fitMargins,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,fromCarriageCorner,notebookStart,btWriterOffset,placementProblem}=await vite.ssrLoadModule('/src/plotter/bed.ts')
+const standardClamp={edge:"left",depth:23}
+const {bed,defaultBed,centered,freeArea,clampStrip,onBed,contains,overlaps,fitMargins,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,fromCarriageCorner,notebookStart,btWriterOffset,placementProblem}=await vite.ssrLoadModule('/src/plotter/bed.ts')
 const {spreadPage,sheetTransform,suggestedFirstRule}=await vite.ssrLoadModule('/src/plotter/bed.ts')
 
 test('the second full cell is clear on both pages with the suggested spread placement',()=>{
@@ -39,19 +40,20 @@ test('top-left-facing notebook maps writing towards smaller Y on both halves wit
 })
 
 test('reserve the measured strip along the long edge, including its boundary',()=>{
-  assert.deepEqual(freeArea(standardClamp),{x:23,y:20,w:187,h:280})
+  assert.deepEqual(freeArea(standardClamp),{x:23,y:22,w:187,h:278})
   const strip=clampStrip(standardClamp)
   assert.equal(overlaps(strip,{x:23,y:10,w:1,h:1}),true)
   assert.equal(overlaps(strip,{x:23.1,y:10,w:1,h:1}),false)
+  assert.deepEqual(defaultBed,{edge:"none",depth:0})
   const removed={edge:'none',depth:14}
-  assert.deepEqual(freeArea(removed),{x:20,y:20,w:190,h:280})
+  assert.deepEqual(freeArea(removed),{x:8,y:22,w:202,h:278})
   assert.equal(clampStrip(removed),undefined)
   const sheet={w:210,h:297},place={x:0,y:0,rotated:false}
   for(const edge of ['left','top','right','bottom','none']) {
-    assert.match(placementProblem({x:20,y:40,w:10,h:10},sheet,place,{edge,depth:14}),/подставки/)
-    assert.equal(placementProblem({x:21,y:40,w:10,h:10},sheet,place,{edge,depth:14}),'')
+    assert.match(placementProblem({x:8,y:40,w:10,h:10},sheet,place,{edge,depth:14}),/левую слепую зону/)
+    assert.equal(placementProblem({x:16,y:40,w:10,h:10},sheet,place,{edge,depth:14}),'')
   }
-  assert.deepEqual(freeArea({edge:'right',depth:16}),{x:20,y:20,w:174,h:280})
+  assert.deepEqual(freeArea({edge:'right',depth:16}),{x:8,y:22,w:186,h:278})
   assert.match(placementProblem({x:35,y:19.9,w:1,h:1},sheet,place,standardClamp),/слепую зону/)
   assert.match(placementProblem({x:24,y:40,w:1,h:1},sheet,place,{edge:'left',depth:24}),/зажима/)
 })
@@ -99,13 +101,13 @@ test('ruler readings for a writing start absorb the margins once, including afte
     }
   }
 })
-test('BtWriter maps the right grid edge to 202 mm and the third row to 62 mm',()=>{
-  assert.deepEqual(fromCarriageCorner({x:bed.w,y:30},btWriterOffset),{x:202,y:62})
-  assert.deepEqual(btWriterOffset,{x:-8,y:32})
-  assert.deepEqual(fromCarriageCorner(notebookStart,btWriterOffset),{x:17,y:42})
-  assert.deepEqual(fromCarriageCorner({x:30,y:30},btWriterOffset),{x:22,y:62})
+test('BtWriter maps the right grid relative to the tip at the upper-left limit',()=>{
+  assert.deepEqual(fromCarriageCorner({x:bed.w,y:30},btWriterOffset),{x:202,y:8})
+  assert.deepEqual(btWriterOffset,{x:-8,y:-22})
+  assert.deepEqual(fromCarriageCorner(notebookStart,btWriterOffset),{x:17,y:3})
+  assert.deepEqual(fromCarriageCorner({x:30,y:30},btWriterOffset),{x:22,y:8})
   const p={x:0,y:0,rotated:false},sheet={w:210,h:297}
-  assert.deepEqual(marginsAtRulerPoint(sheet,p,notebookStart,defaultMargins),{left:25,right:14,top:3,bottom:10})
+  assert.deepEqual(marginsAtRulerPoint(sheet,p,notebookStart,defaultMargins),{left:25,right:14,top:18,bottom:10})
   assert.equal(marginsAtRulerPoint(sheet,p,{x:20,y:2},defaultMargins),undefined)
 })
 test('a measured lower ruling retains a full line and only reduces the bottom margin as needed',()=>{

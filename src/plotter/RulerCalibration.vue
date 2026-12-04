@@ -15,7 +15,7 @@ function save(){if(ready.value) emit('save',{x:Number(x.value),y:Number(y.value)
 </script>
 <template>
   <h3>Ноль напечатанной линейки</h3>
-  <p>Выставьте пустой держатель на повторяемую метку в верхнем левом углу. Измерьте расстояние от центра отверстия под ручку до нуля сетки по каждой оси.</p>
+  <p>Для SVG от угла используются замеры модели по кончику ручки. При собственной настройке укажите смещение от поднятого кончика у верхнего левого упора до нуля сетки.</p>
   <form @submit.prevent="save">
     <div class="dimension-pair">
       <label class="field">До нуля по X, мм<input type="number" step="0.1" :min="-bed.w+0.1" :max="bed.w" required :value="x" @input="x=($event.target as HTMLInputElement).value"></label>

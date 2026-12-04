@@ -18,7 +18,7 @@ import CellMeasurements from './editor/CellMeasurements.vue'
 import FirstNotebookPage from './editor/FirstNotebookPage.vue'
 import NotebookProfiles from './editor/NotebookProfiles.vue'
 import {placeSpread} from './plotter/notebook-layout'
-import {notebookPlacement,standardClamp} from './plotter/bed'
+import {notebookPlacement,defaultBed} from './plotter/bed'
 import {notebookSide,pageGrid,redMargin,selectedNotebook} from './data/notebook-paper'
 import BedDialog from './plotter/BedDialog.vue'
 import DocumentFiles from './editor/DocumentFiles.vue'
@@ -133,7 +133,7 @@ function updatePaper(changes:Partial<LetterDocument>) {
   const next={...doc,...changes}
   measurementError.value=''
   if(next.format==='notebook'&&next.spread&&next.orientation==='portrait') {
-    if(!placeSpread(next,user.bed??standardClamp,next.spread.side)) {
+    if(!placeSpread(next,user.bed??defaultBed,next.spread.side)) {
       measurementError.value='Эти размеры не оставляют места для письма при текущей укладке.';return
     }
   } else if(next.spread) {next.spread=undefined;next.bedPlacement=undefined}
@@ -149,7 +149,7 @@ function changeRedMargin(event:Event) {
     const s=pageDoc.value.spread
     if(s) {
       const next={...doc,spread:s}
-      if(placeSpread(next,user.bed??standardClamp,s.side,{outerMargin:v})) {
+      if(placeSpread(next,user.bed??defaultBed,s.side,{outerMargin:v})) {
         Object.assign(doc,{firstPageSide:firstSide.value,spread:next.spread,bedPlacement:next.bedPlacement,notebookSize:next.notebookSize,margins:next.margins})
       }
     } else doc.redMarginMm=v

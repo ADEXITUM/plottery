@@ -188,8 +188,8 @@ func TestTransportLiftBeforeLongXYAndAnyReturn(t *testing.T) {
 		}
 		s.lift = -math.Copysign(1, down)
 		s.writeFeed, s.travelFeed, s.zFeed = 5000, 5000, 8000
-		o := sheetOrigin{grid: gridPoint{30, 20}}
-		j := sheetFile{Clip: sheetClip{"left", 23}, Strokes: [][]gridPoint{{{60, 20}, {61, 20}}, {{62, 20}, {31, 20}}}}
+		o := sheetOrigin{grid: gridPoint{30, 24}}
+		j := sheetFile{Clip: sheetClip{"left", 23}, Strokes: [][]gridPoint{{{60, 24}, {61, 24}}, {{62, 24}, {31, 24}}}}
 		if err = s.follow(&j, o, down, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -264,7 +264,7 @@ func TestNotebookWord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := sheetOrigin{grid: gridPoint{30, 30}, work: position{-111.296, -71.398, 0}}
+	origin := sheetOrigin{grid: gridPoint{30, 30}, work: position{-108.296, -71.398, 0}}
 	for _, depth := range []float64{0, 4.6, -2} {
 		c := &sheetController{pos: origin.work, build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
@@ -540,7 +540,7 @@ func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 
 func TestUpperRightStopIsAnEntryOnly(t *testing.T) {
 	work := position{74.704, -79.398, 0}
-	start := position{-111.296, -71.398, 0}
+	start := position{-108.296, -71.398, 0}
 	for _, tc := range []struct {
 		label, input, edge string
 		depth, lastY       float64
@@ -548,7 +548,7 @@ func TestUpperRightStopIsAnEntryOnly(t *testing.T) {
 		moves              []position
 	}{
 		{"bind only", "R\n1\n2\n3\n4\n0\n", "left", 14, 30, false, nil},
-		{"enter once", "216,22\n5\n5\n0\n", "left", 14, 30, false, []position{start}},
+		{"enter once", "213,22\n5\n5\n0\n", "left", 14, 30, false, []position{start}},
 		{"right clip", "R\n5\n", "right", 14, 30, true, nil},
 		{"top clip", "R\n5\n", "top", 25, 30, true, nil},
 		{"later stroke too high", "R\n5\n", "left", 14, 10, true, nil},
@@ -596,8 +596,8 @@ func TestLoadSheetBeforeOpeningPort(t *testing.T) {
 		from, to string
 		valid    bool
 	}{
-		{"25,23", "25,20", true}, {"25,23", "25,19.999", false}, {"25,23", "20,23", false}, {"25,23", "30", false}, {"25,23", "30,null", false}, {"25,23", "25,23,11", false},
-		{"25,23", "25,300", false}, {"25,23", "20.05,23", false}, {"none", "right", true}, {"none", "top", false},
+		{"25,23", "25,22", false}, {"25,23", "25,22.1", true}, {"25,23", "25,19.999", false}, {"25,23", "8,23", false}, {"25,23", "9,23", true}, {"25,23", "30", false}, {"25,23", "30,null", false}, {"25,23", "25,23,11", false},
+		{"25,23", "25,300", false}, {"25,23", "8.05,23", false}, {"none", "right", true}, {"none", "top", false},
 		{"BtWriter", "Other", false}, {"grid-mm-right-down", "corner", false}, {"} ", "} {}", false},
 	} {
 		if err := os.WriteFile(path, []byte(strings.Replace(base, test.from, test.to, 1)), 0600); err != nil {
@@ -649,7 +649,7 @@ func TestNotebookParkAndRaisedFrame(t *testing.T) {
 		park := position{5, 8, 1}
 		var want []position
 		if input[0] == 'R' {
-			park = position{-181, 16, 1}
+			park = position{-178, 16, 1}
 			want = append(want, park)
 		}
 		origin := sheetOrigin{grid: notebookPark, work: park}
@@ -800,7 +800,7 @@ func TestManualPanelRaisesBeforeXYAndParksAtBoundHeight(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := manualPanel{s: s}
-	x, y := 210., 20.
+	x, y := 210., 22.
 	req := manualRequest{Action: "bind", X: &x, Y: &y, Clip: sheetClip{"left", 23}, Paper: []gridPoint{{10, -18}, {218.5, 142.5}}}
 	if err = p.action(req); err != nil {
 		t.Fatal(err)
@@ -825,7 +825,7 @@ func TestManualPanelRaisesBeforeXYAndParksAtBoundHeight(t *testing.T) {
 	if err = p.action(manualRequest{Action: "park"}); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c.moves[before:], []position{{-113, 124, 7}, {-168, 34, 7}}) {
+	if !reflect.DeepEqual(c.moves[before:], []position{{-113, 122, 7}, {-168, 32, 7}}) {
 		t.Fatal(c.moves)
 	}
 	if p.at != notebookPark || p.down {

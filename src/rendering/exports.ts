@@ -2,7 +2,7 @@ import type { BedProfile, LetterDocument, Mode, Theme } from '../data/model'
 import type {DocumentPages} from './document-layout'
 import { asBlob,makePage,scanned,size } from './pages'
 import {cornerSvg} from '../plotter/bed-export'
-import {centered,standardClamp} from '../plotter/bed'
+import {centered,defaultBed} from '../plotter/bed'
 import {desktop} from '../plotter/desktop'
 
 export async function saveBlob(blob:Blob,name:string) {
@@ -27,7 +27,7 @@ export function basename(doc:LetterDocument) {
 export function png(canvas:HTMLCanvasElement) {
   return new Promise<Blob>((resolve,reject)=>canvas.toBlob(data=>data?resolve(data):reject(Error('PNG')),'image/png'))
 }
-export function vectorPage(pages:DocumentPages,index:number,doc:LetterDocument,mode:Mode,theme:Theme,profile:BedProfile=standardClamp) {
+export function vectorPage(pages:DocumentPages,index:number,doc:LetterDocument,mode:Mode,theme:Theme,profile:BedProfile=defaultBed) {
   if(mode!=='plot') return makePage(pages,index,doc,mode,theme)
   const sheet=size(doc)
   return cornerSvg(pages,index,sheet,doc.bedPlacement??centered(sheet),profile)

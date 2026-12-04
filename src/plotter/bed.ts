@@ -1,21 +1,20 @@
 import type {BedPlacement,BedProfile,GridDirection,PaperMargins,PointMm} from '../data/model'
 import {ascender,lineBoxHeight} from '../rendering/margins'
+import model from '../../agent/bed-model.json'
 
-export const bed={w:210,h:300,grid:10} as const
-export const standardClamp:BedProfile={edge:'left',depth:23}
-// The fixed stand occupies the first two grid columns, even without the clip.
-export const stand={x:0,y:0,w:20,h:bed.h} as const
-export const notebookStart={x:stand.w+5,y:10}
+export const bed={w:model.gridWidth,h:model.gridHeight,grid:model.gridPitch}
+export const defaultBed:BedProfile={edge:'none',depth:0}
+export const stand={x:0,y:0,w:model.tipLeft,h:bed.h}
+export const notebookStart={x:25,y:model.tipTop+3}
 export const notebookPlacement={x:30,y:0,rotated:false,anchor:'firstLine'} as const
 export const notebookRedLineX=160
-export const topReach=20
-export const upperRightStop:PointMm={x:216,y:22}
+export const topReach=model.tipTop
+export const upperRightStop:PointMm={x:model.tipRight,y:model.tipTop}
 export const upperRightPark:PointMm={x:200,y:30}
 // This open school notebook, referenced with the bed labels upright.
 export const measuredSpread={firstRuleX:20,foldY:142.5,outerMargin:21.5,widths:{upper:160.5,lower:161}}
-// Each axis has its own ruler mark and distance from the manual upper-left stop, in mm.
-const horizontal={ruler:bed.w,corner:202},vertical={ruler:30,corner:62}
-export const btWriterOffset={x:horizontal.corner-horizontal.ruler,y:vertical.corner-vertical.ruler}
+// The optional corner-relative SVG uses the tip at the upper-left limit.
+export const btWriterOffset={x:-model.tipLeft,y:-model.tipTop}
 export interface Size {w:number;h:number}
 export interface Rect extends Size {x:number;y:number}
 
@@ -54,9 +53,9 @@ export function placementProblem(bounds:Rect|undefined,sheet:Size,placement:BedP
   if(!bounds) return 'На этом листе ещё нет штрихов.'
   if(!contains({x:0,y:0,...sheet},bounds)) return 'Штрихи выходят за границы листа. Проверьте размер тетради и поля.'
   const area=onBed(bounds,sheet,placement)
-  if(area.y<topReach) return 'Штрихи попали в верхнюю слепую зону стола. Сдвиньте их ниже Y20.'
+  if(area.y<=topReach+.08) return 'Штрихи попали в верхнюю слепую зону стола. Сдвиньте их ниже Y'+topReach+'.'
   if(!contains({x:0,y:0,...bed},area)) return 'Границы штрихов выходят за сетку.'
-  if(area.x<=stand.w+.001) return 'Штрихи заходят в зону подставки. Сдвиньте их правее 20 мм по сетке.'
+  if(area.x<=stand.w+.08) return 'Штрихи попали в левую слепую зону. Сдвиньте их правее '+stand.w+' мм по сетке.'
   const clip=clampStrip(profile)
   if(clip&&overlaps(clip,area)) return 'Границы штрихов заходят в полосу зажима.'
   const offset=rulerOffset(profile)

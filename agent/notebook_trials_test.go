@@ -173,7 +173,7 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 		{"stop after writing areas", "P\n1\n0\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &sheetController{build: "1.3a.20221114:", pos: position{216, 22, 0}}
+			c := &sheetController{build: "1.3a.20221114:", pos: position{upperRightStop.X, upperRightStop.Y, 0}}
 			s, err := bindSheet(context.Background(), c)
 			if err != nil {
 				t.Fatal(err)
