@@ -3,7 +3,7 @@ import {compose} from './document-layout'
 import type { LetterDocument, Mode, Theme } from '../data/model'
 import { pixels,scanPage } from './scanner'
 import {ascender,lineMetrics,paperMargins} from './margins'
-import {frameInsets,pageGrid,redMargin,rulingStep,size,writingPitch} from '../data/notebook-paper'
+import {frameInsets,notebookRedField,pageGrid,rulingStep,size,writingPitch} from '../data/notebook-paper'
 export {notebookSize,rulingStep,size,writingPitch} from '../data/notebook-paper'
 import {paperForPage} from '../plotter/notebook-layout'
 import {defaultBed} from '../plotter/bed'
@@ -28,11 +28,8 @@ function paper(doc:LetterDocument,w:number,h:number,mono:boolean) {
   const layer=svg('g')
   const frame=frameInsets(doc,doc.firstPageSide??'left'),xEnd=w-frame.right,yEnd=h-frame.bottom
   layer.append(svg('rect',{width:w,height:h,fill:'#ffffff'}))
-  if(doc.format==='notebook') {
-    const side=doc.firstPageSide??'left',margin=redMargin(doc,side)
-    const x=side==='left'?margin:w-margin
-    layer.append(svg('line',{'data-paper-margin':side,x1:x,x2:x,y1:frame.top,y2:yEnd,stroke:mono?'#969696':'#da5869','stroke-width':.38}))
-  }
+  const field=notebookRedField(doc)
+  if(field)layer.append(svg('line',{'data-paper-margin':field.side,x1:field.x,x2:field.x,y1:field.top,y2:field.bottom,stroke:mono?'#969696':'#da5869','stroke-width':.38}))
   if(doc.ruling==='plain') return layer
   const grid=doc.ruling==='grid'||doc.ruling==='dots',step=rulingStep(doc)
   const measuredGrid=pageGrid(doc),column=measuredGrid?.width??step

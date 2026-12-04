@@ -34,6 +34,8 @@ type PlotterStatus struct {
 	Run          uint64  `json:"run"`
 	Simulated    bool    `json:"simulated"`
 	SimulatorLog string  `json:"simulatorLog"`
+	OperationLog string  `json:"operationLog"`
+	Returning    bool    `json:"returning"`
 	Checked      bool    `json:"checked"`
 	JobDigest    string  `json:"jobDigest"`
 	X            float64 `json:"x"`
@@ -175,6 +177,7 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 	d.cancel, d.done = cancel, done
 	d.state.Run++
 	d.state.Phase, d.state.Message, d.state.Busy = phase, "", true
+	d.state.Returning = false
 	go func() {
 		d.wire.Lock()
 		defer d.wire.Unlock()
@@ -236,8 +239,8 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 		if d.panel != nil {
 			d.panel.s.ctx = context.Background()
 		}
-		d.state.Busy, d.state.Message = false, message
-		d.logSimulatorLocked(message)
+		d.state.Busy, d.state.Returning, d.state.Message = false, false, message
+		d.logLocked(message)
 		d.publishPosition()
 		d.cancel, d.done = nil, nil
 		cancel()
@@ -365,20 +368,22 @@ func (d *plotterService) stop() <-chan struct{} {
 }
 
 // Use a bounded, readable history of confirmed events; status snapshots may skip quick operations.
-func (d *plotterService) logSimulatorLocked(message string) {
-	if !d.state.Simulated || message == "" {
+func (d *plotterService) logLocked(message string) {
+	if message == "" {
 		return
 	}
 	entry := time.Now().Format("15:04:05") + "  " + message
-	if d.state.SimulatorLog == "" {
-		d.state.SimulatorLog = entry
-		return
+	log := entry
+	if d.state.OperationLog != "" {
+		log = d.state.OperationLog + "\n" + entry
 	}
-	log := d.state.SimulatorLog + "\n" + entry
 	if strings.Count(log, "\n") >= 50 {
 		log = log[strings.IndexByte(log, '\n')+1:]
 	}
-	d.state.SimulatorLog = log
+	d.state.OperationLog = log
+	if d.state.Simulated {
+		d.state.SimulatorLog = log
+	}
 }
 
 func isMovement(phase string) bool { return phase == "preview" || phase == "print" || phase == "park" }
@@ -653,11 +658,12 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 		d.state.JobDigest = fmt.Sprintf("%x", hash)
 		d.state.Sent, d.state.Strokes = 0, len(job.Strokes)
 		if print {
-			d.logSimulatorLocked(fmt.Sprintf("Печать страницы %d из %d. Штрихов в очереди — %d.", n, total, len(job.Strokes)))
-			d.logSimulatorLocked(fmt.Sprintf("Скорость, мм/мин. Письмо %d, переезд %d, подъём и опускание %d.", s.writeFeed, s.travelFeed, s.zFeed))
+			d.logLocked(fmt.Sprintf("Печать страницы %d из %d. Штрихов в очереди — %d.", n, total, len(job.Strokes)))
+			d.logLocked(fmt.Sprintf("Скорость, мм/мин. Письмо %d, переезд %d, подъём и опускание %d.", s.writeFeed, s.travelFeed, s.zFeed))
 		} else {
-			d.logSimulatorLocked(fmt.Sprintf("Страница %d. Границы листа, хода и зажима проверены.", n))
+			d.logLocked(fmt.Sprintf("Страница %d. Границы листа, хода и зажима проверены.", n))
 		}
+		d.logLocked(fmt.Sprintf("Расчётное начало движения X%.2f Y%.2f. Контроллер WPos %.3f %.3f %.3f.", p.at.X, p.at.Y, s.current[0], s.current[1], s.current[2]))
 		d.mu.Unlock()
 		p.job = *job
 		first := job.Strokes[0][0]
@@ -671,7 +677,7 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 				}
 				p.at, p.down = desktopPark, false
 				d.mu.Lock()
-				d.logSimulatorLocked("Исходная точка подтверждена: X200 Y30, ручка поднята.")
+				d.logLocked("Исходная точка подтверждена: X200 Y30, ручка поднята.")
 				d.mu.Unlock()
 			}
 			if err := p.moveRaised(first); err != nil {
@@ -685,13 +691,13 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 				return startMessage, d.rememberPosition()
 			}
 			d.mu.Lock()
-			d.logSimulatorLocked(startMessage)
+			d.logLocked(startMessage)
 			d.mu.Unlock()
 		}
-		// follow() can start at the checked first stroke and returns to this
-		// independent origin. The stream waits for the final Idle/WPos at park.
+		// Separate the last pen lift from the return. Each stream waits for
+		// both planner synchronization and an Idle report at the target.
 		park := sheetOrigin{grid: *job.Home, work: p.origin.target(*job.Home, 0)}
-		err := s.follow(job, park, depth, func(i int) {
+		err := s.stream(s.writingPath(job, park, depth), func(i int) {
 			d.mu.Lock()
 			d.state.Sent = i
 			d.mu.Unlock()
@@ -699,7 +705,17 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 		if err != nil {
 			return "", motionError(err)
 		}
-		p.at = park.grid
+		lastLine := job.Strokes[len(job.Strokes)-1]
+		p.at, p.down = lastLine[len(lastLine)-1], false
+		d.mu.Lock()
+		d.state.Returning = true
+		d.publishPosition()
+		d.logLocked(fmt.Sprintf("Последний штрих X%.2f Y%.2f. Контроллер подтвердил подъём. Возврат в парковку.", p.at.X, p.at.Y))
+		d.mu.Unlock()
+		if err = s.travelTo(park.work); err != nil {
+			return "", motionError(fmt.Errorf("возврат в парковку не подтверждён: %w", err))
+		}
+		p.at, p.down = park.grid, false
 		return fmt.Sprintf("Печать завершена. Штрихов %d из %d. Ручка поднята, парковка X200 Y30 подтверждена контроллером.", len(job.Strokes), len(job.Strokes)), d.rememberPosition()
 	})
 }
@@ -726,7 +742,7 @@ func (d *plotterService) monitor(ctx context.Context) {
 				d.release()
 				d.mu.Lock()
 				d.state.Message, d.state.Phase = "Связь или привязка потеряна. Положение ручки неизвестно. Проверьте кабель и подключитесь заново. "+err.Error(), "error"
-				d.logSimulatorLocked(d.state.Message)
+				d.logLocked(d.state.Message)
 				d.publishPosition()
 				d.mu.Unlock()
 			}

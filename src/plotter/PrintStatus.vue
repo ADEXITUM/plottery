@@ -17,7 +17,7 @@ const title=computed(()=>{
   if(s.value?.phase==='stopped')return 'Печать остановлена'
   if(s.value?.phase==='parkStopped')return 'Возврат в парковку остановлен'
   if(s.value?.phase==='previewStopped')return 'Проверка начала остановлена'
-  if(s.value?.phase==='print')return 'Печать страницы '+s.value.page+' из '+s.value.pages
+  if(s.value?.phase==='print')return s.value.returning?'Возврат в парковку':'Печать страницы '+s.value.page+' из '+s.value.pages
   return phases[s.value?.phase??'']??''
 })
 async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=String(e)}}
@@ -30,7 +30,7 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
     </div>
     <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="s.sent" :max="s.strokes" aria-label="Передано штрихов"/>
     <p v-if="failed||stopped" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
-    <p v-else-if="finished&&!compact">Ручка поднята и припаркована вверху справа.</p>
+    <p v-else-if="finished&&!compact">Контроллер подтвердил парковку. Для следующей печати оставьте каретку на месте.</p>
     <details v-if="!compact&&s?.page&&(finished||s.phase==='print')"><summary>Подробности задания</summary>
       <p>{{s.port==='SIM'?'Симулятор':'Порт '+s.port}} · Страница {{s.page}} из {{s.pages}}{{['upper','upright-right'].includes(s.face)?' · правая':['lower','upright-left'].includes(s.face)?' · левая':''}}</p>
       <p>Передано штрихов {{s.sent}} из {{s.strokes}}<template v-if="finished"> · X{{s.x}} Y{{s.y}} мм</template></p>

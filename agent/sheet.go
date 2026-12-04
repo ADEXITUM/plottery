@@ -256,6 +256,14 @@ func (s *sheetSession) follow(job *sheetFile, origin sheetOrigin, depth float64,
 		path.move(origin.work, s.zFeed)
 		return s.stream(path, progress)
 	}
+	path = s.writingPath(job, origin, depth)
+	s.travel(&path, origin.work, true)
+	return s.stream(path, progress)
+}
+
+// End at normal raised height above the last written point.
+func (s *sheetSession) writingPath(job *sheetFile, origin sheetOrigin, depth float64) sheetPath {
+	path := sheetPath{last: s.current}
 	for i, line := range job.Strokes {
 		s.travel(&path, origin.target(line[0], 0), i == 0 && job.Home != nil)
 		path.move(origin.target(line[0], depth), s.zFeed)
@@ -267,6 +275,5 @@ func (s *sheetSession) follow(job *sheetFile, origin sheetOrigin, depth float64,
 			path.blocks[len(path.blocks)-1].stroke = i + 1
 		}
 	}
-	s.travel(&path, origin.work, true)
-	return s.stream(path, progress)
+	return path
 }

@@ -20,6 +20,13 @@ export function redMargin(doc:NotebookPaper,side:PageSide) {
   const oldUpright=doc.bedPlacement?.rotated===false&&doc.margins?Math.max(0,doc.margins.right-1.5):18
   return doc.spread?.outerMargins?.[side==='left'?'lower':'upper']??doc.redMarginMm??doc.spread?.outerMargin??oldUpright
 }
+// All dimensions here are page-local, before the rotation onto the plotter bed.
+export function notebookRedField(doc:LetterDocument) {
+  if(doc.format!=='notebook')return
+  const side=doc.firstPageSide??'left',{w,h}=size(doc),width=redMargin(doc,side)
+  const frame=frameInsets(doc,side)
+  return {side,width,x:side==='left'?width:w-width,top:frame.top,bottom:h-frame.bottom}
+}
 
 // Legacy upright documents inferred the red line and opening side from text margins.
 export function setTextMargins(doc:LetterDocument,margins?:PaperMargins) {

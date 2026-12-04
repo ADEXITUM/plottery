@@ -8,7 +8,12 @@ export type ObjectMode='flow'|'wrap'|'front'|'behind'
 export type ClampEdge='top'|'bottom'|'left'|'right'|'none'
 export type GridDirection='left'|'right'|'up'|'down'
 export interface PointMm {x:number;y:number}
-export interface BedProfile {edge:ClampEdge;depth:number;axes?:Partial<Record<'x'|'y',GridDirection>>;rulerOffset?:PointMm|null}
+export interface BedProfile {edge:ClampEdge;depth:number;clampConfigured?:boolean;axes?:Partial<Record<'x'|'y',GridDirection>>;rulerOffset?:PointMm|null}
+
+// Earlier studios saved the factory example (left, 23 mm) as the installed clamp.
+export function migrateBed(bed?:BedProfile) {
+  return bed?.edge==='left'&&bed.depth===23&&!bed.clampConfigured?{...bed,edge:'none' as const,depth:0}:bed
+}
 export interface PaperMargins {left:number;right:number;top:number;bottom:number}
 export interface NotebookFrame {inner:number;outer:number;top:number;bottom:number}
 export interface CellGrid {width:number;height:number;left:number;top:number}

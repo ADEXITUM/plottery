@@ -51,7 +51,7 @@ func TestDesktopPrintAndPark(t *testing.T) {
 	if s := settle(t, d, d.page(job, true)); s.X != 200 || s.Y != 30 || !s.Bound || s.Checked || s.Sent != 2 || s.Page != 2 || s.Pages != 3 || s.Face != "lower" || !strings.Contains(s.Message, "парковка") {
 		t.Fatal(s)
 	}
-	ordered := eventsInOrder(d.status().SimulatorLog, "Виртуальный контроллер", "Печать страницы 2 из 3", "Исходная точка", "Начало штриха", "Штрихов 2 из 2", "парковка X200 Y30 подтверждена")
+	ordered := eventsInOrder(d.status().SimulatorLog, "Виртуальный контроллер", "Печать страницы 2 из 3", "Исходная точка", "Начало штриха", "Последний штрих X50.00 Y52.00", "Штрихов 2 из 2", "парковка X200 Y30 подтверждена")
 	if !ordered {
 		t.Fatal(d.status().SimulatorLog)
 	}
@@ -170,6 +170,53 @@ type recordingPort struct {
 	*simulatedPort
 	moves []position
 	feeds []string
+}
+
+func TestRepeatFromParkFollowsSameStrokesAndReturnsRaised(t *testing.T) {
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	bindSim(t, d)
+	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":0},"paper":[[9,147.5],[210,310.5]],"home":[200,30],"face":"lower","strokes":[[[21,289],[22,283]]]}`
+	var first []position
+	for i := 0; i < 2; i++ {
+		port.moves = nil
+		s := settle(t, d, d.page(job, true))
+		if s.Phase != "print" || s.Down || port.pos != (position{}) {
+			t.Fatal(s, port.pos)
+		}
+		if i == 0 {
+			first = slices.Clone(port.moves)
+		} else if !slices.Equal(first, port.moves) {
+			t.Fatalf("repeat differs: %v; %v", first, port.moves)
+		}
+		tail := []position{{-178, 253, 2}, {-178, 253, 0}, {-178, 253, -1}, {0, 0, -1}, {0, 0, 0}}
+		if len(port.moves) < len(tail) || !slices.Equal(port.moves[len(port.moves)-len(tail):], tail) {
+			t.Fatal(port.moves)
+		}
+	}
+}
+
+type rejectReturnMove struct {
+	*simulatedPort
+	driver *plotterService
+}
+
+func (p *rejectReturnMove) Write(b []byte) (int, error) {
+	if p.driver.status().Returning && strings.Contains(string(b), "G1 ") {
+		return 0, errors.New("return move failed")
+	}
+	return p.simulatedPort.Write(b)
+}
+
+func TestFinishedStrokesDoNotConfirmFailedParking(t *testing.T) {
+	d := &plotterService{}
+	d.open = func(string) (io.ReadWriteCloser, error) { return &rejectReturnMove{newSimulator(), d}, nil }
+	bindSim(t, d)
+	s := settle(t, d, d.page(referenceJob, true))
+	if s.Phase != "error" || s.Bound || s.Sent != s.Strokes || s.Sent == 0 ||
+		!eventsInOrder(s.OperationLog, "Последний штрих", "возврат в парковку не подтверждён") || strings.Contains(s.OperationLog, "Печать завершена") {
+		t.Fatal(s)
+	}
 }
 
 func (p *recordingPort) Write(b []byte) (int, error) {

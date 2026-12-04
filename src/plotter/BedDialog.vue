@@ -11,7 +11,7 @@ import {sheetJob} from './sheet-job'
 import RulerCalibration from './RulerCalibration.vue'
 import {notebookRedLineX,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
-import {frameInsets,notebookSide,pageGrid,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
+import {frameInsets,notebookRedField,notebookSide,pageGrid,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
 import PrintStatus from './PrintStatus.vue'
@@ -25,6 +25,7 @@ const tab=ref<'sheet'|'trial'|'ruler'|'manual'|'guide'>(props.printing?'manual':
 const showSheet=computed(()=>tab.value==='sheet'||(tab.value==='manual'&&!!desktop))
 const profile=computed(()=>props.user.bed??defaultBed),free=computed(()=>freeArea(profile.value)),strip=computed(()=>clampStrip(profile.value))
 const pageDoc=computed(()=>props.pages.paper(props.index))
+const redField=computed(()=>notebookRedField(pageDoc.value))
 const paperProfile=computed(()=>selectedNotebook(props.doc,props.user.notebooks))
 const sheet=computed(()=>size(pageDoc.value)),placement=computed(()=>pageDoc.value.bedPlacement??centered(sheet.value))
 const margins=computed(()=>paperMargins(pageDoc.value,sheet.value.w,sheet.value.h))
@@ -52,7 +53,10 @@ const contactFace=computed(()=>props.doc.notebookLayout==='upright'
 const editingFirst=ref(false)
 const plotterBusy=computed(()=>!!plotter.value?.busy)
 const settingReference=computed(()=>props.printing&&tab.value==='manual'&&!!plotter.value?.port&&!plotter.value.bound)
-const penNote='Положение ручки по умолчанию — верхний правый упор'
+const penPosition=computed(()=>plotter.value?.bound?{x:plotter.value.x,y:plotter.value.y}:upperRightStop)
+const atParking=computed(()=>plotter.value?.bound&&!plotterBusy.value&&penPosition.value.x===upperRightPark.x&&penPosition.value.y===upperRightPark.y)
+const penNote=computed(()=>!plotter.value?.bound?'Исходная точка ручки — верхний правый упор':
+  plotterBusy.value?'Плоттер выполняет перемещение':atParking.value?'Парковка · 13 мм влево и 8 мм вниз от упора':'Положение ручки по данным контроллера')
 const guidePen=computed(()=>settingReference.value&&!plotterBusy.value)
 const fieldInset=1.5
 const redLineX=computed(()=>{
@@ -71,7 +75,7 @@ const problem=computed(()=>{
     const f=frameInsets(page,page.firstPageSide??'left')
     if(!contains({x:f.left,y:f.top,w:sheet.value.w-f.left-f.right,h:sheet.value.h-f.top-f.bottom},bounds.value))return 'Штрихи выходят за рамку страницы.'
   }
-  return placementProblem(bounds.value,sheet.value,placement.value,profile.value)
+  return placementProblem(bounds.value,sheet.value,placement.value,profile.value,page)
 })
 const sheetReady=computed(()=>!problem.value&&!props.pages.issues.length&&!props.pages.absent.length)
 const canExport=computed(()=>!!offset.value&&sheetReady.value)
@@ -188,14 +192,14 @@ async function downloadJob() {
 }
 function setEdge(e:Event) {
   const edge=(e.target as HTMLSelectElement).value as ClampEdge
-  props.user.bed={...profile.value,edge,depth:edge==='none'?0:profile.value.depth||23}
+  props.user.bed={...profile.value,edge,depth:edge==='none'?0:profile.value.depth||23,clampConfigured:true}
 }
 function number(e:Event,previous:number,min:number,max:number) {
   const el=e.target as HTMLInputElement
   const v=Number.isFinite(el.valueAsNumber)?Math.min(max,Math.max(min,Math.round(el.valueAsNumber*10)/10)):previous
   el.value=String(v);return v
 }
-function setDepth(e:Event) {props.user.bed={...profile.value,depth:number(e,profile.value.depth,1,100)}}
+function setDepth(e:Event) {props.user.bed={...profile.value,depth:number(e,profile.value.depth,1,100),clampConfigured:true}}
 function move(k:'x'|'y',e:Event) {
   const v=number(e,reading.value[k],-300,300)
   placementError.value=''
@@ -296,16 +300,18 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <rect v-if="showSheet" :x="paperRect.x" :y="paperRect.y" :width="paperRect.w" :height="paperRect.h" fill="white" stroke="#668389" stroke-width=".8"/>
       <rect :width="bed.w" :height="bed.h" fill="url(#bed-grid)" stroke="#667e7b" stroke-width=".7"/>
       <rect :x="stand.w" :width="bed.w-stand.w" :height="topReach" class="blind-zone"/>
-      <line v-if="showSheet&&doc.format==='notebook'&&!placement.rotated" :x1="redLineX" :x2="redLineX" :y1="paperRect.y" :y2="paperRect.y+sheet.h" stroke="#bf6973" stroke-width=".45"/>
-      <line v-if="showSheet&&pageDoc.spread&&placement.turn==='left'" :x1="paperRect.x" :x2="paperRect.x+paperRect.w" :y1="spreadRedY" :y2="spreadRedY" stroke="#bf6973" stroke-width=".45"/>
+      <rect data-bed-blind-left :width="stand.w" :height="stand.h" class="blind-zone"/>
+      <rect v-if="strip" data-bed-clamp="" :x="strip.x" :y="strip.y" :width="strip.w" :height="strip.h" fill="url(#bed-clip)" fill-opacity=".75" stroke="#a74625" stroke-width=".4"/>
       <g v-if="showSheet" :transform="transform">
+        <g v-if="redField&&redField.width>0" data-bed-red-field><title>Красное поле · {{redField.width}} мм</title>
+          <rect :x="redField.side==='left'?0:redField.x" :y="redField.top" :width="redField.width" :height="redField.bottom-redField.top" fill="#e84c62" fill-opacity=".16"/>
+          <line :x1="redField.x" :x2="redField.x" :y1="redField.top" :y2="redField.bottom" stroke="#bb3049" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
+        </g>
         <rect :x="margins.left" :y="margins.top" :width="sheet.w-margins.left-margins.right" :height="sheet.h-margins.top-Math.max(margins.bottom,pageDoc.bedBottomInset??0)" fill="none" stroke="#378488" stroke-dasharray="2 1.5" stroke-width=".6"/>
         <g ref="ink" stroke="#223d60" fill="none" data-bed-ink=""></g>
       </g>
-      <rect data-bed-stand="" :width="stand.w" :height="stand.h" class="blind-zone"/>
-      <rect v-if="strip" data-bed-clamp="" :x="strip.x" :y="strip.y" :width="strip.w" :height="strip.h" fill="url(#bed-clip)" fill-opacity=".75" stroke="#a74625" stroke-width=".4"/>
       <g v-if="showSheet&&marker" :transform="'translate('+marker.x+' '+marker.y+')'" data-line-start><path d="M-3 0H3M0 -3V3" stroke="white" stroke-width="1.7"/><path d="M-3 0H3M0 -3V3" stroke="#a93543" stroke-width=".75"/></g>
-      <g v-if="showSheet" :transform="'translate('+upperRightStop.x+' '+upperRightStop.y+')'" data-pen-position :aria-label="penNote" tabindex="0">
+      <g v-if="showSheet&&!plotterBusy" :transform="'translate('+penPosition.x+' '+penPosition.y+')'" data-pen-position :aria-label="penNote" tabindex="0">
         <title>{{penNote}}</title>
         <g v-if="guidePen" class="placement-label" aria-hidden="true">
           <path d="M-25-8h8l13 7" fill="none" stroke="#397d78" stroke-width="1.5"/>
@@ -331,7 +337,8 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <details v-if="showSheet" class="map-legend" :open="!printing"><summary>Обозначения схемы</summary>
       <ul class="map-key" aria-label="Обозначения схемы стола">
         <li><i class="key-blind" aria-hidden="true"/>Слепая зона</li>
-        <li :title="strip?undefined:'Зажим снят'"><i class="key-clip" aria-hidden="true"/>Зажим</li>
+        <li v-if="strip"><i class="key-clip" aria-hidden="true"/>Зажим</li>
+        <li v-if="redField"><i class="key-red" aria-hidden="true"/>Красное поле · {{redField.width}} мм</li>
         <li><i class="key-area" aria-hidden="true"/>Область письма</li>
         <li><svg viewBox="-19 -29 24 33" aria-hidden="true"><use href="#bed-pen-shape"/></svg>Ручка</li>
       </ul></details>
@@ -444,6 +451,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
 .key-blind{background:#99a9ae}
 .key-clip{background:repeating-linear-gradient(135deg,#f2c9ae 0 3px,#a45233 3px 4px)}
 .key-area{border:1.5px dashed #79c7c5}
+.key-red{background:#793e4b;border-right:2px solid #ff8d9b}
 @media(prefers-reduced-motion:no-preference){
   .place-pen{animation:place-bed-pen 2.4s ease-in-out infinite}
   .pen-pulse{animation:bed-target-ring 2.4s ease-out infinite}

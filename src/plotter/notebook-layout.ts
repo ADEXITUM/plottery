@@ -73,7 +73,7 @@ export function placeSpread(doc:LetterDocument,profile:BedProfile,side:Spread['s
   const defaults={alignToBody:!doc.spread,firstRuleX,foldY,outerMargin:redMargin(doc,notebookSide(doc,0))}
   const spread={...defaults,...paper.spread,side,...changes}
   const outer=changes.outerMargin??spread.outerMargins?.[side]??spread.outerMargin
-  spread.outerMargins={upper:spread.outerMargin,lower:spread.outerMargin,...spread.outerMargins,[side]:outer}
+  spread.outerMargins={upper:redMargin(doc,'right'),lower:redMargin(doc,'left'),...spread.outerMargins,[side]:outer}
   spread.outerMargin=outer
   if(changes.foldY!==undefined||changes.firstRuleX!==undefined)spread.alignToBody=false
   if(spread.alignToBody)Object.assign(spread,{foldY,firstRuleX})

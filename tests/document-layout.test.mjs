@@ -146,7 +146,7 @@ test('first side, mirrored red lines and clipped cells are resolved per physical
       const paper=layout.paper(i),left=(i%2===0)===(firstPageSide==='left')
       assert.equal(paper.firstPageSide,left?'left':'right')
       assert.equal(paper.spread.foldY,310.5-163)
-        if(!left)assert.ok(paper.margins.right>=37.5)
+      if(!left)assert.ok(paper.margins.right>=37.5)
       assert.equal(paper.bedPlacement.x+201,210)
       assert.equal(paper.spread.side,left?'lower':'upper')
       assert.equal(paper.bedPlacement.y,left?paper.spread.foldY:paper.spread.foldY-paper.notebookSize.w)
@@ -165,6 +165,25 @@ test('first side, mirrored red lines and clipped cells are resolved per physical
     [['right',162,3],['left',163,4]])
   assert.deepEqual([0,1].map(i=>redMargin(layout.paper(i),layout.paper(i).firstPageSide)),[20,17])
   assert.equal(old.spread.side,'upper')
+})
+
+test('removed example clamp and the 20 mm cover mark govern the same rotated page',async()=>{
+  const {migrateBed}=await vite.ssrLoadModule('/src/data/model.ts')
+  const {paperForPage,placeSpread}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const {notebookRedField}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const {onBed,placementProblem}=await vite.ssrLoadModule('/src/plotter/bed.ts')
+  const old={edge:'left',depth:23,axes:{x:'right'}},bed=migrateBed(old)
+  assert.deepEqual(bed,{edge:'none',depth:0,axes:old.axes})
+  assert.equal(migrateBed({...old,clampConfigured:true}).edge,'left')
+  const doc={format:'notebook',orientation:'portrait',firstPageSide:'left',ruling:'grid',notebookSize:{w:163,h:201},cellGrid:{width:5,height:5,left:4,top:2}}
+  assert.ok(placeSpread(doc,bed,'lower',{outerMargin:20}))
+  const p=paperForPage(doc,0,bed),right=paperForPage(doc,1,bed),field=notebookRedField(p),s=size(p)
+  assert.equal(field.x,20)
+  assert.equal(notebookRedField(right).width,18)
+  assert.equal(onBed({x:20,y:0,w:0,h:201},s,p.bedPlacement).y,290.5)
+  assert.equal(p.margins.top,2)
+  assert.match(placementProblem({x:19,y:10,w:5,h:6},s,p.bedPlacement,bed,p),/красное поле/)
+  assert.equal(placementProblem({x:21.5,y:10,w:5,h:6},s,p.bedPlacement,bed,p),'')
 })
 
 test('document handwriting size reflows words and pages without changing text or notebook ruling',()=>{

@@ -1,4 +1,4 @@
-import { blankState, type Records } from './model'
+import { blankState, migrateBed, type Records } from './model'
 import '../handwriting/engine'
 
 type Kind = keyof Records
@@ -47,6 +47,7 @@ export const localRepository:Repository = {
       const {math,blocks,...document}=record.value
       return {...document,blocks:blocks??math??[]}
     }
+    if(kind==='user'&&record.value.bed)record.value.bed=migrateBed(record.value.bed)
     return record.value
   },
   async save(kind,id,value) {

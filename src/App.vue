@@ -328,6 +328,7 @@ async function download(all=false) {
           </div></details>
         <details v-if="!paperProfile&&doc.format==='notebook'" class="paper-section"><summary>{{pageGrid(pageDoc)?'Клетка и красное поле':'Красное поле'}}</summary><div class="paper-section-body">
         <label class="field">От наружного края до красной линии, мм<input type="number" min="0" :max="Math.max(0,sheetSize.w-26)" step=".1" :value="redMargin(pageDoc,notebookSide(doc,pageIndex))" @change="changeRedMargin"></label>
+        <p v-if="pageDoc.spread?.side==='lower'&&pageDoc.spread.alignToBody" class="meta">Мерьте от края тетради, который упирается в корпус, до середины красной линии. Включите выступ обложки.</p>
         <CellMeasurements v-if="doc.format==='notebook'&&(doc.ruling==='grid'||doc.ruling==='dots')" :doc="doc" :width="notebookSize(pageDoc).w" :side="notebookSide(doc,pageIndex)" @change="cellGrid=>updatePaper({cellGrid})"/>
         </div></details>
         <p v-if="measurementError" role="alert" class="warning">{{measurementError}}</p>

@@ -94,7 +94,7 @@ function manual(action:'bind'|'close'|'forget'){
       </template>
       <template v-else-if="!plotter.bound">
         <h3>Исходное положение ручки</h3>
-        <p>Совместите кончик поднятой ручки с верхним правым упором на схеме.</p>
+        <p>Поставьте ручку в обычном поднятом положении у верхнего правого упора и подтвердите. После этого плоттер сам перемещает каретку.</p>
         <button class="primary" :disabled="busy" @click="manual('bind')">Запомнить положение</button>
       </template>
       <template v-else-if="finished">
@@ -120,6 +120,7 @@ function manual(action:'bind'|'close'|'forget'){
     </div>
     <p v-if="error" class="warning" role="alert">{{error}}</p>
     <p v-if="plotter?.phase==='park'&&!plotter.busy" role="status">{{plotter.message}}</p>
+    <button v-if="plotter?.port&&plotter.bound&&!plotter.simulated&&!busy" class="text-action" @click="manual('forget')">Каретку сдвинули вручную</button>
     <details v-if="plotter?.port" class="device-options">
       <summary><span class="connection-dot" aria-hidden="true"/>{{plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
       <div class="device-menu">
@@ -131,16 +132,11 @@ function manual(action:'bind'|'close'|'forget'){
           <button class="quiet" :disabled="busy||!contact||contact<.1||contact>10" @click="saveContact">Сохранить ход</button>
           <p v-if="contactNote" role="status">{{contactNote}}</p>
         </details>
-        <details v-if="!plotter.simulated&&plotter.bound">
-          <summary>Сбросить привязку</summary>
-          <p>Если каретку сдвинули вручную, задайте исходное положение заново.</p>
-          <button class="quiet" :disabled="busy" @click="manual('forget')">Сбросить отсчёт стола</button>
-        </details>
-        <details v-if="plotter.simulated&&plotter.simulatorLog">
-          <summary>Журнал симулятора</summary><pre>{{plotter.simulatorLog}}</pre>
-        </details>
         <button class="menu-action" :disabled="busy" @click="manual('close')">Отключить</button>
       </div>
+    </details>
+    <details v-if="plotter?.operationLog" class="device-log">
+      <summary>{{plotter.simulated?'Журнал симулятора':'Журнал плоттера'}}</summary><pre>{{plotter.operationLog}}</pre>
     </details>
   </section>
 </template>
@@ -166,5 +162,6 @@ function manual(action:'bind'|'close'|'forget'){
 .device-menu{gap:.85rem;padding:.9rem 0 0 1rem}
 .menu-action{color:var(--accent);justify-self:start;text-align:left;font-size:.88rem;padding:.15rem 0}
 .device-menu details[open]>p,.device-menu details[open]>button,.transfer-port[open]>label{margin-top:.65rem}
-.device-menu pre{font:.78rem/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;background:var(--board);padding:.7rem;border-radius:.5rem}
+.device-log summary{color:var(--muted);font-size:.86rem;cursor:pointer}
+.device-log pre{font:.78rem/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;background:var(--board);padding:.7rem;border-radius:.5rem}
 </style>

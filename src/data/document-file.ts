@@ -1,4 +1,4 @@
-import type {NotebookProfile,Records} from './model'
+import {migrateBed,type NotebookProfile,type Records} from './model'
 
 const format='plottery-document'
 export function documentFile(records:Records) {
@@ -19,6 +19,7 @@ export function readDocumentFile(text:string):Records {
     (user.notebooks!==undefined&&(!Array.isArray(user.notebooks)||user.notebooks.some((p:NotebookProfile)=>!p?.paper||typeof p.id!=='string'||typeof p.name!=='string'))))
     throw Error('Файл повреждён. Проверьте документ, почерк и профили тетрадей.')
   const {math,blocks,...fields}=doc
+  if(user.bed)user.bed=migrateBed(user.bed)
   return {document:{...fields,blocks:blocks??math},user,handwriting:h}
 }
 
