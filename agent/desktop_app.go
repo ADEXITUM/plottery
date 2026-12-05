@@ -1,4 +1,4 @@
-//go:build plottery_desktop
+//go:build plottery_desktop && (windows || darwin)
 
 package main
 
@@ -153,7 +153,7 @@ func (app *Desktop) beforeClose(ctx context.Context) bool {
 	d.mu.Unlock()
 	if active || down {
 		answer, err := runtime.MessageDialog(ctx, runtime.MessageDialogOptions{Type: runtime.QuestionDialog,
-			Title: "Закрыть Plottery?", Message: "Плоттер выполняет команду или ручка опущена. Остановить работу и закрыть окно? Выберите «Нет», чтобы продолжить.", DefaultButton: "No"})
+			Title: "Закрыть Plottery?", Message: "Плоттер выполняет команду или ручка опущена. Остановить работу и закрыть окно?", Buttons: []string{"Yes", "No"}, DefaultButton: "No", CancelButton: "No"})
 		if err != nil || answer != "Yes" {
 			d.mu.Lock()
 			d.closing = false
@@ -185,7 +185,7 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	app := &Desktop{driver: plotterService{open: openPlotter, identify: usbIdentity}}
+	app := &Desktop{driver: plotterService{open: openPlotter, identify: usbIdentity, notifyPageTurn: playPageTurn}}
 	err = wails.Run(&options.App{Title: "Plottery", Width: 1280, Height: 860, MinWidth: 820, MinHeight: 600,
 		AssetServer: &assetserver.Options{Assets: assets}, OnStartup: app.startup, OnDomReady: func(ctx context.Context) { app.receivePrint(ctx, os.Args[1:]) }, OnBeforeClose: app.beforeClose, OnShutdown: app.shutdown,
 		Bind: []interface{}{app}, Windows: &windows.Options{WebviewUserDataPath: filepath.Join(os.Getenv("LOCALAPPDATA"), "Plottery", "WebView")},

@@ -23,7 +23,10 @@ func (c cornerProfile) valid() bool {
 }
 
 func loadCorners(port string) (cornerProfile, string, error) {
-	base, err := penSettingFor(strings.ToUpper(port))
+	if comName.MatchString(strings.ToUpper(port)) {
+		port = strings.ToUpper(port)
+	}
+	base, err := penSettingFor(port)
 	if err != nil {
 		return cornerProfile{}, "", err
 	}

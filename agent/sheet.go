@@ -30,8 +30,19 @@ type sheetClip struct {
 }
 
 type pageNumber struct {
-	Number int `json:"number"`
-	Total  int `json:"total"`
+	Number int    `json:"number"`
+	Total  int    `json:"total"`
+	Side   string `json:"side,omitempty"`
+}
+
+func (job *sheetFile) needsPageTurn() bool {
+	if job.Page == nil || job.Page.Number >= job.Page.Total {
+		return false
+	}
+	if job.Page.Side != "" {
+		return job.Page.Side == "right"
+	}
+	return job.Face == "upper" || job.Face == "upright-right"
 }
 
 type sheetFile struct {
@@ -131,6 +142,9 @@ func readSheet(r io.Reader) (*sheetFile, error) {
 	}
 	if job.Page != nil && (job.Version != 2 || job.Page.Number < 1 || job.Page.Number > job.Page.Total) {
 		return nil, errors.New("некорректный номер страницы документа")
+	}
+	if job.Page != nil && !slices.Contains([]string{"", "left", "right"}, job.Page.Side) {
+		return nil, errors.New("неизвестная сторона страницы документа")
 	}
 	if len(job.Strokes) == 0 {
 		return nil, errors.New("в задании нет штрихов")

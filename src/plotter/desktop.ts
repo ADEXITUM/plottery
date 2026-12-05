@@ -3,7 +3,7 @@ import {shallowRef} from 'vue'
 interface PlotterStatus {
   port:string; phase:string; message:string; busy:boolean; bound:boolean; down:boolean
   run:number; simulated:boolean; simulatorLog:string; x:number; y:number; page:number; pages:number; face:string; sent:number; strokes:number
-  jobDigest:string; checked:boolean; returning:boolean; operationLog:string
+  jobDigest:string; checked:boolean; returning:boolean; turnPage:boolean; operationLog:string
 }
 interface Desktop {
   Ports():Promise<PlotterPort[]>

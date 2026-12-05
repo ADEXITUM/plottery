@@ -2,17 +2,19 @@
 import {computed,ref,watch} from 'vue'
 import {desktop,plotter,bridgeError,dismissedPlotterRun} from './desktop'
 const props=defineProps<{compact?:boolean;hideFinished?:boolean}>()
+const emit=defineEmits<{resume:[]}>()
 const s=plotter,observedRun=ref<number>()
 watch(()=>s.value,state=>{if(state?.busy)observedRun.value=state.run},{immediate:true})
 const failed=computed(()=>!!bridgeError.value||s.value?.phase==='error')
 const finished=computed(()=>s.value?.phase==='print'&&!s.value.busy)
 const stopped=computed(()=>s.value?.phase==='stopped'||(s.value?.phase==='previewStopped'||s.value?.phase==='parkStopped'))
 const visible=computed(()=>!!bridgeError.value||(s.value&&dismissedPlotterRun.value!==s.value.run&&(
-  failed.value||s.value.busy||(finished.value&&!props.hideFinished&&(!props.compact||observedRun.value===s.value.run))||(stopped.value&&observedRun.value===s.value.run))))
+  failed.value||s.value.busy||(finished.value&&!props.hideFinished&&(s.value.turnPage||!props.compact||observedRun.value===s.value.run))||(stopped.value&&observedRun.value===s.value.run))))
 function dismiss(){dismissedPlotterRun.value=s.value?.run;bridgeError.value=''}
 const phases:Record<string,string>={connect:'Проверяем подключение',manual:'Плоттер выполняет команду',setup:'Сохраняем настройку',park:'Ручка едет в парковку вверху справа',preview:'Ручка едет к первому штриху',stopping:'Останавливаем плоттер'}
 const title=computed(()=>{
   if(failed.value)return 'Проверьте плоттер'
+  if(finished.value&&s.value?.turnPage)return 'Переверните лист'
   if(finished.value)return 'Страница '+s.value?.page+' готова'
   if(s.value?.phase==='stopped')return 'Печать остановлена'
   if(s.value?.phase==='parkStopped')return 'Возврат в парковку остановлен'
@@ -30,7 +32,11 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
     </div>
     <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="s.sent" :max="s.strokes" aria-label="Передано штрихов"/>
     <p v-if="failed||stopped" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
-    <p v-else-if="finished&&!compact">Контроллер подтвердил парковку. Для следующей печати оставьте каретку на месте.</p>
+    <template v-else-if="finished&&s?.turnPage">
+      <p>Правая страница {{s.page}} готова, ручка в парковке. Уложите новый разворот для страницы {{s.page+1}}. Печать продолжится по вашей команде.</p>
+      <button v-if="compact" class="link-btn" @click="emit('resume')">Вернуться к печати</button>
+    </template>
+    <p v-else-if="finished&&!compact">Ручка поднята и вернулась в парковку.</p>
     <details v-if="!compact&&s?.page&&(finished||s.phase==='print')"><summary>Подробности задания</summary>
       <p>{{s.port==='SIM'?'Симулятор':'Порт '+s.port}} · Страница {{s.page}} из {{s.pages}}{{['upper','upright-right'].includes(s.face)?' · правая':['lower','upright-left'].includes(s.face)?' · левая':''}}</p>
       <p>Передано штрихов {{s.sent}} из {{s.strokes}}<template v-if="finished"> · X{{s.x}} Y{{s.y}} мм</template></p>

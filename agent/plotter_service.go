@@ -10,6 +10,7 @@ import (
 	"math"
 	"os"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strings"
@@ -23,6 +24,11 @@ import (
 const simulatorName = "SIM"
 
 var comName = regexp.MustCompile(`^COM[1-9][0-9]{0,2}$`)
+var macSerialName = regexp.MustCompile(`^/dev/cu\.[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+
+func savedPortName(name string) bool {
+	return comName.MatchString(name) || macSerialName.MatchString(name)
+}
 
 type PlotterStatus struct {
 	Port         string  `json:"port"`
@@ -36,6 +42,7 @@ type PlotterStatus struct {
 	SimulatorLog string  `json:"simulatorLog"`
 	OperationLog string  `json:"operationLog"`
 	Returning    bool    `json:"returning"`
+	TurnPage     bool    `json:"turnPage"`
 	Checked      bool    `json:"checked"`
 	JobDigest    string  `json:"jobDigest"`
 	X            float64 `json:"x"`
@@ -54,15 +61,16 @@ type plotterService struct {
 	done    chan struct{}
 	closing bool
 
-	wire         sync.Mutex // sole owner of the serial protocol, including idle polling
-	port         io.ReadWriteCloser
-	name         string
-	settingsPort string
-	usbID        string
-	identify     func(string) string
-	panel        *manualPanel
-	checked      [32]byte
-	open         func(string) (io.ReadWriteCloser, error)
+	wire           sync.Mutex // sole owner of the serial protocol, including idle polling
+	port           io.ReadWriteCloser
+	name           string
+	settingsPort   string
+	usbID          string
+	identify       func(string) string
+	panel          *manualPanel
+	checked        [32]byte
+	open           func(string) (io.ReadWriteCloser, error)
+	notifyPageTurn func()
 }
 
 type PlotterPort struct {
@@ -76,7 +84,7 @@ func plotterPorts() ([]PlotterPort, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Windows supplies USB identifiers without opening the serial port.
+	// Read USB identifiers without opening a serial session.
 	details, _ := enumerator.GetDetailedPortsList()
 	ports := make(map[string]PlotterPort)
 	for _, p := range details {
@@ -85,6 +93,9 @@ func plotterPorts() ([]PlotterPort, error) {
 	sort.Strings(names)
 	result := make([]PlotterPort, 0, len(names))
 	for _, name := range names {
+		if runtime.GOOS == "darwin" && !macSerialName.MatchString(name) {
+			continue
+		}
 		p := ports[name]
 		p.Name = name
 		result = append(result, p)
@@ -98,7 +109,7 @@ func openPlotter(name string) (io.ReadWriteCloser, error) {
 		port.pos = position{-45, 35, 0}
 		return port, nil
 	}
-	if !comName.MatchString(name) {
+	if !((runtime.GOOS == "windows" && comName.MatchString(name)) || (runtime.GOOS == "darwin" && macSerialName.MatchString(name))) {
 		return nil, errors.New("выберите USB-порт плоттера")
 	}
 	p, err := openController(name)
@@ -121,7 +132,7 @@ func (d *plotterService) paperContact(port, face string, distance *float64) (flo
 	d.mu.Lock()
 	busy := d.done != nil || d.closing
 	d.mu.Unlock()
-	if busy || d.panel == nil || port != d.name || !comName.MatchString(port) || !slices.Contains(paperFaces, face) {
+	if busy || d.panel == nil || port != d.name || !savedPortName(port) || !slices.Contains(paperFaces, face) {
 		return 0, errors.New("выберите подключённый USB-плоттер и текущую страницу")
 	}
 	base, err := penSettingFor(d.settingsPort)
@@ -178,6 +189,7 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 	d.state.Run++
 	d.state.Phase, d.state.Message, d.state.Busy = phase, "", true
 	d.state.Returning = false
+	d.state.TurnPage = false
 	go func() {
 		d.wire.Lock()
 		defer d.wire.Unlock()
@@ -240,8 +252,12 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 			d.panel.s.ctx = context.Background()
 		}
 		d.state.Busy, d.state.Returning, d.state.Message = false, false, message
+		d.state.TurnPage = d.state.Phase == "print" && d.panel != nil && d.panel.job.needsPageTurn()
 		d.logLocked(message)
 		d.publishPosition()
+		if d.state.TurnPage && d.notifyPageTurn != nil {
+			go d.notifyPageTurn()
+		}
 		d.cancel, d.done = nil, nil
 		cancel()
 		close(done)
@@ -404,7 +420,7 @@ func (d *plotterService) connect(name string) error {
 func (d *plotterService) connectWithSettings(name, settingsPort string) error {
 	if settingsPort == "" {
 		settingsPort = name
-	} else if !comName.MatchString(settingsPort) || name == simulatorName {
+	} else if !savedPortName(settingsPort) || name == simulatorName {
 		return errors.New("выберите порт с сохранёнными настройками плоттера")
 	}
 	return d.start("connect", func(ctx context.Context) (string, error) {

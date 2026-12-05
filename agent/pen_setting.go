@@ -59,8 +59,8 @@ func savedPlotterPorts() ([]string, error) {
 		if file.IsDir() || !strings.HasPrefix(name, "btwriter-") || !strings.HasSuffix(name, ".lift-mm") {
 			continue
 		}
-		port := strings.TrimSuffix(strings.TrimPrefix(name, "btwriter-"), ".lift-mm")
-		if comName.MatchString(port) {
+		port, err := url.PathUnescape(strings.TrimSuffix(strings.TrimPrefix(name, "btwriter-"), ".lift-mm"))
+		if err == nil && savedPortName(port) {
 			ports = append(ports, port)
 		}
 	}

@@ -2,7 +2,8 @@
 import {nextTick,onMounted,ref} from 'vue'
 import Icon from '../components/Icon.vue'
 
-const emit=defineEmits<{close:[];paper:[]}>()
+defineProps<{readyToPrint:boolean}>()
+const emit=defineEmits<{close:[];paper:[];print:[]}>()
 const steps=[
   {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Готовую работу можно открыть через «Документ».'},
   {title:'Выберите бумагу и сторону',body:'Во вкладке «Бумага» выберите свою тетрадь или добавьте её по замерам. Укажите, какая страница свободна первой. Красная линия на листе покажет наружный край.',tip:'Для раскладки следующие страницы будут чередоваться автоматически.'},
@@ -49,12 +50,14 @@ onMounted(()=>modal.value?.showModal())
       </svg>
     </div>
     <div class="guide-progress"><span>Шаг {{index+1}} из {{steps.length}}</span><progress aria-label="Шаги знакомства" :value="index+1" :max="steps.length"/></div>
-    <h2 ref="heading" tabindex="-1">{{steps[index].title}}</h2>
-    <p>{{steps[index].body}}</p>
-    <p class="guide-tip">{{steps[index].tip}}</p>
+    <h2 ref="heading" tabindex="-1">{{index===0&&readyToPrint?'Попробуйте первую печать':steps[index].title}}</h2>
+    <p>{{index===0&&readyToPrint?'Текст уже на листе. Перейдите к печати, чтобы выбрать плоттер или попробовать симулятор без USB.':steps[index].body}}</p>
+    <p v-if="index||!readyToPrint" class="guide-tip">{{steps[index].tip}}</p>
     <footer><button v-if="index" class="quiet" @click="turn(index-1)"><Icon name="back"/>Назад</button>
+      <button v-else-if="readyToPrint" class="link-btn" @click="turn(1)">Как настроить бумагу</button>
       <button v-else class="link-btn" @click="emit('close')">Пропустить</button>
-      <button v-if="index+1<steps.length" class="primary" @click="turn(index+1)">Дальше<Icon name="next"/></button>
+      <button v-if="index===0&&readyToPrint" class="primary" @click="emit('print')">Перейти к печати<Icon name="next"/></button>
+      <button v-else-if="index+1<steps.length" class="primary" @click="turn(index+1)">Дальше<Icon name="next"/></button>
       <button v-else class="primary" @click="emit('paper')">Выбрать бумагу<Icon name="next"/></button>
     </footer>
   </dialog>

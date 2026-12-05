@@ -212,10 +212,74 @@ func TestFinishedStrokesDoNotConfirmFailedParking(t *testing.T) {
 	d := &plotterService{}
 	d.open = func(string) (io.ReadWriteCloser, error) { return &rejectReturnMove{newSimulator(), d}, nil }
 	bindSim(t, d)
-	s := settle(t, d, d.page(referenceJob, true))
-	if s.Phase != "error" || s.Bound || s.Sent != s.Strokes || s.Sent == 0 ||
+	right := strings.Replace(referenceJob, `"strokes":`, `"page":{"number":1,"total":2},"strokes":`, 1)
+	s := settle(t, d, d.page(right, true))
+	if s.Phase != "error" || s.TurnPage || s.Bound || s.Sent != s.Strokes || s.Sent == 0 ||
 		!eventsInOrder(s.OperationLog, "Последний штрих", "возврат в парковку не подтверждён") || strings.Contains(s.OperationLog, "Печать завершена") {
 		t.Fatal(s)
+	}
+}
+
+func TestSpreadTurnAfterParking(t *testing.T) {
+	signals := make(chan struct{}, 8)
+	d := &plotterService{open: openPlotter, notifyPageTurn: func() { signals <- struct{}{} }}
+	bindSim(t, d)
+	for _, step := range []struct {
+		face, page  string
+		print, turn bool
+	}{
+		{"lower", `"number":1,"total":3`, true, false},
+		{"upper", `"number":2,"total":3`, false, false},
+		{"upper", `"number":2,"total":3`, true, true},
+		{"lower", `"number":3,"total":3`, true, false},
+		{"upright-right", `"number":1,"total":2`, true, true},
+		{"upper", `"number":2,"total":2`, true, false},
+		{"", `"number":1,"total":2`, true, false},
+		{"", `"number":1,"total":2,"side":"right"`, true, true},
+	} {
+		job := strings.Replace(referenceJob, `"face":"upper"`, `"face":"`+step.face+`","page":{`+step.page+`}`, 1)
+		s := settle(t, d, d.page(job, step.print))
+		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y)) {
+			t.Fatal(step, s)
+		}
+		if step.turn {
+			select {
+			case <-signals:
+			case <-time.After(time.Second):
+				t.Fatal("missing page turn cue", step)
+			}
+		}
+	}
+	select {
+	case <-signals:
+		t.Fatal("unexpected page turn cue")
+	case <-time.After(25 * time.Millisecond):
+	}
+}
+
+func TestMacSerialProfile(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	const port = "/dev/cu.wchusbserial-A10"
+	for _, invalid := range []string{"/dev/tty", "/dev/cu.x/other", "/dev/cu.", "../cu.test", "/dev/cu.x\n"} {
+		if savedPortName(invalid) {
+			t.Fatal("accepted invalid port", invalid)
+		}
+	}
+	base, err := penSettingFor(port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
+	if err = lift.save(-1.5); err != nil {
+		t.Fatal(err)
+	}
+	ports, err := savedPlotterPorts()
+	if err != nil || !slices.Equal(ports, []string{port}) {
+		t.Fatal(ports, err)
+	}
+	_, path, err := loadCorners(port)
+	if err != nil || !strings.Contains(path, "wchusbserial-A10") {
+		t.Fatal(path, err)
 	}
 }
 

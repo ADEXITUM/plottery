@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import {computed,nextTick,onMounted,ref,watch} from 'vue'
-import {desktop,plotter,acceptStatus,type PlotterPort} from './desktop'
+import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {desktop,plotter,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
 import type {BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import PrintStatus from './PrintStatus.vue'
@@ -12,7 +12,7 @@ const speedKey='plottery.print-speed'
 const printSpeed=ref<'standard'|'fast'>(localStorage.getItem(speedKey)==='standard'?'standard':'fast')
 watch(printSpeed,value=>localStorage.setItem(speedKey,value))
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
-const emit=defineEmits<{next:[];done:[];settings:[]}>()
+const emit=defineEmits<{next:[];done:[];settings:[];started:[]}>()
 const sameJob=ref(false),repeat=ref(false)
 watch([()=>props.pages,()=>props.page,()=>props.ready,()=>plotter.value?.jobDigest,()=>plotter.value?.busy],async(_,__,onCleanup)=>{
   let active=true
@@ -66,6 +66,30 @@ onMounted(()=>{void refresh().catch(e=>{error.value=String(e)})})
 function manual(action:'bind'|'close'|'forget'){
   return run(()=>api.Manual(JSON.stringify({action})))
 }
+// The continuation and print buttons can occupy the same pixels on successive pages.
+const changingPage=ref(false)
+let unlockPrint:ReturnType<typeof setTimeout>
+function guardNextClick(){
+  changingPage.value=true
+  clearTimeout(unlockPrint)
+  unlockPrint=setTimeout(()=>{changingPage.value=false},800)
+}
+onBeforeUnmount(()=>clearTimeout(unlockPrint))
+function nextPage(){
+  guardNextClick()
+  dismissedPlotterRun.value=plotter.value?.run
+  emit('next')
+}
+function printPage(event:MouseEvent){
+  if(changingPage.value||event.detail>1)return
+  return run(async()=>{
+    await api.PrintPageAtSpeed(props.makeJob(),printSpeed.value)
+    emit('started')
+  })
+}
+function preventHeldActivation(event:KeyboardEvent){
+  if(event.repeat&&(event.key==='Enter'||event.key===' '))event.preventDefault()
+}
 </script>
 <template>
   <section class="device-workflow" aria-label="Печать страницы">
@@ -98,9 +122,10 @@ function manual(action:'bind'|'close'|'forget'){
         <button class="primary" :disabled="busy" @click="manual('bind')">Запомнить положение</button>
       </template>
       <template v-else-if="finished">
-        <button v-if="page<pages.count" class="primary" @click="emit('next')">К следующей странице</button>
+        <p v-if="page<pages.count&&!plotter.turnPage">{{face==='upright-left'?'Положите правую страницу А4 на сетку, а левую на опору.':side==='left'?'Оставьте разворот на месте для правой страницы.':'Положите следующий лист на стол.'}}</p>
+        <button v-if="page<pages.count" class="primary" @click="nextPage">{{plotter.turnPage?'Лист перевёрнут · к странице '+(page+1):'К странице '+(page+1)}}</button>
         <button v-else class="primary" @click="emit('done')">Готово</button>
-        <button class="text-action" @click="repeat=true">Напечатать ещё раз</button>
+        <button class="text-action" @click="guardNextClick();repeat=true">Напечатать ещё раз</button>
       </template>
       <template v-else-if="!ready">
         <h3>Проверьте размещение</h3><p>{{problem}}</p>
@@ -112,7 +137,7 @@ function manual(action:'bind'|'close'|'forget'){
           <option value="fast">Быстрая · 5000 мм/мин</option><option value="standard">Обычная · 1800 мм/мин</option>
         </select></div>
         <div class="print-actions">
-          <button class="primary" :disabled="busy" @click="run(()=>api.PrintPageAtSpeed(makeJob(),printSpeed))"><Icon name="plot"/>Напечатать страницу {{page}}</button>
+          <button class="primary" :disabled="busy||changingPage" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
           <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>
           <button v-else class="text-action" :disabled="busy" @click="run(()=>api.CheckStart(makeJob()))">{{startLabel}}</button>
         </div>

@@ -115,7 +115,7 @@ func (d *plotterService) restorePosition() (bool, error) {
 	}
 	var saved restingPosition
 	// Version 1 was bound to the former X216 tip reference.
-	if json.Unmarshal(data, &saved) != nil || saved.Version != 2 || len(saved.Table) != 3 || len(saved.Work) != 3 || !comName.MatchString(saved.Port) {
+	if json.Unmarshal(data, &saved) != nil || saved.Version != 2 || len(saved.Table) != 3 || len(saved.Work) != 3 || !savedPortName(saved.Port) {
 		return false, clearRestingPosition()
 	}
 	if saved.USBID != "" || d.usbID != "" {

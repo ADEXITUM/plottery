@@ -6,7 +6,8 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {setTimeout as delay} from 'node:timers/promises'
 
-const exe=fileURLToPath(new URL('../build/Plottery.exe',import.meta.url))
+const mac=process.platform==='darwin'
+const exe=fileURLToPath(new URL(mac?'../build/Plottery.app/Contents/MacOS/Plottery':'../build/Plottery.exe',import.meta.url))
 
 export function desktopPrintPlugin() {
   function attach(server) {
@@ -19,7 +20,7 @@ export function desktopPrintPlugin() {
       }
       const id=randomUUID(),path=join(tmpdir(),'plottery-print-'+id+'.json')
       try {
-        try{await access(exe)}catch{throw Error('Соберите настольное приложение командой build-desktop.cmd.')}
+        try{await access(exe)}catch{throw Error('Соберите настольное приложение командой '+(mac?'sh build-macos.sh':'build-desktop.cmd')+'.')}
         let length=0
         const chunks=[]
         for await(const chunk of req) {

@@ -39,6 +39,24 @@ function showBed(print=false){printing.value=print;bedOpen.value=true}
 const stopObserving=observePlotter()
 onBeforeUnmount(stopObserving)
 const browserPrint=shallowRef<ReturnType<typeof readDocumentFile>>(),browserPage=ref(0)
+const lastPrintSource=shallowRef<ReturnType<typeof readDocumentFile>>()
+let printedEditorRecords=''
+function rememberPrint(source?:ReturnType<typeof readDocumentFile>){
+  lastPrintSource.value=source
+  printedEditorRecords=source?'':JSON.stringify(store.state)
+}
+function resumePrint(){
+  const index=(plotter.value?.page??1)-1
+  const saved=lastPrintSource.value??(printedEditorRecords&&printedEditorRecords!==JSON.stringify(store.state)
+    ?reactive(JSON.parse(printedEditorRecords) as ReturnType<typeof readDocumentFile>):undefined)
+  if(saved){
+    browserPrint.value=saved
+    browserPage.value=index
+  }else{
+    turnPage(index)
+    showBed(true)
+  }
+}
 const browserPages=computed(()=>{
   const r=browserPrint.value
   if(!r)return
@@ -70,7 +88,7 @@ async function printCurrent() {
   try {
     const response=await fetch('/api/desktop-print',{method:'POST',headers:{'Content-Type':'application/json','X-Plottery-Print':'1'},
       body:JSON.stringify({format:'plottery-document',version:1,records:store.state,page:pageIndex.value})})
-    if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Для печати из этой статической копии откройте документ в Plottery.exe через меню «Документ».')
+    if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Для печати из этой копии откройте файл в настольной Plottery через меню «Документ».')
     const result=await response.json()
     if(!response.ok)throw Error(result.error)
     printNotice.value='Страница передана в Plottery. Выберите плоттер в открывшемся окне.'
@@ -274,11 +292,11 @@ async function download(all=false) {
     </div>
     <div v-if="editing" class="document-actions">
       <button class="quiet" @click="showExport"><Icon name="download"/>Экспорт</button>
-      <button class="primary" :disabled="sendingPrint||(!desktop&&!canOutput)" @click="printCurrent"><Icon name="plot"/>{{plotter?.busy?'Ход печати':'Печать на плоттере'}}</button>
+      <button class="primary" :disabled="sendingPrint||(!desktop&&!canOutput)" @click="printCurrent"><Icon name="plot"/>{{plotter?.busy?'Ход печати':pages.count>1?'Печать страницы '+(pageIndex+1):'Печать на плоттере'}}</button>
     </div>
     <button v-else class="quiet" @click="editing=true"><Icon name="back"/>К редактору</button>
   </header>
-  <PrintStatus v-if="desktop&&!bedOpen&&!browserPrint" compact/>
+  <PrintStatus v-if="desktop&&!bedOpen&&!browserPrint" compact @resume="resumePrint"/>
   <p v-if="printProblem" role="alert" class="warning">{{printProblem}}</p>
   <p v-else-if="printNotice||sendingPrint" role="status" class="meta">{{sendingPrint?'Открываем страницу в Plottery…':printNotice}}</p>
   <div class="workspace">
@@ -363,8 +381,8 @@ async function download(all=false) {
     </aside>
   </div>
 </main>
-<BedDialog v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @close="bedOpen=false"/>
-<BedDialog v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @close="browserPrint=undefined"/>
-<StudioGuide v-if="guideOpen&&store.ready" @close="closeGuide" @paper="startWithPaper"/>
+<BedDialog v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @started="rememberPrint()" @close="bedOpen=false"/>
+<BedDialog v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
+<StudioGuide v-if="guideOpen&&store.ready" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();showBed(true)"/>
 <ProfilePanel v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=true"/>
 </template>
