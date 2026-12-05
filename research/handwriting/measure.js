@@ -8,9 +8,9 @@ import {sheetJob} from '../../src/plotter/sheet-job.ts'
 import passageSource from '../../src/handwriting/runtime/passages.js?raw'
 
 const bed={edge:'none',depth:0}, park=[200,30]
-const notebook={format:'notebook',orientation:'portrait',ruling:'grid',notebookSize:{w:163,h:201},
+export const notebook={format:'notebook',orientation:'portrait',ruling:'grid',notebookSize:{w:163,h:201},
   cellGrid:{width:5,height:5,left:4,top:2},firstPageSide:'left',redMarginMm:20,handwritingPercent:55,blocks:[]}
-const texts={
+export const texts={
   letter:blankState().document.text,
   notes:'Измерим путь и время. Запишем значения в таблицу. Средняя скорость равна отношению пути ко времени. Проверим единицы измерения и сравним результат с ответом. Если ошибка повторится, изменим порядок вычислений.',
   technical:'Опыт 3. Длина 125 мм, время 2,5 с. Запись A1 и B2: 125 / 2,5 = 50. Проверка: 50 × 2,5 = 125. Замер 4: 18 мм; замер 5: 23 мм. Результат повторить 2 раза.',
@@ -170,7 +170,8 @@ export function runCase(doc,profile,mode='base',observePage){
       host.setAttribute('transform',sheetTransform(sheet,place))
       const adjusted={...pages,flow:idx=>{
         const flow=pages.flow(idx,true)
-        editMarks(flow,pages.pageLines(idx),doc.text,mode)
+        if(typeof mode==='function')mode(flow,pages.pageLines(idx),doc.text)
+        else editMarks(flow,pages.pageLines(idx),doc.text,mode)
         return flow
       }}
       setPlotterInk(host,adjusted,i)
