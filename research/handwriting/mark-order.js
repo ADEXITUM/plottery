@@ -90,7 +90,7 @@ export function compareMarkOrder(doc,profile){
     if(winner){selected=winner;selectedWords++}
   }
   record('select-per-word',best)
-  return {selectedWords,rows}
+  return {pages:baseline.pages,selectedWords,rows}
 }
 
 export function wordExamples(){
