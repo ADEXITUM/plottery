@@ -231,6 +231,27 @@ test('document handwriting size reflows words and pages without changing text or
   assert.deepEqual(typeset({...doc,handwritingPercent:0},hand).writing,normal.writing)
 })
 
+test('a one-cell shift away from the fold wraps right-page lines before the bed limit',async()=>{
+  const {firstLineOnRuler}=await vite.ssrLoadModule('/src/plotter/bed.ts')
+  const text='Письмо у реки. '.repeat(140)
+  const doc={format:'notebook',orientation:'portrait',ruling:'grid',firstPageSide:'right',notebookSize:{w:163,h:201},
+    cellGrid:{width:5,height:5,left:4,top:2},redMarginMm:20,text,blocks:[],printOffsets:{left:{x:3.5,y:-2.5}}}
+  const old=typeset(doc,hand)
+  const shifted=typeset({...doc,printOffsets:{...doc.printOffsets,right:{x:5,y:0}}},hand)
+  const right=shifted.paper(0),previous=old.paper(0)
+  assert.equal(right.margins.left,previous.margins.left)
+  assert.equal(right.margins.right,previous.margins.right+5)
+  assert.deepEqual(shifted.paper(1).margins,old.paper(1).margins)
+  assert.ok(shifted.writing.some((line,i)=>line.offsets.at(-1)!==old.writing[i]?.offsets.at(-1)))
+  for(const line of shifted.writing.filter(l=>l.page%2===0)){
+    const end=firstLineOnRuler(size(right),right.bedPlacement,{x:line.xs.at(-1)+5,y:line.y})
+    assert.ok(end.y>22.08)
+  }
+  assert.equal(Array.from({length:shifted.count},(_,i)=>shifted.text(i)).join(''),text)
+  const oversized=typeset({...doc,printOffsets:{right:{x:400,y:0}}},hand)
+  assert.match(oversized.paper(0).placementIssue,/поправки/)
+})
+
 test('saved notebook measurements stay fixed across page choices and manual documents keep their own copy',async()=>{
   const {applyPaper,snapshotPaper,selectedNotebook,setTextMargins}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
   const {placeSpread}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')

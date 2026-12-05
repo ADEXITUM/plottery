@@ -1,5 +1,5 @@
 import type {BedProfile,LetterDocument} from '../data/model'
-import {frameInsets,notebookGrid,lastCell,notebookSide,pageGrid,redMargin,notebookSize,rulingStep,size} from '../data/notebook-paper'
+import {frameInsets,notebookGrid,lastCell,notebookSide,pageGrid,printOffset,redMargin,notebookSize,rulingStep,size} from '../data/notebook-paper'
 import {bed,fitMargins,freeArea,spreadPage} from './bed'
 import {paperMargins} from '../rendering/margins'
 
@@ -47,8 +47,14 @@ export function paperForPage(doc:LetterDocument,index:number,bedProfile:BedProfi
   paper.margins={left:Math.max(left,frame.left,side==='left'?outer:0),right:Math.max(right,frame.right,side==='right'?outer:0),
     top:Math.max(top,frame.top),bottom:Math.max(bottom,frame.bottom)}
   if(paper.bedPlacement) {
-    const reach=fitMargins({w,h},paper.bedPlacement,freeArea(bedProfile),paper.margins)
-    if(!reach)paper.placementIssue='Уложите страницу в рабочей зоне плоттера.'
+    // Wrap before applying the physical shift so line endings still clear the bed and printed borders.
+    const dx=printOffset(paper,side).x
+    const limits=dx?{...paper.margins,
+      left:Math.max(paper.margins.left,Math.max(1,frame.left,side==='left'?outer:0)-dx),
+      right:Math.max(paper.margins.right,Math.max(1,frame.right,side==='right'?outer:0)+dx)
+    }:paper.margins
+    const reach=fitMargins({w,h},paper.bedPlacement,freeArea(bedProfile),limits,dx)
+    if(!reach)paper.placementIssue=dx?'После поправки недостаточно места для строки. Уменьшите поправку печати или измените укладку.':'Уложите страницу в рабочей зоне плоттера.'
     else if(!gridPaper)paper.margins=reach
     else {
       const g=pageGrid(paper)!

@@ -115,14 +115,14 @@ export function contains(outer:Rect,inner:Rect) {
 export function overlaps(a:Rect,b:Rect) {
   return a.x<=b.x+b.w && b.x<=a.x+a.w && a.y<=b.y+b.h && b.y<=a.y+a.h
 }
-export function fitMargins(sheet:Size,p:BedPlacement,free:Rect,current:PaperMargins):PaperMargins|undefined {
+export function fitMargins(sheet:Size,p:BedPlacement,free:Rect,current:PaperMargins,printShiftX=0):PaperMargins|undefined {
   // One further millimetre inside the marked limits keeps the nominal text
   // area away from the clip. Free objects are checked against the actual ink.
   const x=free.x+1-p.x,y=free.y+1-p.y,w=free.w-2,h=free.h-2
   const rect=p.rotated&&p.turn==='left'?{x:sheet.w-y-h,y:x,w:h,h:w}:p.rotated?{x:y,y:sheet.h-x-w,w:h,h:w}:{x,y,w,h}
   const m={
-    left:Math.max(current.left,Math.ceil(rect.x)),top:Math.max(current.top,Math.ceil(rect.y)),
-    right:Math.max(current.right,Math.ceil(sheet.w-rect.x-rect.w)),
+    left:Math.max(current.left,Math.ceil(rect.x-printShiftX)),top:Math.max(current.top,Math.ceil(rect.y)),
+    right:Math.max(current.right,Math.ceil(sheet.w-rect.x-rect.w+printShiftX)),
     bottom:Math.max(current.bottom,Math.ceil(sheet.h-rect.y-rect.h))
   }
   if(sheet.w-m.left-m.right>=24&&sheet.h-m.top-m.bottom>=lineBoxHeight) return m
