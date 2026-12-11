@@ -1,4 +1,4 @@
-import type {BedPlacement,BedProfile,GridDirection,PaperMargins,PointMm} from '../data/model'
+import type {BedPlacement,BedProfile,GridDirection,LetterDocument,PaperMargins,PointMm} from '../data/model'
 import type {PagePaper} from './notebook-layout'
 import {frameInsets,notebookRedField} from '../data/notebook-paper'
 import {ascender,lineBoxHeight} from '../rendering/margins'
@@ -11,6 +11,15 @@ export const notebookStart={x:25,y:model.tipTop+3}
 export const notebookPlacement={x:30,y:0,rotated:false,anchor:'firstLine'} as const
 export const notebookRedLineX=160
 export const topReach=model.tipTop
+// A4 against the lower housing: the top edge is at Y11–12, with 13 mm before ink reaches the paper.
+export const a4BodyPlacement={x:0,y:11.5,rotated:false} as const
+export const a4GridPlacement={x:0,y:0,rotated:false} as const
+export function paperTopReach(format?:LetterDocument['format']) {
+  return format==='a4'?a4BodyPlacement.y+13:topReach
+}
+export function isA4BodyPlacement(p:BedPlacement) {
+  return !p.rotated&&p.x===a4BodyPlacement.x&&p.y===a4BodyPlacement.y
+}
 export const upperRightStop:PointMm={x:model.tipRight,y:model.tipTop}
 export const upperRightPark:PointMm={x:200,y:30}
 // The optional corner-relative SVG uses the tip at the upper-left limit.
@@ -39,10 +48,10 @@ export function observeDirection(profile:BedProfile,axis:'x'|'y',direction:GridD
   return {...profile,axes}
 }
 
-export function freeArea(profile:BedProfile):Rect {
+export function freeArea(profile:BedProfile,inkTop=topReach):Rect {
   const {edge,depth}=profile
   const left=edge==='left'?Math.max(stand.w,depth):stand.w
-  const top=edge==='top'?Math.max(topReach,depth):topReach
+  const top=edge==='top'?Math.max(inkTop,depth):inkTop
   return {
     x:left,y:top,
     w:bed.w-left-(edge==='right'?depth:0),
@@ -61,7 +70,8 @@ export function placementProblem(bounds:Rect|undefined,sheet:Size,placement:BedP
   if(field&&field.width>0&&(field.side==='left'?bounds.x<=field.x+.19:bounds.x+bounds.w>=field.x-.19))
     return 'Штрихи заходят на красное поле тетради. Проверьте ширину поля и положение надписей или рисунков.'
   const area=onBed(bounds,sheet,placement)
-  if(area.y<=topReach+.08) return 'Штрихи попали в верхнюю слепую зону стола. Сдвиньте их ниже Y'+topReach+'.'
+  const inkTop=paperTopReach(page?.format)
+  if(area.y<=inkTop+.08) return 'Штрихи попали в верхнюю слепую зону стола. Сдвиньте их ниже Y'+inkTop+'.'
   if(!contains({x:0,y:0,...bed},area)) return 'Границы штрихов выходят за сетку.'
   if(area.x<=stand.w+.08) return 'Штрихи попали в левую слепую зону. Сдвиньте их правее '+stand.w+' мм по сетке.'
   const clip=clampStrip(profile)
@@ -115,11 +125,22 @@ export function contains(outer:Rect,inner:Rect) {
 export function overlaps(a:Rect,b:Rect) {
   return a.x<=b.x+b.w && b.x<=a.x+a.w && a.y<=b.y+b.h && b.y<=a.y+a.h
 }
+function onPage(r:Rect,sheet:Size,p:BedPlacement):Rect {
+  const x=r.x-p.x,y=r.y-p.y
+  if(!p.rotated)return {...r,x,y}
+  return p.turn==='left'?{x:sheet.w-y-r.h,y:x,w:r.h,h:r.w}:{x:y,y:sheet.h-x-r.w,w:r.h,h:r.w}
+}
+
+export function printableArea(sheet:Size,p:BedPlacement,profile:BedProfile,inkTop=topReach):Rect {
+  const r=onPage(freeArea(profile,inkTop),sheet,p)
+  const x=Math.max(0,Math.min(sheet.w,r.x)),y=Math.max(0,Math.min(sheet.h,r.y))
+  return {x,y,w:Math.max(0,Math.min(sheet.w,r.x+r.w)-x),h:Math.max(0,Math.min(sheet.h,r.y+r.h)-y)}
+}
+
 export function fitMargins(sheet:Size,p:BedPlacement,free:Rect,current:PaperMargins,printShiftX=0):PaperMargins|undefined {
   // One further millimetre inside the marked limits keeps the nominal text
   // area away from the clip. Free objects are checked against the actual ink.
-  const x=free.x+1-p.x,y=free.y+1-p.y,w=free.w-2,h=free.h-2
-  const rect=p.rotated&&p.turn==='left'?{x:sheet.w-y-h,y:x,w:h,h:w}:p.rotated?{x:y,y:sheet.h-x-w,w:h,h:w}:{x,y,w,h}
+  const rect=onPage({x:free.x+1,y:free.y+1,w:free.w-2,h:free.h-2},sheet,p)
   const m={
     left:Math.max(current.left,Math.ceil(rect.x-printShiftX)),top:Math.max(current.top,Math.ceil(rect.y)),
     right:Math.max(current.right,Math.ceil(sheet.w-rect.x-rect.w+printShiftX)),

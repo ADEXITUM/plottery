@@ -76,14 +76,19 @@ func (app *Desktop) TakeBrowserPrint() string {
 func (app *Desktop) Connect(port, settingsPort string) error {
 	return app.driver.connectWithSettings(port, settingsPort)
 }
-func (app *Desktop) Status() PlotterStatus       { return app.driver.status() }
-func (app *Desktop) Manual(request string) error { return app.driver.manual(request) }
+func (app *Desktop) Status() PlotterStatus           { return app.driver.status() }
+func (app *Desktop) Manual(request string) error     { return app.driver.manual(request) }
+func (app *Desktop) ProbePenLift(lift float64) error { return app.driver.probePenLift(lift) }
+func (app *Desktop) SavePenLift(lift float64) error  { return app.driver.savePenLift(lift) }
 func (app *Desktop) PaperContact(port, face string) (float64, error) {
 	return app.driver.paperContact(port, face, nil)
 }
 func (app *Desktop) SavePaperContact(port, face string, distance float64) error {
 	_, err := app.driver.paperContact(port, face, &distance)
 	return err
+}
+func (app *Desktop) ProbePaperContact(probe string, distance float64) error {
+	return app.driver.probePaperContact(probe, distance)
 }
 func (app *Desktop) Park(edge string, depth float64) error {
 	return app.driver.park(sheetClip{Edge: edge, Depth: depth})

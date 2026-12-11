@@ -1,0 +1,68 @@
+{
+  "format": "plottery-document",
+  "version": 1,
+  "records": {
+    "document": {
+      "title": "Контрольный лист A4",
+      "text": "",
+      "format": "a4",
+      "orientation": "portrait",
+      "ruling": "plain",
+      "ink": "blue",
+      "strength": 52,
+      "scanSeed": 17,
+      "bedPlacement": {"x": 0, "y": 11.5, "rotated": false},
+      "blocks": [
+        {
+          "id": "a4-reference-marks",
+          "kind": "sketch",
+          "mode": "front",
+          "after": null,
+          "position": {"page": 0, "x": 12.35294117647059, "y": 32.35294117647059},
+          "width": 195.2941176470588,
+          "height": 255.2941176470588,
+          "drawing": {
+            "source": "image",
+            "width": 188,
+            "height": 248,
+            "strokes": [
+              [[4, 4], [8, 4]],
+              [[0, 4], [4, 4]],
+              [[4, 0], [4, 8]],
+              [[180, 4], [188, 4]],
+              [[184, 0], [184, 8]],
+              [[90, 124], [98, 124]],
+              [[94, 120], [94, 128]],
+              [[0, 244], [8, 244]],
+              [[4, 240], [4, 248]],
+              [[180, 244], [188, 244]],
+              [[184, 240], [184, 248]],
+              [[14, 114], [174, 114]]
+            ]
+          }
+        }
+      ]
+    },
+    "handwriting": {
+      "hand": {
+        "family": "round",
+        "slant": 8,
+        "joins": 95,
+        "roughness": 18,
+        "spacing": 15,
+        "size": 100,
+        "seed": 17,
+        "forms": {},
+        "locked": []
+      },
+      "notebook": {"text": "", "letters": {}},
+      "passages": {"ru": 0, "en": 0}
+    },
+    "user": {
+      "name": "",
+      "theme": "apricot",
+      "onboarded": true,
+      "bed": {"edge": "none", "depth": 0, "clampConfigured": true}
+    }
+  }
+}

@@ -23,7 +23,7 @@ function save() {
 <template>
   <details class="paper-section"><summary>Поправка печати</summary>
     <form class="paper-section-body" @submit.prevent="save">
-      <p>{{side==='left'?'Левая':'Правая'}} страница{{profile?' · '+profile.name:''}}. Направления указаны как при чтении тетради. Для сдвига влево или вниз введите число с минусом.</p>
+      <p>{{side==='left'?'Левая':'Правая'}} страница{{profile?' · '+profile.name:''}}. Смотрите как при чтении. Влево и вниз — со знаком минус.</p>
       <div class="dimension-pair">
         <label class="field">Вправо по странице, мм<input v-model.number="right" type="number" step=".1" required @input="saved=false"></label>
         <label class="field">Вверх по странице, мм<input v-model.number="up" type="number" step=".1" required @input="saved=false"></label>

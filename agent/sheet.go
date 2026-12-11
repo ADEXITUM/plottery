@@ -50,6 +50,7 @@ type sheetFile struct {
 	Device       string        `json:"device"`
 	Space        string        `json:"space"`
 	Clip         sheetClip     `json:"clip"`
+	InkTop       float64       `json:"inkTop,omitempty"`
 	Paper        []gridPoint   `json:"paper,omitempty"` // opposite corners on the bed grid (v2)
 	Home         *gridPoint    `json:"home,omitempty"`
 	Face         string        `json:"face,omitempty"`
@@ -122,51 +123,62 @@ func readSheet(r io.Reader) (*sheetFile, error) {
 	if err = decoder.Decode(new(any)); err != io.EOF {
 		return nil, errors.New("лишние данные в файле задания")
 	}
+	if err := job.validate(); err != nil {
+		return nil, err
+	}
+	return &job, nil
+}
+
+func (job *sheetFile) validate() error {
 	if (job.Version != 1 && job.Version != 2) || job.Space != "grid-mm-right-down" || job.Device != "BtWriter" {
-		return nil, errors.New("требуется задание Plottery v1 или v2 для этого плоттера")
+		return errors.New("требуется задание Plottery v1 или v2 для этого плоттера")
 	}
 	if job.Version == 2 || job.Paper != nil {
 		if len(job.Paper) != 2 || job.Paper[1].X <= job.Paper[0].X || job.Paper[1].Y <= job.Paper[0].Y {
-			return nil, errors.New("не заданы два противоположных угла листа по сетке")
+			return errors.New("не заданы два противоположных угла листа по сетке")
 		}
 	}
 	if err := job.Clip.validate(); err != nil {
-		return nil, err
+		return err
 	}
+	if job.InkTop != 0 && (job.Version != 2 || job.InkTop < modelBed.TipTop || job.InkTop >= float64(modelBed.GridHeight)) {
+		return errors.New("некорректная верхняя граница хода пера для листа")
+	}
+	inkTop := math.Max(job.InkTop, modelBed.TipTop)
 	points := 0
 	if job.Home != nil && (job.Version != 2 || !job.Clip.allows(*job.Home)) {
-		return nil, errors.New("парковка вне доступной зоны стола")
+		return errors.New("парковка вне доступной зоны стола")
 	}
 	if job.Face != "" && (job.Version != 2 || !slices.Contains(paperFaces, job.Face)) {
-		return nil, errors.New("неизвестная сторона разворота")
+		return errors.New("неизвестная сторона разворота")
 	}
 	if job.Page != nil && (job.Version != 2 || job.Page.Number < 1 || job.Page.Number > job.Page.Total) {
-		return nil, errors.New("некорректный номер страницы документа")
+		return errors.New("некорректный номер страницы документа")
 	}
 	if job.Page != nil && !slices.Contains([]string{"", "left", "right"}, job.Page.Side) {
-		return nil, errors.New("неизвестная сторона страницы документа")
+		return errors.New("неизвестная сторона страницы документа")
 	}
 	if len(job.Strokes) == 0 {
-		return nil, errors.New("в задании нет штрихов")
+		return errors.New("в задании нет штрихов")
 	}
 	for i, line := range job.Strokes {
 		points += len(line)
 		if len(line) == 0 || points > 100000 {
-			return nil, errors.New("пустой штрих или более 100 000 точек")
+			return errors.New("пустой штрих или более 100 000 точек")
 		}
 		for _, p := range line {
-			if p.Y <= modelBed.TipTop+tolerance {
-				return nil, fmt.Errorf("штрих %d на Y %.2f мм попал в верхнюю слепую зону до Y%g", i+1, p.Y, modelBed.TipTop)
+			if p.Y <= inkTop+tolerance {
+				return fmt.Errorf("штрих %d на Y %.2f мм попал в верхнюю слепую зону до Y%g", i+1, p.Y, inkTop)
 			}
 			if !job.onPaper(p) {
-				return nil, fmt.Errorf("штрих %d: точка %.3f, %.3f мм выходит за край листа", i+1, p.X, p.Y)
+				return fmt.Errorf("штрих %d: точка %.3f, %.3f мм выходит за край листа", i+1, p.X, p.Y)
 			}
 			if !job.Clip.allows(p) {
-				return nil, fmt.Errorf("штрих %d: точка %.3f, %.3f мм вне свободной зоны стола", i+1, p.X, p.Y)
+				return fmt.Errorf("штрих %d: точка %.3f, %.3f мм вне свободной зоны стола", i+1, p.X, p.Y)
 			}
 		}
 	}
-	return &job, nil
+	return nil
 }
 
 type sheetOrigin struct {

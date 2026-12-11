@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -283,6 +284,106 @@ func TestMacSerialProfile(t *testing.T) {
 	}
 }
 
+func TestDesktopCalibratesPenFromFreshProfile(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	const name = "COM12"
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	if s := settle(t, d, d.connect(name)); s.LiftReady || s.Bound {
+		t.Fatal(s)
+	}
+	settle(t, d, d.manual(referenceTR))
+	start := d.panel.s.current
+	if s := settle(t, d, d.savePenLift(-1.5)); s.LiftReady || s.Phase != "error" {
+		t.Fatal("saved untested lift", s)
+	}
+	if s := settle(t, d, d.probePenLift(-1.5)); s.LiftReady || s.LiftTrial != -1.5 {
+		t.Fatal("probe was saved before confirmation", s)
+	}
+	if s := settle(t, d, d.probePenLift(1.5)); s.LiftTrial != 1.5 {
+		t.Fatal(s)
+	}
+	up, down := start, start
+	up[2], down[2] = start[2]+1.5, start[2]-1.5
+	if !slices.Equal(port.moves, []position{down, start, up, start}) {
+		t.Fatal("probe must return at the same XY after each trial", port.moves)
+	}
+	if s := settle(t, d, d.savePenLift(-1.5)); s.LiftReady || s.Phase != "error" {
+		t.Fatal("confirmation accepted a superseded trial", s)
+	}
+	base, err := penSettingFor(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := base.forFace("lower").save(2); err != nil {
+		t.Fatal(err)
+	}
+	if s := settle(t, d, d.savePenLift(1.5)); !s.LiftReady || s.LiftTrial != 0 || s.Down {
+		t.Fatal(s)
+	}
+	if v, err := base.forFace("lower").load(); err != nil || v != 0 {
+		t.Fatal("incompatible contact was retained", v, err)
+	}
+	before := len(port.moves)
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "error" || len(port.moves) != before {
+		t.Fatal("print started without paper contact", s)
+	}
+	distance := 2.0
+	if _, err := d.paperContact(name, "upper", &distance); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := base.forFace("upper").load(); err != nil || v != -distance || len(port.moves) != before {
+		t.Fatal("contact must use the opposite direction and avoid motion", v, err)
+	}
+	if s := settle(t, d, d.page(referenceJob, false)); !s.Checked || s.Down {
+		t.Fatal(s)
+	}
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y {
+		t.Fatal(s)
+	}
+}
+
+type liftProbePort struct {
+	*simulatedPort
+	started chan struct{}
+}
+
+func (p *liftProbePort) Write(b []byte) (int, error) {
+	n, err := p.simulatedPort.Write(b)
+	if err == nil && strings.Contains(string(b), "G1 ") {
+		select {
+		case p.started <- struct{}{}:
+		default:
+		}
+	}
+	return n, err
+}
+
+func TestDesktopStoppedLiftDiscardsTrialAndReference(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	port := &liftProbePort{simulatedPort: newSimulator(), started: make(chan struct{}, 1)}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.manual(referenceTR))
+	if err := d.probePenLift(-1.5); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-port.started:
+	case <-time.After(3 * time.Second):
+		t.Fatal("probe did not begin")
+	}
+	d.stopMotion()
+	if s := settle(t, d, nil); s.Phase != "liftStopped" || s.LiftReady || s.LiftTrial != 0 || s.Bound || s.Port != "" {
+		t.Fatal(s)
+	}
+	if file, _ := restingFile(); file == "" {
+		t.Fatal("missing test settings directory")
+	} else if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("interrupted probe left a rest position", err)
+	}
+}
+
 func (p *recordingPort) Write(b []byte) (int, error) {
 	n, err := p.simulatedPort.Write(b)
 	if err == nil && strings.Contains(string(b), "G1 ") {
@@ -431,6 +532,50 @@ func TestDesktopStopOnlyActiveMotion(t *testing.T) {
 }
 
 const referenceJob = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","strokes":[[[45,50],[46,55]]]}`
+
+func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
+	t.Setenv("LOCALAPPDATA", t.TempDir())
+	base, _ := penSettingFor("COM12")
+	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
+	if err := lift.save(-1); err != nil {
+		t.Fatal(err)
+	}
+	port := &recordingPort{simulatedPort: newSimulator()}
+	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.manual(`{"action":"bind"}`))
+	const geometry = `,"paper":[[0,11.5],[210,308.5]],"inkTop":24.5,"clip":{"edge":"none","depth":0}}`
+	if err := d.probePaperContact(`{"center":[8.5,280]`+geometry, 1.4); err == nil || len(port.moves) != 0 {
+		t.Fatal("accepted a circle extending outside pen reach", err, port.moves)
+	}
+	if err := d.probePaperContact(`{"center":[13,25]`+geometry, 1.4); err == nil || len(port.moves) != 0 {
+		t.Fatal("accepted a circle inside the measured A4 blind strip", err, port.moves)
+	}
+	const probe = `{"center":[13,295]` + geometry
+	start := d.panel.origin
+	status := settle(t, d, d.probePaperContact(probe, 1.4))
+	if status.Phase != "contact" || !status.Bound || status.Down || status.TurnPage ||
+		status.X != desktopPark.X || status.Y != desktopPark.Y || port.pos != start.target(desktopPark, 0) {
+		t.Fatal(status, port.pos)
+	}
+	center := start.target(gridPoint{13, 295}, 1.4)
+	var ink []position
+	for _, move := range port.moves {
+		if move[2] != center[2] {
+			continue
+		}
+		if radius := math.Hypot(move[0]-center[0], move[1]-center[1]); math.Abs(radius-1) > .002 {
+			t.Fatal("unexpected move with pen down", move)
+		}
+		ink = append(ink, move)
+	}
+	if len(ink) != 17 || ink[0] != ink[len(ink)-1] {
+		t.Fatal("circle did not close", ink)
+	}
+	if loose, err := d.paperContact("COM12", "", nil); err != nil || loose != 0 {
+		t.Fatal("trial must not save a contact measurement", loose, err)
+	}
+}
 
 func TestUprightNotebookContactAndOldPosition(t *testing.T) {
 	t.Setenv("LOCALAPPDATA", t.TempDir())

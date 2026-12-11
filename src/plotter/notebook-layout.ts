@@ -1,6 +1,6 @@
 import type {BedProfile,LetterDocument} from '../data/model'
 import {frameInsets,notebookGrid,lastCell,notebookSide,pageGrid,printOffset,redMargin,notebookSize,rulingStep,size} from '../data/notebook-paper'
-import {bed,fitMargins,freeArea,spreadPage} from './bed'
+import {a4BodyPlacement,bed,centered,fitMargins,freeArea,paperTopReach,spreadPage} from './bed'
 import {paperMargins} from '../rendering/margins'
 
 type Spread=NonNullable<LetterDocument['spread']>
@@ -11,12 +11,11 @@ const housingBottomY=bed.h+10.5
 // Each page gets its own dimensions, ruling, red line and physical transform.
 // The document and its named notebook profile keep the original measurements.
 export function paperForPage(doc:LetterDocument,index:number,bedProfile:BedProfile):PagePaper {
-  if(doc.format==='a4'&&doc.orientation==='portrait') {
-    const {w,h}=size(doc),placement=doc.bedPlacement??{x:0,y:0,rotated:false}
-    const margins=fitMargins({w,h},placement,freeArea(bedProfile),paperMargins(doc,w,h))
-    return {...doc,bedPlacement:placement,margins:margins??doc.margins,placementIssue:margins?undefined:'Лист не помещается в рабочей зоне.'}
+  if(doc.format!=='notebook') {
+    const sheet=size(doc),placement=doc.bedPlacement??(doc.format==='a4'&&doc.orientation==='portrait'?{...a4BodyPlacement}:centered(sheet))
+    const margins=fitMargins(sheet,placement,freeArea(bedProfile,paperTopReach(doc.format)),paperMargins(doc,sheet.w,sheet.h))
+    return {...doc,bedPlacement:placement,margins:margins??doc.margins,placementIssue:margins?undefined:'Укладка и поля оставляют слишком мало места для строки.'}
   }
-  if(doc.format!=='notebook')return doc
   const side=notebookSide(doc,index),face=side==='left'?'lower':'upper'
   const paper:PagePaper={...doc,firstPageSide:side}
   if(doc.notebookLayout==='upright') {
@@ -37,7 +36,7 @@ export function paperForPage(doc:LetterDocument,index:number,bedProfile:BedProfi
   if(!paper.spread && index%2) [left,right]=[right,left]
   if(gridPaper) {
     const measured=notebookGrid(doc)
-    paper.cellGrid={...measured,left:side==='left'?measured.left:lastCell(notebookSize(paper).w-frame.left-frame.right,measured.left,measured.width)}
+    paper.cellGrid={...measured,left:side==='left'?measured.left:lastCell(notebookSize(paper).w-frame.left-frame.right,measured.right??measured.left,measured.width)}
     const g=pageGrid(paper)!
     left=Math.max(left,g.left);right=Math.max(right,frame.right+lastCell(w-frame.right,g.left,g.width))
     top=g.top

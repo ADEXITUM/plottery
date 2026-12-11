@@ -3,6 +3,11 @@ import { defineStore } from 'pinia'
 import { blankState, type Records } from './model'
 import { ids, installLocalDocument, localRepository, type Repository } from './repository'
 
+function replaceRecord<T extends object>(record:T,value:T) {
+  for(const key of Object.keys(record))Reflect.deleteProperty(record,key)
+  Object.assign(record,value)
+}
+
 export const useStudio = defineStore('studio',()=>{
   const state=reactive(blankState())
   const drawings=computed(()=>window.PocherkStrokes.compile(state.handwriting.notebook.letters))
@@ -39,11 +44,14 @@ export const useStudio = defineStore('studio',()=>{
     for(const p of records.user.notebooks??[])notebooks.set(p.id,p)
     const next={...records,user:{...records.user,notebooks:[...notebooks.values()]}}
     installLocalDocument(next)
-    for(const kind of keys) {
-      for(const k of Object.keys(state[kind]))Reflect.deleteProperty(state[kind],k)
-      Object.assign(state[kind],next[kind])
-    }
+    for(const kind of keys)replaceRecord(state[kind],next[kind])
     saveError.value=''
   }
-  return {state,drawings,activeDrawings,saveError,ready,start,openDocument}
+  function newDocument() {
+    const document={...blankState().document,title:'',text:''}
+    installLocalDocument({...state,document})
+    replaceRecord(state.document,document)
+    saveError.value=''
+  }
+  return {state,drawings,activeDrawings,saveError,ready,start,openDocument,newDocument}
 })

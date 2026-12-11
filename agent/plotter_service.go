@@ -44,6 +44,8 @@ type PlotterStatus struct {
 	Returning    bool    `json:"returning"`
 	TurnPage     bool    `json:"turnPage"`
 	Checked      bool    `json:"checked"`
+	LiftReady    bool    `json:"liftReady"`
+	LiftTrial    float64 `json:"liftTrial"`
 	JobDigest    string  `json:"jobDigest"`
 	X            float64 `json:"x"`
 	Y            float64 `json:"y"`
@@ -69,6 +71,8 @@ type plotterService struct {
 	identify       func(string) string
 	panel          *manualPanel
 	checked        [32]byte
+	liftReady      bool
+	liftTrial      float64
 	open           func(string) (io.ReadWriteCloser, error)
 	notifyPageTurn func()
 }
@@ -140,19 +144,25 @@ func (d *plotterService) paperContact(port, face string, distance *float64) (flo
 		return 0, err
 	}
 	setting := base.forFace(face)
+	lift, err := d.panel.s.liftSetting.load()
 	if distance == nil {
+		if err != nil || lift == 0 || math.Abs(lift) > 5 {
+			return 0, err
+		}
 		saved, err := setting.load()
+		if saved*lift >= 0 {
+			return 0, err
+		}
 		return math.Abs(saved), err
 	}
 	if math.IsNaN(*distance) || *distance < .1 || *distance > 10 {
 		return 0, errors.New("укажите ход касания от 0,1 до 10 мм")
 	}
-	lift, err := d.panel.s.liftSetting.load()
 	if err != nil {
 		return 0, err
 	}
 	if lift == 0 || math.Abs(lift) > 5 {
-		return 0, errors.New("сначала проверьте дополнительный подъём ручки в настройке пера агента или выберите настройки прежнего USB-порта")
+		return 0, errors.New("сначала проверьте подъём ручки на этапе «Плоттер»")
 	}
 	return *distance, setting.save(math.Copysign(*distance, -lift))
 }
@@ -162,6 +172,7 @@ func (d *plotterService) release() {
 		_ = d.port.Close()
 	}
 	d.name, d.settingsPort, d.usbID, d.port, d.panel, d.checked = "", "", "", nil, nil, [32]byte{}
+	d.liftReady, d.liftTrial = false, 0
 }
 func (d *plotterService) publishPosition() {
 	d.state.Port = d.name
@@ -170,6 +181,7 @@ func (d *plotterService) publishPosition() {
 	d.state.Down = p != nil && p.bound && p.down
 
 	d.state.Checked = p != nil && d.checked != ([32]byte{})
+	d.state.LiftReady, d.state.LiftTrial = d.liftReady, d.liftTrial
 	d.state.X, d.state.Y = 0, 0
 	if d.state.Bound {
 		d.state.X, d.state.Y = p.at.X, p.at.Y
@@ -193,6 +205,9 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 	go func() {
 		d.wire.Lock()
 		defer d.wire.Unlock()
+		if phase != "setup" {
+			d.liftTrial = 0
+		}
 		if d.panel != nil {
 			d.panel.s.ctx = ctx
 		}
@@ -211,7 +226,7 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 				frozen, haltErr := d.halt()
 				if haltErr != nil {
 					err = fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr)
-				} else if cleanCancel && motion && frozen != nil && d.panel.bound {
+				} else if cleanCancel && motion && phase != "lift" && frozen != nil && d.panel.bound {
 					kept = d.recoverStop(*frozen)
 					if kept {
 						err = d.rememberPosition()
@@ -233,6 +248,10 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 				d.state.Phase, message = "parkStopped", "Возврат в парковку остановлен."
 			case "preview":
 				d.state.Phase, message = "previewStopped", "Переезд к первому штриху остановлен."
+			case "lift":
+				d.state.Phase, message = "liftStopped", "Проба подъёма остановлена. Проверьте высоту ручки перед новой привязкой."
+			case "contact":
+				d.state.Phase, message = "contactStopped", "Проба касания остановлена."
 			default:
 				d.state.Phase, message = "cancelled", "Подключение закрыто."
 			}
@@ -402,7 +421,9 @@ func (d *plotterService) logLocked(message string) {
 	}
 }
 
-func isMovement(phase string) bool { return phase == "preview" || phase == "print" || phase == "park" }
+func isMovement(phase string) bool {
+	return phase == "preview" || phase == "print" || phase == "park" || phase == "lift" || phase == "contact"
+}
 
 func (d *plotterService) stopMotion() {
 	d.mu.Lock()
@@ -455,11 +476,14 @@ func (d *plotterService) connectWithSettings(name, settingsPort string) error {
 		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
 		if name == simulatorName {
 			// The simulated machine has a defined absolute frame, independent of its starting position.
+			d.liftReady = true
 			d.panel.bound = true
 			d.panel.origin = sheetOrigin{grid: desktopPark}
 			d.panel.adoptPosition(s.current)
 			return fmt.Sprintf("Виртуальный контроллер ответил. Положение X%g Y%g.", d.panel.at.X, d.panel.at.Y), nil
 		}
+		lift, liftErr := s.liftSetting.load()
+		d.liftReady = liftErr == nil && lift != 0 && math.Abs(lift) <= 5
 		if d.identify != nil {
 			d.usbID = d.identify(name)
 		}
@@ -657,10 +681,10 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 			depth = s.loadPageCalibration(base, job.Face, io.Discard)
 		}
 		if print && depth == 0 && s.lift != 0 {
-			return "", errors.New("укажите измеренный ход ручки для этой бумаги в меню подключённого плоттера → «Касание бумаги»")
+			return "", errors.New("укажите измеренное касание бумаги на этапе «Печать»")
 		}
 		if s.lift == 0 || (print && depth*s.lift >= 0) {
-			return "", errors.New("нет сохранённого касания или подъёма для этой стороны. Если у плоттера сменился порт, переподключитесь и выберите настройки с прежнего порта")
+			return "", errors.New("проверьте подъём ручки на этапе «Плоттер» и касание для выбранной стороны")
 		}
 		if err := d.prepareMove(); err != nil {
 			return "", err

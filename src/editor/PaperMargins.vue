@@ -6,7 +6,7 @@ import {lineBoxHeight,paperMargins} from '../rendering/margins'
 import {placeSpread} from '../plotter/notebook-layout'
 import {defaultBed} from '../plotter/bed'
 import type {BedProfile} from '../data/model'
-const props=defineProps<{doc:LetterDocument;bed?:BedProfile}>()
+const props=defineProps<{doc:LetterDocument;bed?:BedProfile;effective?:PaperMargins;open?:boolean}>()
 const sheet=computed(()=>size(props.doc))
 const margins=computed(()=>paperMargins(props.doc,sheet.value.w,sheet.value.h))
 const labels={left:'Слева',right:'Справа',top:'Сверху',bottom:'Снизу'}
@@ -29,9 +29,10 @@ function reset() {
   else setTextMargins(props.doc)
 }
 </script>
-<template><details class="paper-margins"><summary>Поля текста</summary>
+<template><details class="paper-margins" :open="open"><summary>Поля текста</summary>
   <div class="dimension-pair"><label v-for="(label,k) of labels" :key="k" class="field">{{label}}, мм
     <input type="number" min="0" :max="limit(k)" step=".5" :value="margins[k]" @change="change(k,$event)">
+    <small v-if="effective&&effective[k]>margins[k]" class="meta">На листе {{effective[k]}} мм</small>
   </label></div>
   <button class="link-btn" @click="reset">Стандартные поля</button>
 </details></template>

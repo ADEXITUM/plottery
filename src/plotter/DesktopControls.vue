@@ -1,55 +1,100 @@
 <script setup lang="ts">
-import {computed,nextTick,onBeforeUnmount,onMounted,ref,watch} from 'vue'
+import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {desktop,plotter,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
 import type {BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
-const props=defineProps<{makeJob:()=>string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages}>()
+const props=defineProps<{makeJob:()=>string;contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
+  sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];placementGuide:boolean}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
 const speedKey='plottery.print-speed'
 const printSpeed=ref<'standard'|'fast'>(localStorage.getItem(speedKey)==='standard'?'standard':'fast')
 watch(printSpeed,value=>localStorage.setItem(speedKey,value))
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
-const emit=defineEmits<{next:[];done:[];settings:[];started:[]}>()
-const sameJob=ref(false),repeat=ref(false)
-watch([()=>props.pages,()=>props.page,()=>props.ready,()=>plotter.value?.jobDigest,()=>plotter.value?.busy],async(_,__,onCleanup)=>{
-  let active=true
-  onCleanup(()=>{active=false})
-  sameJob.value=false
-  const expected=plotter.value?.jobDigest
-  if(!expected||plotter.value?.busy||!props.ready)return
-  await nextTick()
-  try {
-    const bytes=new TextEncoder().encode(props.makeJob())
-    const digest=await crypto.subtle.digest('SHA-256',bytes)
-    if(active)sameJob.value=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')===expected
-  }catch{ /* The next start check will report any invalid geometry. */ }
-},{immediate:true,flush:'post'})
+const emit=defineEmits<{next:[];done:[];settings:[];started:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
+const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
-const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&sameJob.value&&!repeat.value)
-const startLabel=computed(()=>props.side==='left'?'Показать первый штрих левой страницы':props.side==='right'?'Показать первый штрих правой страницы':'Показать первый штрих страницы')
-const checked=computed(()=>plotter.value?.checked&&sameJob.value)
+const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
+const nextLabel=computed(()=>{
+  const next=' · к странице '+(props.page+1)
+  if(plotter.value?.turnPage)return 'Лист перевёрнут'+next
+  if(props.face==='upright-left')return 'Правая страница на сетке'+next
+  if(props.side==='left'&&props.face==='lower')return 'К правой странице '+(props.page+1)
+  return 'Бумага уложена'+next
+})
+const checked=computed(()=>plotter.value?.checked&&props.sameJob)
 const busy=computed(()=>pending.value||plotter.value?.busy)
-const contactOpen=ref(false),contact=ref<number|undefined>(),contactNote=ref('')
+const liftDistance=ref<number>(1.5)
+const liftReady=computed(()=>!!plotter.value?.liftReady)
+const trial=computed(()=>plotter.value?.liftTrial??0)
+const validLift=computed(()=>liftDistance.value>=.1&&liftDistance.value<=5)
+const workflow=ref<HTMLElement>()
+watch([()=>plotter.value?.port,()=>plotter.value?.bound,liftReady,()=>props.paperReady],async()=>{
+  if(!workflow.value?.contains(document.activeElement))return
+  await nextTick()
+  workflow.value?.querySelector<HTMLElement>('h3')?.focus({preventScroll:true})
+})
+const contactOpen=ref(false),contact=ref<number|undefined>(),savedContact=ref<number>(),contactNote=ref('')
+const canSetContact=computed(()=>!!plotter.value?.port&&!plotter.value.simulated&&plotter.value.bound&&liftReady.value)
+const waitingContact=computed(()=>canSetContact.value&&savedContact.value===undefined)
+const needsContact=computed(()=>canSetContact.value&&savedContact.value===0)
+const showContact=computed(()=>canSetContact.value&&!finished.value&&(contactOpen.value||
+  (props.step==='print'&&props.ready&&props.paperReady&&needsContact.value)))
+const validContact=computed(()=>typeof contact.value==='number'&&contact.value>=.1&&contact.value<=10)
+const probePlaced=computed(()=>props.paperReady&&props.step==='print'&&!!props.contactProbe)
+const probeRun=ref<number>()
+const probeResult=computed(()=>probeRun.value!==undefined&&plotter.value?.run===probeRun.value&&
+  plotter.value.phase==='contact'&&!plotter.value.busy)
+watch(()=>showContact.value&&probePlaced.value,open=>emit('contactPanel',open),{immediate:true})
+watch(()=>props.contactProbe,()=>{probeRun.value=undefined})
+onUnmounted(()=>emit('contactPanel',false))
 const paperLabel=computed(()=>props.face==='upright-left'?'Левая страница тетради А4':props.face==='upright-right'?'Правая страница тетради А4':
   props.face==='lower'?'Левая страница обычной тетради':props.face==='upper'?'Правая страница обычной тетради':'Отдельный лист')
-watch([contactOpen,()=>plotter.value?.port,()=>props.face],async([open,port,face],_,onCleanup)=>{
+watch([()=>plotter.value?.port,()=>props.face,canSetContact,()=>plotter.value?.busy],async([port,face,available,moving],previous,onCleanup)=>{
   let current=true
   onCleanup(()=>{current=false})
-  contact.value=undefined;contactNote.value=''
-  if(!open||!port||port==='SIM')return
-  try{const value=await api.PaperContact(port,face);if(current)contact.value=value||undefined}
-  catch(e){if(current)contactNote.value=String(e)}
-})
+  if(port!==previous[0]||face!==previous[1]||available!==previous[2]){
+    contact.value=savedContact.value=undefined
+    contactOpen.value=false
+    contactNote.value=''
+    probeRun.value=undefined
+  }
+  if(!available||!port||moving||savedContact.value!==undefined)return
+  try{
+    const value=await api.PaperContact(port,face)
+    if(current){savedContact.value=value;contact.value=value||undefined}
+  }catch(e){
+    if(current){savedContact.value=0;contactNote.value=String(e)}
+  }
+},{immediate:true})
 async function saveContact(){
   const port=plotter.value?.port,face=props.face,value=contact.value
   if(!port||!value)return
   await run(async()=>{
     await api.SavePaperContact(port,face,value)
-    if(plotter.value?.port===port&&props.face===face)contactNote.value='Ход сохранён для этой бумаги.'
+    if(plotter.value?.port===port&&props.face===face){
+      savedContact.value=value
+      contactOpen.value=false
+      contactNote.value=''
+    }
   })
+}
+function probeContact(event:MouseEvent){
+  const probe=props.contactProbe,value=contact.value
+  if(!probePlaced.value||!probe||value===undefined||!validContact.value||props.printHeld||event.detail>1)return
+  return run(async()=>{
+    await api.ProbePaperContact(probe,value)
+    const state=await api.Status()
+    probeRun.value=state.run
+    acceptStatus(state)
+  })
+}
+function probeLift(reverse=false){
+  if(!validLift.value)return
+  const direction=reverse?(trial.value<0?1:-1):-1
+  return run(()=>api.ProbePenLift(direction*liftDistance.value))
 }
 async function run(fn:()=>Promise<unknown>){
   if(busy.value)return
@@ -66,22 +111,12 @@ onMounted(()=>{void refresh().catch(e=>{error.value=String(e)})})
 function manual(action:'bind'|'close'|'forget'){
   return run(()=>api.Manual(JSON.stringify({action})))
 }
-// The continuation and print buttons can occupy the same pixels on successive pages.
-const changingPage=ref(false)
-let unlockPrint:ReturnType<typeof setTimeout>
-function guardNextClick(){
-  changingPage.value=true
-  clearTimeout(unlockPrint)
-  unlockPrint=setTimeout(()=>{changingPage.value=false},800)
-}
-onBeforeUnmount(()=>clearTimeout(unlockPrint))
 function nextPage(){
-  guardNextClick()
   dismissedPlotterRun.value=plotter.value?.run
   emit('next')
 }
 function printPage(event:MouseEvent){
-  if(changingPage.value||event.detail>1)return
+  if(props.printHeld||event.detail>1||!props.paperReady||!props.ready||!liftReady.value||waitingContact.value||needsContact.value)return
   return run(async()=>{
     await api.PrintPageAtSpeed(props.makeJob(),printSpeed.value)
     emit('started')
@@ -93,10 +128,10 @@ function preventHeldActivation(event:KeyboardEvent){
 </script>
 <template>
   <section class="device-workflow" aria-label="Печать страницы">
-    <PrintStatus :hide-finished="!finished"/>
-    <div v-if="!plotter?.busy" class="workflow-main">
-      <template v-if="!plotter?.port">
-        <h3>Подключите плоттер</h3>
+    <PrintStatus :hide-finished="!finished||step!=='print'"/>
+    <div v-if="!plotter?.busy" ref="workflow" class="workflow-main">
+      <template v-if="step==='device'&&!plotter?.port">
+        <h3 tabindex="-1">Подключите плоттер</h3>
         <div class="input-row">
           <label class="field" for="print-port">Устройство</label>
           <select id="print-port" v-model="selected" @change="settingsPort=''" :disabled="busy">
@@ -106,7 +141,7 @@ function preventHeldActivation(event:KeyboardEvent){
           </select>
           <button class="refresh-port" :disabled="busy" aria-label="Обновить порты" title="Обновить порты" @click="run(refresh)"><Icon name="refresh"/></button>
         </div>
-        <p v-if="selected==='SIM'" class="hint">Прогон страницы без USB проверяет очередь штрихов и возврат ручки в парковку.</p>
+        <p v-if="selected==='SIM'" class="hint">Проверьте печать и парковку без USB.</p>
         <details v-if="selected&&selected!=='SIM'&&otherPorts.length" class="transfer-port">
           <summary>Плоттер раньше был на другом порту</summary>
           <label class="field">Настройки плоттера<select v-model="settingsPort" :disabled="busy">
@@ -116,47 +151,100 @@ function preventHeldActivation(event:KeyboardEvent){
         </details>
         <button class="primary" :disabled="busy||!selected" @click="run(()=>api.Connect(selected,selected!=='SIM'&&otherPorts.includes(settingsPort)?settingsPort:''))">{{selected==='SIM'?'Подключить симулятор':'Проверить и подключить'}}</button>
       </template>
-      <template v-else-if="!plotter.bound">
-        <h3>Исходное положение ручки</h3>
-        <p>Поставьте ручку в обычном поднятом положении у верхнего правого упора и подтвердите. После этого плоттер сам перемещает каретку.</p>
+      <template v-else-if="step==='device'&&!plotter?.bound">
+        <h3 tabindex="-1">Исходное положение ручки</h3>
+        <ol class="placement-steps">
+          <li>Оставьте перо поднятым.</li>
+          <li>Сдвиньте каретку вправо до упора<template v-if="placementGuide">, к нижнему срезу тетради</template>.</li>
+          <li>Ведите каретку вверх до упора по схеме.</li>
+        </ol>
         <button class="primary" :disabled="busy" @click="manual('bind')">Запомнить положение</button>
       </template>
-      <template v-else-if="finished">
-        <p v-if="page<pages.count&&!plotter.turnPage">{{face==='upright-left'?'Положите правую страницу А4 на сетку, а левую на опору.':side==='left'?'Оставьте разворот на месте для правой страницы.':'Положите следующий лист на стол.'}}</p>
-        <button v-if="page<pages.count" class="primary" @click="nextPage">{{plotter.turnPage?'Лист перевёрнут · к странице '+(page+1):'К странице '+(page+1)}}</button>
-        <button v-else class="primary" @click="emit('done')">Готово</button>
-        <button class="text-action" @click="guardNextClick();repeat=true">Напечатать ещё раз</button>
+      <template v-else-if="step==='device'&&!liftReady">
+        <h3 tabindex="-1">Проверьте подъём ручки</h3>
+        <template v-if="trial">
+          <p>Ручка вернулась на исходную высоту. Она сначала поднялась?</p>
+          <button class="primary" :disabled="busy" @click="run(()=>api.SavePenLift(trial))">Да, сохранить подъём</button>
+          <button class="text-action" :disabled="busy" @click="probeLift(true)">Проверить обратное направление</button>
+        </template>
+        <template v-else>
+          <p>Уберите бумагу из-под пера. Укажите ход, свободный в обе стороны, и посмотрите, куда ручка сначала движется.</p>
+          <label class="field">Ход пробы, мм<input v-model.number="liftDistance" type="number" min=".1" max="5" step=".1" :disabled="busy"></label>
+          <button class="primary" :disabled="busy||!validLift" @click="probeLift()">Проверить подъём</button>
+        </template>
       </template>
-      <template v-else-if="!ready">
-        <h3>Проверьте размещение</h3><p>{{problem}}</p>
-        <button class="primary" @click="emit('settings')">Открыть настройки стола</button>
+      <template v-else-if="step==='device'">
+        <h3 tabindex="-1">{{plotter?.simulated?'Симулятор подключён':'Плоттер подключён'}}</h3>
+        <button class="primary" :disabled="busy" @click="emit('step','paper')">К укладке бумаги</button>
       </template>
-      <template v-else>
-        <h3>Готово к печати</h3>
-        <div class="field"><label for="print-speed">Скорость печати</label><select id="print-speed" v-model="printSpeed" :disabled="busy">
-          <option value="fast">Быстрая · 5000 мм/мин</option><option value="standard">Обычная · 1800 мм/мин</option>
-        </select></div>
+      <template v-else-if="step==='paper'">
+        <h3 tabindex="-1">{{placementHeading}}</h3>
+        <p v-if="placementSteps.length===1">{{placementSteps[0]}}</p>
+        <ol v-else class="placement-steps"><li v-for="instruction in placementSteps" :key="instruction">{{instruction}}</li></ol>
         <div class="print-actions">
-          <button class="primary" :disabled="busy||changingPage" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
-          <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>
-          <button v-else class="text-action" :disabled="busy" @click="run(()=>api.CheckStart(makeJob()))">{{startLabel}}</button>
+          <button v-if="placementGuide" :class="paperReady?'text-action':'primary'" :disabled="busy" @click="emit('guide')">Показать на схеме</button>
+          <button :class="placementGuide&&!paperReady?'text-action':'primary'" :disabled="busy" @click="emit('confirmPaper')">{{paperReady?'К печати':placementGuide?'Тетрадь уложена':'Бумага уложена · к печати'}}</button>
+          <button v-if="!ready" class="text-action" @click="emit('settings')">Настройки стола</button>
         </div>
       </template>
+      <template v-else-if="!plotter?.port||!plotter.bound">
+        <h3 tabindex="-1">Подключите плоттер</h3>
+        <button class="primary" :disabled="busy" @click="emit('step','device')">К подключению</button>
+      </template>
+      <template v-else-if="!liftReady">
+        <h3 tabindex="-1">Проверьте подъём ручки</h3>
+        <button class="primary" :disabled="busy" @click="emit('step','device')">К настройке пера</button>
+      </template>
+      <template v-else-if="finished">
+        <p v-if="page<pages.count&&!plotter.turnPage">{{face==='upright-left'?'Правая страница — на сетку, левая — на опору.':face==='lower'?'Оставьте разворот на месте.':side?'Уложите следующую страницу по схеме.':'Положите следующий лист на стол.'}}</p>
+        <button v-if="page<pages.count" class="primary" @click="nextPage">{{nextLabel}}</button>
+        <button v-else class="primary" @click="emit('done')">Готово</button>
+        <button class="text-action" @click="emit('holdPrint');repeat=true">Напечатать ещё раз</button>
+      </template>
+      <template v-else-if="!ready">
+        <h3 tabindex="-1">Проверьте размещение</h3><p>{{problem}}</p>
+        <button class="primary" @click="emit('settings')">Открыть настройки стола</button>
+      </template>
+      <template v-else-if="!paperReady">
+        <h3 tabindex="-1">Подтвердите укладку бумаги</h3>
+        <button class="primary" :disabled="busy" @click="emit('step','paper')">К укладке бумаги</button>
+      </template>
+      <p v-else-if="waitingContact" role="status">Проверяем сохранённое касание…</p>
+      <h3 v-else-if="needsContact" tabindex="-1">Касание бумаги</h3>
+      <template v-else>
+        <h3 tabindex="-1">Готово к печати</h3>
+        <div class="print-actions">
+          <button class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
+          <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>
+          <button v-else class="text-action" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="run(()=>api.CheckStart(makeJob()))">Показать первый штрих</button>
+        </div>
+        <details class="speed-options">
+          <summary>Скорость · {{printSpeed==='fast'?'быстрая':'обычная'}}</summary>
+          <div class="field"><label for="print-speed">Скорость печати</label><select id="print-speed" v-model="printSpeed" :disabled="busy">
+            <option value="fast">Быстрая · 5000 мм/мин</option><option value="standard">Обычная · 1800 мм/мин</option>
+          </select></div>
+        </details>
+      </template>
     </div>
+    <form v-if="showContact&&!plotter?.busy" class="contact-form" @submit.prevent="saveContact">
+      <p>{{paperLabel}}. Измерьте просвет от исходной поднятой высоты до бумаги.</p>
+      <label class="field">Ход до касания, мм<input v-model.number="contact" type="number" min=".1" max="10" step=".1" :disabled="busy" @input="contactNote='';probeRun=undefined"></label>
+      <p v-if="probePlaced">На бумаге у метки на схеме останется кружок диаметром 2 мм.</p>
+      <p v-else-if="!paperReady||step!=='print'">Для пробы подтвердите укладку бумаги и перейдите к печати.</p>
+      <p v-else>Для пробы нужно свободное место на листе и доступная парковка.</p>
+      <button type="button" class="quiet" :disabled="busy||printHeld||!validContact||!probePlaced" @keydown="preventHeldActivation" @click="probeContact">Проверить касание</button>
+      <p v-if="probeResult" role="status">{{plotter?.message}}</p>
+      <button type="submit" class="primary" :disabled="busy||!validContact">Сохранить касание</button>
+      <p v-if="contactNote" class="warning" role="alert">{{contactNote}}</p>
+    </form>
     <p v-if="error" class="warning" role="alert">{{error}}</p>
     <p v-if="plotter?.phase==='park'&&!plotter.busy" role="status">{{plotter.message}}</p>
-    <button v-if="plotter?.port&&plotter.bound&&!plotter.simulated&&!busy" class="text-action" @click="manual('forget')">Каретку сдвинули вручную</button>
     <details v-if="plotter?.port" class="device-options">
       <summary><span class="connection-dot" aria-hidden="true"/>{{plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
       <div class="device-menu">
-        <button v-if="plotter.bound" class="menu-action" :disabled="busy" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
-        <details v-if="!plotter.simulated" @toggle="contactOpen=($event.target as HTMLDetailsElement).open">
-          <summary>Касание бумаги</summary>
-          <p>{{paperLabel}}. Измерьте просвет от кончика до бумаги в обычном поднятом положении. Сохранение оставляет ручку на месте.</p>
-          <label class="field">Ход до касания, мм<input v-model.number="contact" type="number" min=".1" max="10" step=".1" :disabled="busy" @input="contactNote=''"></label>
-          <button class="quiet" :disabled="busy||!contact||contact<.1||contact>10" @click="saveContact">Сохранить ход</button>
-          <p v-if="contactNote" role="status">{{contactNote}}</p>
-        </details>
+        <button v-if="plotter.bound" class="menu-action" :disabled="busy||!liftReady" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
+        <button v-if="plotter.bound&&!plotter.simulated" class="menu-action" :disabled="busy" @click="manual('forget')">Каретку сдвинули вручную</button>
+        <button v-if="canSetContact&&!finished" class="menu-action" :disabled="busy" @click="contactOpen=!contactOpen">Настроить касание бумаги</button>
         <button class="menu-action" :disabled="busy" @click="manual('close')">Отключить</button>
       </div>
     </details>
@@ -166,10 +254,13 @@ function preventHeldActivation(event:KeyboardEvent){
   </section>
 </template>
 <style scoped>
-.device-workflow,.workflow-main,.print-actions,.device-menu{display:grid;min-width:0;align-content:start}
+.device-workflow,.workflow-main,.print-actions,.device-menu,.contact-form{display:grid;min-width:0;align-content:start}
+.contact-form{gap:.65rem}
 .device-workflow{gap:1.15rem}
-.workflow-main{gap:1.3rem}
+.workflow-main{gap:1rem}
 .device-workflow h3,.device-workflow p,.device-workflow .field{margin:0}
+.placement-steps{margin:0;padding-left:1.3rem;display:grid;gap:.5rem;font-size:.94rem;line-height:1.4}
+.placement-steps li::marker{font-weight:700;color:var(--accent)}
 .device-workflow h3{font-size:1.35rem;line-height:1.2;letter-spacing:-.025em}
 .device-workflow p{font-size:.9rem;line-height:1.5;color:var(--muted)}
 .input-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:.45rem}
@@ -182,7 +273,8 @@ function preventHeldActivation(event:KeyboardEvent){
 .text-action{width:fit-content;justify-self:center;color:var(--accent);font-weight:550;font-size:.88rem;padding:.5rem .3rem}
 .text-action:hover,.menu-action:hover{text-decoration:underline}
 .device-options{border-top:1px solid var(--line);padding-top:.9rem}
-.device-options>summary,.transfer-port summary,.device-menu summary{cursor:pointer;color:var(--muted);font-size:.86rem}
+.device-options>summary,.transfer-port summary,.device-menu summary,.speed-options summary{cursor:pointer;color:var(--muted);font-size:.86rem}
+.speed-options>div{padding-top:.6rem}
 .connection-dot{display:inline-block;background:var(--accent);width:.45rem;height:.45rem;border-radius:50%;margin:0 .45rem .1rem .15rem}
 .device-menu{gap:.85rem;padding:.9rem 0 0 1rem}
 .menu-action{color:var(--accent);justify-self:start;text-align:left;font-size:.88rem;padding:.15rem 0}

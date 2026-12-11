@@ -9,7 +9,8 @@ import SheetWriting from './SheetWriting.vue'
 import ObjectHandles from './ObjectHandles.vue'
 import {size,makePage,drawTravel,scanned} from '../rendering/pages'
 import {paperMargins} from '../rendering/margins'
-const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;artwork?:boolean;selection:string;part:string}>()
+import type {Rect} from '../plotter/bed'
+const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;printable?:Rect;artwork?:boolean;selection:string;part:string}>()
 const emit=defineEmits<{edit:[text:string];range:[start:number,end:number,head:number];activate:[];scan:[HTMLCanvasElement|null];select:[id:string,part:string];move:[id:string,node:string,x:number,y:number];place:[id:string,after:number|null];turn:[index:number]}>()
 const host=ref<HTMLDivElement>(), busy=ref(false), error=ref('')
 const writer=ref<InstanceType<typeof SheetWriting>>()
@@ -32,7 +33,7 @@ watchEffect(onCleanup=>{
   const doc={...props.doc}
   let active=true
   emit('scan',null);error.value=''
-  const page=props.artwork?makePage(pages,index,doc,'write',theme):makePage(pages,index,doc,mode,theme,true)
+  const page=props.artwork?makePage(pages,index,doc,'write',theme):makePage(pages,index,doc,mode,theme,true,props.printable)
   if(mode==='write' && props.selection) {
     const selected=[...page.querySelectorAll<SVGGElement>('[data-block-id]')].find(g=>g.dataset.blockId===props.selection)
     selected?.classList.add('active-block')

@@ -4,6 +4,7 @@ interface PlotterStatus {
   port:string; phase:string; message:string; busy:boolean; bound:boolean; down:boolean
   run:number; simulated:boolean; simulatorLog:string; x:number; y:number; page:number; pages:number; face:string; sent:number; strokes:number
   jobDigest:string; checked:boolean; returning:boolean; turnPage:boolean; operationLog:string
+  liftReady:boolean; liftTrial:number
 }
 interface Desktop {
   Ports():Promise<PlotterPort[]>
@@ -12,8 +13,11 @@ interface Desktop {
   Status():Promise<PlotterStatus>
   Connect(port:string,settingsPort:string):Promise<void>
   Manual(request:string):Promise<void>
+  ProbePenLift(lift:number):Promise<void>
+  SavePenLift(lift:number):Promise<void>
   PaperContact(port:string,face:string):Promise<number>
   SavePaperContact(port:string,face:string,distance:number):Promise<void>
+  ProbePaperContact(probe:string,distance:number):Promise<void>
   Park(edge:string,depth:number):Promise<void>
   CheckStart(job:string):Promise<void>
   PrintPage(job:string):Promise<void>

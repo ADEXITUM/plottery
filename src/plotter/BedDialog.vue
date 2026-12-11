@@ -5,11 +5,11 @@ import type {DocumentPages} from '../rendering/document-layout'
 import {asBlob,rowY,size,rulingStep} from '../rendering/pages'
 import {basename,saveBlob} from '../rendering/exports'
 import {paperMargins} from '../rendering/margins'
-import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
+import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,printableArea,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
 import {cornerSvg,setPlotterInk} from './bed-export'
 import {sheetJob} from './sheet-job'
 import RulerCalibration from './RulerCalibration.vue'
-import {notebookRedLineX,topReach,upperRightPark,upperRightStop} from './bed'
+import {isA4BodyPlacement,notebookRedLineX,paperTopReach,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
 import {notebookRedField,notebookSide,pageGrid,printOffset,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
@@ -22,7 +22,7 @@ const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentP
 const emit=defineEmits<{close:[];turn:[index:number];started:[]}>()
 const modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>(),backToPrint=ref<HTMLButtonElement>(),ink=ref<SVGGElement>(),bounds=shallowRef<Rect>()
 const tab=ref<'sheet'|'trial'|'ruler'|'manual'|'guide'>(props.printing?'manual':'sheet')
-const showSheet=computed(()=>tab.value==='sheet'||(tab.value==='manual'&&!!desktop))
+const showSheet=computed(()=>tab.value==='sheet'||(tab.value==='manual'&&!!desktop&&!calibratingPen.value))
 const profile=computed(()=>props.user.bed??defaultBed),free=computed(()=>freeArea(profile.value)),strip=computed(()=>clampStrip(profile.value))
 const pageDoc=computed(()=>props.pages.paper(props.index))
 const redField=computed(()=>notebookRedField(pageDoc.value))
@@ -37,19 +37,126 @@ const start=computed(()=>{
 })
 const enteringStart=computed(()=>placement.value.anchor==='firstLine')
 const reading=computed(()=>enteringStart.value?start.value:placement.value)
-const placementError=ref('')
+const placementError=ref(''),placementNotice=ref('')
 const offset=computed(()=>rulerOffset(profile.value))
 const cornerStart=computed(()=>offset.value&&fromCarriageCorner(start.value,offset.value))
 const paperRect=computed(()=>onBed({x:0,y:0,...sheet.value},sheet.value,placement.value))
+const inkTop=computed(()=>paperTopReach(pageDoc.value.format))
+const writingArea=computed(()=>freeArea(profile.value,inkTop.value))
+const pageReach=computed(()=>printableArea(sheet.value,placement.value,profile.value,inkTop.value))
+const contactOpen=ref(false)
+const contactTarget=computed(()=>{
+  const {x,y,w,h}=pageReach.value
+  if(w<10||h<10||!contains(free.value,{x:upperRightPark.x-.1,y:upperRightPark.y-.1,w:.2,h:.2}))return
+  return firstLineOnRuler(sheet.value,placement.value,{x:x+5,y:y+h-5})
+})
+const contactProbe=computed(()=>{
+  const target=contactTarget.value
+  if(!target)return
+  const {x,y,w,h}=paperRect.value,{edge,depth}=profile.value
+  return JSON.stringify({center:[target.x,target.y],paper:[[x,y],[x+w,y+h]],clip:{edge,depth},inkTop:inkTop.value})
+})
+const paperShade=computed(()=>{
+  const {w,h}=sheet.value,reach=pageReach.value
+  const outside='M0 0H'+w+'V'+h+'H0Z'
+  return outside+(reach.w&&reach.h?'M'+reach.x+' '+reach.y+'h'+reach.w+'v'+reach.h+'h'+(-reach.w)+'Z':'')
+})
 const gridRect={x:0,y:0,...bed}
 const pageSide=computed(()=>props.doc.format==='notebook'?notebookSide(props.doc,props.index):undefined)
 const pageHeading=computed(()=>pageSide.value==='right'?'Правая страница':pageSide.value==='left'?'Левая страница':'Лист на столе')
-const unreachableOuter=computed(()=>{
+const printWizard=computed(()=>!!(props.printing&&desktop))
+const calibratingPen=computed(()=>printWizard.value&&tab.value==='manual'&&!!plotter.value?.bound&&
+  !plotter.value.liftReady&&(!selectedPrintStep.value||selectedPrintStep.value==='device'))
+const otherPage=computed<Rect|undefined>(()=>{
+  if(!printWizard.value||tab.value!=='manual'||!showSheet.value||!pageSide.value)return
+  const active=paperRect.value,spread=pageDoc.value.spread
+  if(props.doc.notebookLayout==='upright')
+    return {...active,x:active.x+(pageSide.value==='left'?active.w:-active.w)}
+  if(!spread||placement.value.turn!=='left'||!placement.value.rotated)return
+  const above=spread.side==='lower'
+  const height=spread.widths?.[above?'upper':'lower']??active.h
+  return {...active,y:above?active.y-height:active.y+active.h,h:height}
+})
+const otherRedLine=computed(()=>{
+  const page=otherPage.value
+  if(!page)return
+  const side=pageSide.value==='left'?'right':'left',margin=redMargin(pageDoc.value,side)
+  if(margin<=0)return
+  if(props.doc.notebookLayout==='upright'){
+    if(margin>=page.w)return
+    const x=page.x+(side==='left'?margin:page.w-margin)
+    return {x1:x,x2:x,y1:page.y,y2:page.y+page.h}
+  }
+  if(margin>=page.h)return
+  const y=page.y+(side==='right'?margin:page.h-margin)
+  return {x1:page.x,x2:page.x+page.w,y1:y,y2:y}
+})
+const otherGrid=computed(()=>{
+  const rect=otherPage.value
+  if(!rect)return
+  const other=props.pages.paper(props.index+1),grid=pageGrid(other)
+  if(!grid)return
+  const p={...placement.value,x:rect.x,y:rect.y}
+  const origin=firstLineOnRuler(size(other),p,{x:grid.left,y:grid.top})
+  return {...origin,w:p.rotated?grid.height:grid.width,h:p.rotated?grid.width:grid.height}
+})
+const ruling=computed(()=>pageGrid(pageDoc.value))
+const hasPlacementGuide=computed(()=>!!pageDoc.value.spread&&placement.value.rotated&&placement.value.turn==='left')
+const placementHeading=computed(()=>hasPlacementGuide.value?'Поверните тетрадь верхом влево':props.doc.format==='notebook'?'Уложите тетрадь':'Положите лист на стол')
+const placementSteps=computed(()=>{
+  if(props.doc.notebookLayout==='upright')
+    return ['Положите '+(pageSide.value==='left'?'левую':'правую')+' страницу на сетку.','Под вторую половину поставьте опору вровень со столом.']
   const spread=pageDoc.value.spread
-  if(!spread)return 0
-  const sheet=paperRect.value,area=free.value
-  const width=spread.side==='upper'?area.y-sheet.y:sheet.y+sheet.h-area.y-area.h
-  return width>spread.outerMargin?Math.round(width*10)/10:0
+  if(hasPlacementGuide.value&&spread){
+    if(spread.alignToBody)return ['Нижний срез положите вдоль правой линии сетки.','Наружный край левой страницы подведите к нижнему краю корпуса.']
+    return ['Совместите первую полную линию с X'+spread.firstRuleX+' мм.','Совместите сгиб с Y'+spread.foldY+' мм.']
+  }
+  if(props.doc.format==='a4'&&props.doc.orientation==='portrait'){
+    const p=placement.value
+    if(isA4BodyPlacement(p))return ['Подведите лист до упора в нижний край корпуса.','Совместите левый край листа с левой линией сетки.']
+    if(!p.rotated&&p.x===0&&p.y===0)return ['Совместите верхний левый угол листа с углом сетки.']
+  }
+  return ['Совместите края бумаги с контуром на схеме.']
+})
+const placementKey=computed(()=>JSON.stringify([props.index,placement.value,paperRect.value,pageDoc.value.spread,
+  props.doc.notebookLayout,profile.value.edge,profile.value.depth]))
+const confirmedPlacement=ref('')
+const paperReady=computed(()=>confirmedPlacement.value===placementKey.value)
+const printHeld=ref(false)
+let releasePrint:ReturnType<typeof setTimeout>
+// Physical confirmation and the start button can occupy the same pixels.
+function holdPrint(){
+  printHeld.value=true
+  clearTimeout(releasePrint)
+  releasePrint=setTimeout(()=>{printHeld.value=false},800)
+}
+function confirmPaper() {
+  holdPrint()
+  confirmedPlacement.value=placementKey.value
+  selectedPrintStep.value='print'
+}
+async function nextPrintPage() {
+  const next=props.index+1
+  holdPrint()
+  emit('turn',next)
+  await nextTick()
+  if(props.index===next)confirmPaper()
+}
+function finishPlacementGuide(){
+  confirmPaper()
+  tab.value='manual'
+}
+const unreachableOuter=computed(()=>{
+  if(!pageDoc.value.spread)return 0
+  const {x,w}=pageReach.value
+  return pageSide.value==='right'?sheet.value.w-x-w:x
+})
+const unreachableWriting=computed(()=>{
+  const field=redField.value
+  if(!field||field.width<=0)return
+  const beyond=unreachableOuter.value-field.width
+  if(beyond<=.05||!ruling.value||props.doc.ruling!=='grid')return
+  return mm(beyond)+' мм за красной линией, около '+mm(beyond/ruling.value.width)+' кл.'
 })
 const contactFace=computed(()=>props.doc.notebookLayout==='upright'
   ? (pageSide.value==='right'?'upright-right':'upright-left')
@@ -60,7 +167,7 @@ const settingReference=computed(()=>props.printing&&tab.value==='manual'&&!!plot
 const penPosition=computed(()=>plotter.value?.bound?{x:plotter.value.x,y:plotter.value.y}:upperRightStop)
 const atParking=computed(()=>plotter.value?.bound&&!plotterBusy.value&&penPosition.value.x===upperRightPark.x&&penPosition.value.y===upperRightPark.y)
 const penNote=computed(()=>!plotter.value?.bound?'Исходная точка ручки — верхний правый упор':
-  plotterBusy.value?'Плоттер выполняет перемещение':atParking.value?'Парковка · 13 мм влево и 8 мм вниз от упора':'Положение ручки по данным контроллера')
+  plotterBusy.value?'Ручка в движении':atParking.value?'Ручка в парковке':'Текущее положение ручки')
 const guidePen=computed(()=>settingReference.value&&!plotterBusy.value)
 const fieldInset=1.5
 const redLineX=computed(()=>{
@@ -75,15 +182,18 @@ function setRedLine(e:Event) {
 const problem=computed(()=>placementProblem(bounds.value,sheet.value,placement.value,profile.value,pageDoc.value))
 const sheetReady=computed(()=>!problem.value&&!props.pages.issues.length&&!props.pages.absent.length)
 const canExport=computed(()=>!!offset.value&&sheetReady.value)
-const fitted=computed(()=>fitMargins(sheet.value,placement.value,free.value,margins.value))
+const fitted=computed(()=>fitMargins(sheet.value,placement.value,writingArea.value,margins.value))
 const canFit=computed(()=>fitted.value&&Object.entries(fitted.value).some(([k,v])=>
   (!pageGrid(pageDoc.value)||k==='left'||k==='right')&&v!==margins.value[k as keyof PaperMargins]))
 const transform=computed(()=>sheetTransform(sheet.value,placement.value))
 const viewBox=computed(()=>{
   const r=showSheet.value?paperRect.value:gridRect,pad=8
+  const other=otherPage.value
   const home=tab.value==='ruler'&&offset.value?{x:-offset.value.x,y:-offset.value.y}:{x:0,y:0}
-  const x=Math.min(0,r.x,home.x)-pad,y=Math.min(showSheet.value?upperRightStop.y-34:0,r.y,home.y)-pad
-  return [x,y,Math.max(showSheet.value?upperRightStop.x+2:bed.w,r.x+r.w,home.x)+pad-x,Math.max(bed.h,r.y+r.h,home.y)+pad-y].join(' ')
+  const x=Math.min(0,r.x,home.x,other?.x??0)-pad
+  const y=Math.min(showSheet.value?upperRightStop.y-34:0,r.y,home.y,other?.y??0)-pad
+  return [x,y,Math.max(showSheet.value?upperRightStop.x+2:bed.w,r.x+r.w,home.x,other?other.x+other.w:0)+pad-x,
+    Math.max(bed.h,r.y+r.h,home.y,other?other.y+other.h:0)+pad-y].join(' ')
 })
 function setOffset(value?:PointMm) {props.user.bed={...profile.value,rulerOffset:value??null}}
 function placeNotebook() {
@@ -114,12 +224,20 @@ function placeNotebook() {
 }
 type Spread=NonNullable<LetterDocument['spread']>
 function placeSide(side:Spread['side'],changes:Partial<Spread>={}) {
+  placementNotice.value=''
   const next={...pageDoc.value}
   if(!placeSpread(next,profile.value,side,changes)) {placementError.value='С этими замерами страница не помещается в доступной зоне.';return}
   const first=(side==='lower')===(props.index%2===0)?'left':'right'
   Object.assign(props.doc,{format:next.format,orientation:next.orientation,ruling:next.ruling,spread:next.spread,bedPlacement:next.bedPlacement,
     notebookSize:next.notebookSize,margins:next.margins,firstPageSide:first})
   placementError.value=''
+}
+function saveSpreadPlacement() {
+  const saved=paperProfile.value,spread=props.doc.spread
+  if(!saved||!spread)return
+  const {side,foldY,firstRuleX,alignToBody,outerMargin,widths,outerMargins}=spread
+  saved.paper.spread={side,outerMargin,widths,outerMargins,...saved.paper.spread,foldY,firstRuleX,alignToBody}
+  placementNotice.value='Укладка сохранена в «'+saved.name+'».'
 }
 function measureSide(key:'foldY'|'firstRuleX'|'outerMargin',e:Event,min:number,max:number) {
   const s=pageDoc.value.spread
@@ -137,6 +255,16 @@ function setSpreadRed(e:Event) {
   const y=number(e,spreadRedY.value,Math.min(...ends),Math.max(...ends))
   const width=sign*(y-s.foldY)+s.outerMargin
   placeSide(s.side,{widths:{...s.widths,[s.side]:width}})
+}
+function setRightBlindWidth(e:Event) {
+  const s=pageDoc.value.spread
+  if(s?.side!=='upper')return
+  const input=e.target as HTMLInputElement,width=input.valueAsNumber
+  if(input.validity.valid&&Number.isFinite(width)) {
+    const foldY=free.value.y-width+sheet.value.w-s.outerMargin
+    placeSide('upper',{foldY})
+  }
+  input.value=String(mm(Math.max(0,unreachableOuter.value-s.outerMargin)))
 }
 function changeAnchor(e:Event) {
   const anchor=(e.target as HTMLSelectElement).value==='firstLine'?'firstLine':undefined
@@ -158,7 +286,7 @@ async function exportPlaced() {
 const jobNotice=ref('')
 function currentJob() {
   if(!ink.value||!sheetReady.value)throw Error(problem.value||'Проверьте размещение листа.')
-  return {...sheetJob(ink.value,profile.value,paperRect.value,contactFace.value,upperRightPark),
+  return {...sheetJob(ink.value,profile.value,paperRect.value,contactFace.value,upperRightPark,inkTop.value),
     page:{number:props.index+1,total:props.pages.count,side:contactFace.value?undefined:pageSide.value}}
 }
 // The preview cross and the USB request share the exact transformed stroke list.
@@ -168,8 +296,44 @@ watchEffect(()=>{
   if(!dialogReady.value||!props.printing||tab.value!=='manual'||!ink.value||!bounds.value||!sheetReady.value)return
   try{preparedJob.value=currentJob()}catch(e){jobError.value=e instanceof Error?e.message:String(e)}
 },{flush:'post'})
+const sameJob=ref(false)
+watch([preparedJob,()=>plotter.value?.jobDigest,plotterBusy],async([job,expected,busy],_,onCleanup)=>{
+  sameJob.value=false
+  let current=true
+  onCleanup(()=>{current=false})
+  if(!job||!expected||busy)return
+  try{
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(job)))
+    if(current)sameJob.value=Array.from(new Uint8Array(digest),v=>v.toString(16).padStart(2,'0')).join('')===expected
+  }catch{ /* The next start check reports invalid geometry. */ }
+},{immediate:true,flush:'post'})
+const printSteps=[{id:'device',label:'Плоттер'},{id:'paper',label:'Укладка бумаги'},{id:'print',label:'Печать'}] as const
+type PrintStep=typeof printSteps[number]['id']
+const selectedPrintStep=ref<PrintStep>()
+const deviceReady=computed(()=>!!(plotter.value?.port&&plotter.value.bound&&plotter.value.liftReady))
+const printStep=computed(()=>{
+  if(tab.value==='guide')return 'paper'
+  if(selectedPrintStep.value)return selectedPrintStep.value
+  if(!deviceReady.value)return 'device'
+  if(paperReady.value||(sameJob.value&&plotter.value?.phase==='print')||
+    (plotterBusy.value&&plotter.value?.page===props.index+1&&['print','stopping'].includes(plotter.value.phase)))return 'print'
+  return 'paper'
+})
+const focusedStepHeading=ref<HTMLElement>()
+watch(deviceReady,ready=>{
+  if(ready&&selectedPrintStep.value==='device')selectedPrintStep.value=undefined
+})
+async function selectPrintStep(step:PrintStep,focusPanel=false){
+  if(plotterBusy.value)return
+  selectedPrintStep.value=step
+  tab.value='manual'
+  if(focusPanel){
+    await nextTick()
+    focusedStepHeading.value?.querySelector<HTMLElement>('h3')?.focus({preventScroll:true})
+  }
+}
 const marker=computed(()=>{
-  if(settingReference.value)return
+  if(settingReference.value||calibratingPen.value)return
   if(!props.printing||tab.value!=='manual')return start.value
   const first=preparedJob.value?.strokes[0]?.[0]
   return first?{x:first[0],y:first[1]}:undefined
@@ -277,20 +441,28 @@ watch(tab,async()=>{
   target?.focus({preventScroll:true})
 })
 onMounted(async()=>{modal.value!.showModal();dialogReady.value=true;await nextTick();if(ink.value) bounds.value=inkBounds(ink.value)})
-onBeforeUnmount(stop)
+onBeforeUnmount(()=>{stop();clearTimeout(releasePrint)})
 const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'Снизу',none:'Зажим снят'}
 </script>
-<template><dialog ref="modal" class="bed-dialog" aria-labelledby="bed-title" @cancel.prevent="emit('close')">
-  <header class="welcome-head"><div><h2 ref="heading" id="bed-title" tabindex="-1">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2><p v-if="printing" class="meta">{{doc.title||'Без названия'}} · Страница {{index+1}} из {{pages.count}}</p></div><button class="dismiss" aria-label="Закрыть схему стола" @click="emit('close')">×</button></header>
+<template><dialog ref="modal" class="bed-dialog" :class="{'print-wizard':printWizard}" aria-labelledby="bed-title" @cancel.prevent="emit('close')">
+  <header class="welcome-head"><div><h2 ref="heading" id="bed-title" tabindex="-1">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2>
+    <p v-if="printing" class="print-document">{{doc.title||'Без названия'}} · Страница {{index+1}} из {{pages.count}}<template v-if="printWizard&&pageSide"> · {{pageHeading.toLowerCase()}}</template></p>
+  </div><button class="dismiss" :aria-label="printing?'Вернуться в редактор':'Закрыть схему стола'" @click="emit('close')">×</button></header>
+  <ol v-if="printWizard&&(tab==='manual'||tab==='guide')" class="print-steps" aria-label="Этапы печати">
+    <li v-for="step in printSteps" :key="step.id">
+      <button type="button" :aria-current="step.id===printStep?'step':undefined" :disabled="plotterBusy" @click="selectPrintStep(step.id)">{{step.label}}</button>
+    </li>
+  </ol>
   <PrintStatus v-if="desktop&&tab!=='manual'&&(plotterBusy||plotter?.turnPage)" compact @resume="tab='manual'"/>
-  <div v-if="tab!=='manual'&&printing" class="back-row print-back"><button ref="backToPrint" class="link-btn" @click="tab='manual'">← К печати</button></div>
+  <div v-if="tab!=='manual'&&printing" class="back-row print-back"><button ref="backToPrint" class="link-btn" @click="tab='manual'">{{tab==='guide'?'← К мастеру':'← К печати'}}</button></div>
   <div v-else-if="tab==='guide'" class="back-row"><button class="link-btn" @click="tab='sheet'">← К настройкам стола</button></div>
   <div v-if="tab!=='guide'&&(!printing||tab!=='manual')" class="tool-picker"><label class="field">Настройки стола
     <select v-model="tab"><option value="sheet">Размещение листа</option><option value="ruler">Замеры линейки</option><option value="trial">Проверка осей на экране</option></select></label>
   </div>
-  <NotebookPlacementGuide v-if="tab==='guide'&&pageDoc.spread" :side="pageDoc.spread.side" :fold-y="pageDoc.spread.foldY" :first-rule-x="pageDoc.spread.firstRuleX" :by-edges="pageDoc.spread.alignToBody"/>
+  <NotebookPlacementGuide v-if="tab==='guide'&&pageDoc.spread" :side="pageDoc.spread.side" :steps="placementSteps"
+    :by-edges="pageDoc.spread.alignToBody" :confirm="printWizard" @confirm="finishPlacementGuide"/>
   <div v-else class="bed-content" :class="{'print-layout':printing&&tab==='manual'}">
-    <div class="bed-preview"><figure><svg class="bed-map" :viewBox="viewBox" role="img" :aria-label="showSheet?'Размещение листа и штрихов на сетке':tab==='trial'?'План сухого прогона на сетке':'Ориентир кончика и ноль линейки'">
+    <div class="bed-preview"><figure><svg class="bed-map" :viewBox="viewBox" role="img" :aria-label="calibratingPen?'Перо у стола для пробы подъёма':showSheet?'Размещение листа и штрихов на сетке':tab==='trial'?'План сухого прогона на сетке':'Ориентир кончика и ноль линейки'">
       <defs>
         <g id="bed-pen-shape" transform="rotate(-29)" stroke-linejoin="round" stroke-linecap="round">
           <path d="M0 0l-4-8v-18q0-3 3-3h2q3 0 3 3v18Z" fill="#178c83" stroke="#effcf9" stroke-width="2.4"/>
@@ -300,28 +472,49 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <path d="M1-25h4v8" fill="none" stroke="#163d42" stroke-width="1.6"/>
         </g>
         <pattern id="bed-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" stroke="#89a2a2" fill="none" stroke-width=".35"/></pattern>
+       <pattern v-if="ruling" id="bed-paper-grid" :x="ruling.left" :y="ruling.top" :width="ruling.width" :height="ruling.height" patternUnits="userSpaceOnUse">
+         <path :d="'M'+ruling.width+' 0H0V'+ruling.height" fill="none" stroke="#849f98" stroke-width=".42"/>
+       </pattern>
+       <pattern v-if="otherGrid" id="bed-other-grid" :x="otherGrid.x" :y="otherGrid.y" :width="otherGrid.w" :height="otherGrid.h" patternUnits="userSpaceOnUse">
+         <path :d="'M'+otherGrid.w+' 0H0V'+otherGrid.h" fill="none" stroke="#92aaa8" stroke-width=".38"/>
+       </pattern>
         <pattern id="bed-clip" width="4" height="4" patternUnits="userSpaceOnUse"><rect width="4" height="4" fill="#f5d2be"/><path d="M-1 1l2 -2M0 4l4 -4M3 5l2 -2" stroke="#b75734" stroke-width=".5"/></pattern></defs>
+      <rect v-if="printWizard&&tab==='manual'" x="-5" y="-5" :width="bed.w+10" :height="bed.h+15" rx="6" fill="#527070"/>
       <rect :width="bed.w" :height="bed.h" fill="#dae5e2"/>
-      <rect v-if="showSheet" :x="paperRect.x" :y="paperRect.y" :width="paperRect.w" :height="paperRect.h" fill="white" stroke="#668389" stroke-width=".8"/>
       <rect :width="bed.w" :height="bed.h" fill="url(#bed-grid)" stroke="#667e7b" stroke-width=".7"/>
       <rect :x="stand.w" :width="bed.w-stand.w" :height="topReach" class="blind-zone"/>
       <rect data-bed-blind-left :width="stand.w" :height="stand.h" class="blind-zone"/>
-      <rect v-if="strip" data-bed-clamp="" :x="strip.x" :y="strip.y" :width="strip.w" :height="strip.h" fill="url(#bed-clip)" fill-opacity=".75" stroke="#a74625" stroke-width=".4"/>
+      <g v-if="otherPage" data-bed-other-page>
+        <rect :x="otherPage.x" :y="otherPage.y" :width="otherPage.w" :height="otherPage.h" rx="1.5" fill="#e6e9dd" stroke="#627d77" stroke-width=".8"/>
+        <rect v-if="otherGrid" :x="otherPage.x" :y="otherPage.y" :width="otherPage.w" :height="otherPage.h" fill="url(#bed-other-grid)"/>
+        <line v-if="otherRedLine" v-bind="otherRedLine" stroke="#ba6876" stroke-width=".75"/>
+      </g>
+      <rect v-if="showSheet&&printWizard&&tab==='manual'" :x="paperRect.x" :y="paperRect.y" :width="paperRect.w" :height="paperRect.h"
+        rx="1.5" fill="#fffdf2" stroke="#257971" stroke-width="1.3" data-bed-active-page/>
+      <rect v-else-if="showSheet" :x="paperRect.x" :y="paperRect.y" :width="paperRect.w" :height="paperRect.h" fill="white" stroke="#668389" stroke-width=".8"/>
       <g v-if="showSheet" :transform="transform">
+        <rect v-if="ruling" :width="sheet.w" :height="sheet.h" fill="url(#bed-paper-grid)"/>
         <g v-if="redField&&redField.width>0" data-bed-red-field><title>Красное поле · {{redField.width}} мм</title>
           <rect :x="redField.side==='left'?0:redField.x" :y="redField.top" :width="redField.width" :height="redField.bottom-redField.top" fill="#e84c62" fill-opacity=".16"/>
           <line :x1="redField.x" :x2="redField.x" :y1="redField.top" :y2="redField.bottom" stroke="#bb3049" stroke-width="1.6" vector-effect="non-scaling-stroke"/>
         </g>
+        <path :d="paperShade" class="blind-zone" fill-rule="evenodd" data-bed-paper-shade/>
         <rect :x="margins.left" :y="margins.top" :width="sheet.w-margins.left-margins.right" :height="sheet.h-margins.top-Math.max(margins.bottom,pageDoc.bedBottomInset??0)" fill="none" stroke="#378488" stroke-dasharray="2 1.5" stroke-width=".6"/>
         <g ref="ink" stroke="#223d60" fill="none" data-bed-ink=""></g>
       </g>
+      <rect v-if="strip" data-bed-clamp="" :x="strip.x" :y="strip.y" :width="strip.w" :height="strip.h" fill="url(#bed-clip)" fill-opacity=".75" stroke="#a74625" stroke-width=".4"/>
       <g v-if="showSheet&&marker" :transform="'translate('+marker.x+' '+marker.y+')'" data-line-start><path d="M-3 0H3M0 -3V3" stroke="white" stroke-width="1.7"/><path d="M-3 0H3M0 -3V3" stroke="#a93543" stroke-width=".75"/></g>
-      <g v-if="showSheet&&!plotterBusy" :transform="'translate('+penPosition.x+' '+penPosition.y+')'" data-pen-position :aria-label="penNote" tabindex="0">
+      <g v-if="showSheet&&contactOpen&&contactTarget" :transform="'translate('+contactTarget.x+' '+contactTarget.y+')'" data-contact-target>
+        <title>Пробный кружок · 2 мм</title>
+        <circle r="4" fill="#fffdf2" stroke="#7350a0" stroke-width="1" stroke-dasharray="1.8 1.2"/>
+        <circle r="1" fill="none" stroke="#7350a0" stroke-width=".65"/>
+      </g>
+      <g v-if="(showSheet||calibratingPen)&&!plotterBusy" :transform="'translate('+penPosition.x+' '+penPosition.y+')'" data-pen-position :aria-label="penNote" tabindex="0">
         <title>{{penNote}}</title>
         <g v-if="guidePen" class="placement-label" aria-hidden="true">
-          <path d="M-25-8h8l13 7" fill="none" stroke="#397d78" stroke-width="1.5"/>
-          <rect x="-177" y="-19" width="153" height="23" rx="5" fill="#19383e"/>
-          <text x="-100.5" y="-3" text-anchor="middle" fill="#f0faf8" font-size="13" font-weight="600">Поставьте ручку сюда</text>
+          <path d="M-54 0h43m-6-4 6 4-6 4M0 45v-34m-4 6 4-6 4 6" fill="none" stroke="#17645b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+          <rect x="-131" y="-28" width="106" height="20" rx="4" fill="#19383e"/>
+          <text x="-78" y="-14" text-anchor="middle" fill="#f0faf8" font-size="11" font-weight="600">Правый упор</text>
         </g>
         <circle r="5.3" fill="#a3e6d9" fill-opacity=".55" stroke="#216c69" stroke-width="1" :class="{'pen-pulse':guidePen}"/>
         <circle r="1.3" fill="#163d42"/>
@@ -334,30 +527,37 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       </g>
       <g v-if="tab==='trial'"><polyline :points="path" fill="none" stroke="#087b70" stroke-width="1.2"/><circle :cx="cursor.x" :cy="cursor.y" r="2.3" fill="#9c382b"/></g>
     </svg><figcaption>
-      <template v-if="printing&&tab==='manual'">{{pageHeading}}{{pageDoc.spread?(pageDoc.spread.side==='upper'?' · сверху на столе':' · снизу на столе'):''}}</template>
+      <template v-if="calibratingPen">Проба подъёма · вид на стол сверху</template>
+      <template v-else-if="printing&&tab==='manual'">{{pageHeading}}{{pageDoc.spread?(pageDoc.spread.side==='upper'?' · сверху на столе':' · снизу на столе'):''}}</template>
       <template v-else>{{tab==='ruler'?'Крест — ноль сетки, точка — ориентир кончика':showSheet?'Сетка стола · клетка 10 мм':'210 × 300 мм · клетка 10 мм'}}</template>
       <span v-if="showSheet" class="pen-note">{{penNote}}</span>
-      <span v-if="showSheet&&unreachableOuter" class="pen-note">У наружного края {{unreachableOuter.toLocaleString('ru-RU')}} мм вне области письма. Строки уже подогнаны.</span>
+      <span v-if="showSheet&&unreachableOuter>.05" class="pen-note">У наружного края {{mm(unreachableOuter)}} мм вне хода пера.<template v-if="unreachableWriting"> Из них {{unreachableWriting}}</template></span>
+      <span v-if="showSheet&&pageDoc.format==='a4'&&pageReach.y>.05" class="pen-note">От верхнего края листа {{mm(pageReach.y)}} мм вне хода пера.</span>
     </figcaption></figure>
-      <details v-if="showSheet" class="map-legend" :open="!printing"><summary>Обозначения схемы</summary>
-      <ul class="map-key" aria-label="Обозначения схемы стола">
-        <li><i class="key-blind" aria-hidden="true"/>Слепая зона</li>
+      <section v-if="showSheet||calibratingPen" class="map-legend" aria-label="Обозначения схемы">
+      <h3>Обозначения схемы</h3>
+      <ul class="map-key">
+        <li><i class="key-blind" aria-hidden="true"/>Вне хода пера</li>
         <li v-if="strip"><i class="key-clip" aria-hidden="true"/>Зажим</li>
-        <li v-if="redField"><i class="key-red" aria-hidden="true"/>Красное поле · {{redField.width}} мм</li>
-        <li><i class="key-area" aria-hidden="true"/>Область письма</li>
+        <li v-if="showSheet&&redField"><i class="key-red" aria-hidden="true"/>Красное поле · {{redField.width}} мм</li>
+        <li v-if="showSheet"><i class="key-area" aria-hidden="true"/>Область письма</li>
+        <li v-if="marker"><i class="key-start" aria-hidden="true">+</i>Первый штрих</li>
+        <li v-if="showSheet&&contactOpen&&contactTarget"><i class="key-contact" aria-hidden="true"/>Пробный кружок</li>
         <li><svg viewBox="-19 -29 24 33" aria-hidden="true"><use href="#bed-pen-shape"/></svg>Ручка</li>
-      </ul></details>
+      </ul></section>
       <template v-if="printing&&tab==='manual'">
         <label v-if="pages.count>1" class="page-picker">Страница для печати<select :value="index" :disabled="plotterBusy" @change="emit('turn',Number(($event.target as HTMLSelectElement).value))"><option v-for="n in pages.count" :key="n" :value="n-1">{{n}} из {{pages.count}}</option></select></label>
         <button v-if="index>0&&!plotterBusy" class="link-btn" @click="emit('turn',0)">К первой странице</button>
       </template>
     </div>
-    <section class="bed-controls">
+    <section ref="focusedStepHeading" class="bed-controls">
       <template v-if="tab==='manual'&&desktop">
-        <p v-if="doc.notebookLayout==='upright'&&!plotterBusy&&!(plotter?.phase==='print'&&plotter.page===index+1)" class="turn-notice">{{pageHeading}} на сетке, вторая половина {{pageSide==='left'?'справа':'слева'}}. Поставьте под неё опору вровень со столом.</p>
-        <p v-else-if="pageDoc.spread&&index>0&&!plotterBusy&&!(plotter?.phase==='print'&&plotter.page===index+1)" class="turn-notice">{{pageDoc.spread.side==='upper'?'Для правой страницы оставьте разворот на месте.':pageDoc.spread.alignToBody?'Выровняйте новый разворот по двум краям.':'Совместите сгиб нового разворота с меткой.'}}</p>
-        <DesktopControls :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob" :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1" :pages="pages" :make-job="printRequest"
-          @next="emit('turn',index+1)" @done="emit('close')" @settings="tab='sheet'" @started="emit('started')"/>
+        <DesktopControls :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
+          :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
+          :pages="pages" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
+          :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :placement-guide="hasPlacementGuide"
+          @next="nextPrintPage" @done="emit('close')" @settings="tab='sheet'" @started="emit('started')"
+          @confirm-paper="confirmPaper" @guide="tab='guide'" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event"/>
       </template>
       <template v-if="tab==='trial'||tab==='sheet'">
       <div class="dimension-pair"><label class="field">Зажим<select :value="profile.edge" @change="setEdge"><option v-for="(label,k) of edges" :key="k" :value="k">{{label}}</option></select></label>
@@ -372,21 +572,26 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <button class="quiet" :disabled="index===0" @click="jobNotice='';emit('turn',index-1)">Предыдущая страница</button>
           <button class="quiet" :disabled="index+1>=pages.count" @click="jobNotice='';emit('turn',index+1)">Следующая страница</button>
         </div>
-        <p v-if="paperProfile" class="meta">Замеры тетради «{{paperProfile.name}}» заданы профилем. Для собственных замеров выберите «Не выбрано» в разделе «Бумага».</p>
-        <button v-if="doc.notebookLayout!=='upright'" class="quiet" :disabled="!!paperProfile" @click="placeNotebook">{{doc.format==='notebook'?'Уложить тетрадь вертикально':'Уложить тетрадь A5 вертикально'}}</button>
-        <div v-if="doc.notebookLayout!=='upright'" class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>
+        <p v-if="paperProfile" class="meta">Замеры из профиля «{{paperProfile.name}}». Свои можно ввести через «Бумага → Не выбрано».</p>
+        <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="quiet" :disabled="!!paperProfile" @click="placeNotebook">Уложить тетрадь вертикально</button>
+        <div v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>
         <template v-if="pageDoc.spread&&placement.rotated&&placement.turn==='left'">
           <div class="dimension-pair"><label class="field">Сгиб Y, мм<input type="number" step=".1" :value="pageDoc.spread.foldY" @change="measureSide('foldY',$event,0,300)"></label>
           <label class="field">Первая полная линия X, мм<input type="number" step=".1" :value="pageDoc.spread.firstRuleX" @change="measureSide('firstRuleX',$event,-150,200)"></label></div>
           <label class="field">От наружного края до красного поля, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="pageDoc.spread.outerMargin" @change="measureSide('outerMargin',$event,0,100)"></label>
           <label class="field">Красная линия Y по шкале стола, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="mm(spreadRedY)" @change="setSpreadRed"></label>
-          <p class="meta">Сгиб параллелен X. Строка идёт к меньшему Y, следующая строка смещается вправо. Каждая половина разворота получает своё задание и свой ход ручки.</p>
+          <label v-if="pageDoc.spread.side==='upper'&&pageDoc.spread.outerMargin>0" class="field">Слепая полоса за красной линией, мм
+            <input type="number" min="0" :max="sheet.w-pageDoc.spread.outerMargin" step=".1" :value="mm(Math.max(0,unreachableOuter-pageDoc.spread.outerMargin))" @change="setRightBlindWidth">
+          </label>
+          <p class="meta">Если полоса расходится с замером, уточните Y сгиба или ширину слепой полосы. Эти параметры задают положение тетради на столе.</p>
+          <button v-if="paperProfile&&doc.spread&&!doc.spread.alignToBody" class="link-btn" @click="saveSpreadPlacement">Сохранить укладку в профиль</button>
+          <p v-if="placementNotice" class="meta" role="status">{{placementNotice}}</p>
         </template>
         <label v-if="doc.format==='notebook'&&!placement.rotated" class="field">Красная линия X по сетке стола, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="mm(redLineX)" @change="setRedLine"></label>
         <p v-if="doc.format==='notebook'&&!placement.rotated" class="meta">Для текста оставляется 1,5 мм перед полем. Верхние {{topReach}} мм стола вне хода ручки.</p>
         <p v-if="!placement.rotated" class="meta">Левый край листа — на X{{mm(placement.x)}}. {{pageGrid(pageDoc)?'Первую полную горизонталь совместите с Y'+mm(placement.y+pageGrid(pageDoc)!.top)+'.':'Верхний край — на Y'+mm(placement.y)+'.'}}</p>
         <label class="field">Что выставить по линейке<select :value="placement.anchor??'paper'" @change="changeAnchor"><option value="paper">Угол листа</option><option value="firstLine">Начало первой строки</option></select></label>
-        <p class="meta">{{enteringStart?(pageGrid(pageDoc)?'Укажите начало строки по шкале. На схеме сдвинется весь лист.':'Укажите левый край первой строки. Поля текста подстроятся под эту точку.'):'Отсчёт от верхнего левого угла сетки. Пунктир показывает поля текста.'}}</p>
+        <p class="meta">{{enteringStart?(pageGrid(pageDoc)?'Координаты начала строки сдвигают весь лист.':'Координаты начала строки меняют поля текста.'):'Отсчёт от верхнего левого угла сетки.'}}</p>
         <div class="dimension-pair"><label class="field">От левого края, мм<input type="number" step=".1" :value="mm(reading.x)" @change="move('x',$event)"></label>
           <label class="field">От верха, мм<input type="number" step=".1" :value="mm(reading.y)" @change="move('y',$event)"></label></div>
         <button v-if="enteringStart&&!pageGrid(pageDoc)" class="link-btn" :disabled="!!paperProfile" @click="useNotebookMark">Лист от нуля, строка на {{notebookStart.x}} × {{notebookStart.y}} мм</button>
@@ -394,7 +599,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <p v-if="cornerStart" class="meta" data-corner-start>Начало строки от угла каретки: X {{mm(cornerStart.x)}} · Y {{mm(cornerStart.y)}} мм</p>
         <button v-else class="link-btn" @click="tab='ruler'">Привязать линейку к каретке</button>
         <label v-if="doc.notebookLayout!=='upright'" class="field">Верх страницы<select :value="placement.rotated?(placement.turn??'right'):'0'" :disabled="!!paperProfile" @change="rotate"><option value="0">Вверх</option><option value="left">Влево</option><option value="right">Вправо</option></select></label>
-        <button class="link-btn" :disabled="!!paperProfile" @click="delete doc.bedPlacement;delete doc.spread;placementError=''">Центрировать автоматически</button>
+        <button class="link-btn" :disabled="!!paperProfile" @click="delete doc.bedPlacement;delete doc.spread;placementError=''">{{doc.format==='a4'&&doc.orientation==='portrait'?'Укладка A4 по умолчанию':'Центрировать автоматически'}}</button>
         <p class="bed-result" :class="{warning:bounds&&problem}" role="status">
           {{problem || 'Штрихи помещаются в свободную часть сетки.'}}
         </p>
@@ -419,12 +624,10 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   <footer v-if="printing&&tab==='manual'" class="bed-footer">
     <details class="paper-tools" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open">
       <summary>Бумага и стол</summary>
-      <p v-if="doc.notebookLayout==='upright'||doc.format==='a4'">{{!placement.rotated&&placement.x===0&&placement.y===0?'Совместите верхний левый угол страницы А4 с верхним левым углом сетки.':'Совместите страницу А4 с её контуром на схеме.'}}</p>
-      <p v-else-if="pageDoc.spread?.alignToBody">Верх страниц смотрит влево. Нижний срез обеих страниц совместите с правой линией сетки, наружный край левой страницы — с нижним краем корпуса.</p>
       <fieldset v-if="doc.format==='notebook'" :disabled="plotterBusy"><FirstNotebookPage :doc="doc" :bed="user.bed" @change="emit('turn',0);editingFirst=false"/></fieldset>
       <div class="tools-links">
         <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'&&!pageDoc.spread?.alignToBody" class="link-btn" :disabled="plotterBusy" @click="placeSide(notebookSide(doc,index)==='left'?'lower':'upper',{alignToBody:true})">Уложить по краям корпуса</button>
-        <button v-if="doc.format==='notebook'&&pageDoc.spread" class="link-btn" @click="tab='guide'">Как уложить тетрадь</button>
+        <button v-if="hasPlacementGuide" class="link-btn" :disabled="plotterBusy" @click="tab='guide'">Как уложить тетрадь</button>
         <button class="link-btn" :disabled="plotterBusy" @click="tab='sheet'">Настройки стола</button>
       </div>
     </details>
@@ -435,30 +638,45 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
 </dialog></template>
 <style scoped>
 .bed-dialog{width:min(800px,96vw)}.bed-dialog>.welcome-head{align-items:flex-start;margin:0 0 1.25rem}
+.bed-dialog.print-wizard{width:min(1000px,96vw)}
 .bed-dialog>.welcome-head h2{font-size:clamp(1.35rem,2.6vw,1.7rem);line-height:1.15;margin:0}
-.bed-dialog>.welcome-head p{margin:.25rem 0 0}.bed-dialog .print-layout{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(1.5rem,3vw,2.5rem)}
-.print-layout .bed-controls{padding:.35rem 0 .5rem}
-.print-layout .bed-map{height:clamp(180px,36dvh,340px);background:var(--board)}
+.bed-dialog>.welcome-head p{margin:.35rem 0 0}
+.print-document{font-size:.94rem;color:var(--muted)}
+.print-steps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;padding:0;margin:0 0 1.25rem;list-style:none}
+.print-steps button{width:100%;min-height:2.55rem;border-top:3px solid var(--line);padding:.4rem .55rem;text-align:left;font:inherit;font-size:.9rem;color:var(--muted);border-radius:0 0 .45rem .45rem}
+.print-steps button:hover:enabled{background:var(--board)}
+.print-steps button[aria-current="step"]{border-color:var(--accent);background:var(--tint);font-weight:700;color:var(--text)}
+.print-steps button:disabled{opacity:.8}
+.bed-dialog .print-layout{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:clamp(.85rem,2.25vw,1.75rem)}
+.print-layout .bed-controls{padding:clamp(.85rem,2vw,1.4rem);border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.print-layout .bed-map{height:clamp(220px,42dvh,400px);background:var(--board)}
 .print-layout figure figcaption{font-weight:600;color:var(--text);margin:.65rem 0;text-align:left}.page-picker{font-size:.84rem;color:var(--muted);margin:.7rem 0}
 .page-picker{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.page-picker select{font:inherit;padding:.2rem .4rem;border-radius:.4rem;background:var(--surface);border:1px solid var(--line);color:var(--text)}
-.paper-tools,.map-legend{width:100%;color:var(--muted);font-size:.85rem}.paper-tools>summary,.map-legend>summary{cursor:pointer;padding:.3rem 0;width:fit-content}
+.paper-tools,.map-legend{width:100%;color:var(--muted);font-size:.85rem}.paper-tools>summary{cursor:pointer;padding:.3rem 0;width:fit-content}
+.map-legend{padding:.6rem .75rem;border:1px solid var(--line);border-radius:.65rem;background:var(--board)}
+.map-legend h3{font-size:.82rem;color:var(--text);margin-bottom:.4rem}
 .paper-tools>fieldset{padding:0;margin:.75rem 0 0;border:0}.tools-links{display:flex;flex-wrap:wrap;gap:.5rem 1.5rem;margin:.65rem 0 0}
-.print-layout .turn-notice{margin:0 0 1rem;border-left:2px solid var(--accent);padding:.4rem .7rem}
 .bed-footer{display:flex;gap:1.2rem;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:1rem;margin-top:1.25rem}
 .back-row{margin-bottom:.75rem}.tool-picker{max-width:25rem;margin-bottom:1rem}
 .print-back{position:sticky;top:0;z-index:2;background:var(--surface);padding:.45rem 0;border-bottom:1px solid var(--line)}
+@media(min-width:621px) and (max-height:680px){
+  .print-layout .bed-map{height:clamp(156px,33dvh,215px)}
+  .print-steps,.print-wizard.bed-dialog>.welcome-head{margin-bottom:.9rem}
+}
 @media(max-width:620px){.bed-dialog .print-layout{grid-template-columns:1fr}.print-layout .bed-preview{order:2}.print-layout .bed-map{height:clamp(260px,40dvh,320px)}}
 .blind-zone{fill:#667982;fill-opacity:.36}
 .pen-note{display:block;margin-top:.25rem;font-size:.8rem;font-weight:400;color:var(--muted);text-wrap:balance}
-.map-key{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.55rem .85rem;padding:.75rem .85rem;margin:.55rem 0 .85rem;list-style:none;border:1px solid #3a515b;border-radius:.6rem;background:#182b33;color:#e9f3f3;font-size:.82rem;line-height:1.3}
+.map-key{display:flex;flex-wrap:wrap;gap:.4rem .85rem;padding:0;margin:0;list-style:none;font-size:.8rem;line-height:1.3}
 .map-key li{display:flex;align-items:center;gap:.55rem}
 .map-key i,.map-key svg{display:block;flex:none;width:1.15rem}
 .map-key i{height:.75rem;border-radius:2px}
 .map-key svg{height:1.15rem}
 .key-blind{background:#99a9ae}
+.key-contact{border:1.5px dashed #7350a0;border-radius:50%}
 .key-clip{background:repeating-linear-gradient(135deg,#f2c9ae 0 3px,#a45233 3px 4px)}
-.key-area{border:1.5px dashed #79c7c5}
-.key-red{background:#793e4b;border-right:2px solid #ff8d9b}
+.key-area{border:1.5px dashed #378488}
+.key-red{background:#e84c6229;border-right:2px solid #bb3049}
+.map-key .key-start{color:#a93543;font-style:normal;font-size:1rem;font-weight:750;line-height:.75rem;text-align:center}
 @media(prefers-reduced-motion:no-preference){
   .place-pen{animation:place-bed-pen 2.4s ease-in-out infinite}
   .pen-pulse{animation:bed-target-ring 2.4s ease-out infinite}

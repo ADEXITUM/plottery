@@ -23,7 +23,7 @@ function simplifyCurve(line:PenPoint[]) {
 }
 
 // The bed SVG's own coordinates are the physical grid in mm, also for a rotated sheet.
-export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'upper'|'lower'|'upright-left'|'upright-right',park:PointMm={x:30,y:30}) {
+export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'upper'|'lower'|'upright-left'|'upright-right',park:PointMm={x:30,y:30},inkTop=topReach) {
   const svg=ink.ownerSVGElement
   const screen=svg?.getScreenCTM()
   if(!screen) throw Error('Откройте размещение листа на столе.')
@@ -54,7 +54,7 @@ export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'up
       for(const [x,y] of subpath) {
         const tx=Number((m.a*x+m.c*y+m.e).toFixed(3)),ty=Number((m.b*x+m.d*y+m.f).toFixed(3))
         if(!Number.isFinite(tx)||!Number.isFinite(ty)) throw Error('Некорректные координаты штриха.')
-        if(ty<=topReach+.08) throw Error('Штрих попал в верхнюю слепую зону до Y'+topReach+'.')
+        if(ty<=inkTop+.08) throw Error('Штрих попал в верхнюю слепую зону до Y'+inkTop+'.')
         if(tx<=free.x+.08||tx>=free.x+free.w-.08||(profile.edge==='top'&&ty<=profile.depth+.08)||ty>=free.y+free.h-.08)
           throw Error('Сдвиньте штрихи внутрь рабочей области. Допуск позиционирования агента — 0,08 мм.')
         if(tx<=paper.x+.08||tx>=paper.x+paper.w-.08||ty<=paper.y+.08||ty>=paper.y+paper.h-.08)
@@ -82,6 +82,7 @@ export function sheetJob(ink:SVGGElement,profile:BedProfile,paper:Rect,face?:'up
   }
   if(!strokes.length) throw Error('На листе нет штрихов для плоттера.')
   return {version:2,device:'BtWriter',space:'grid-mm-right-down',clip:{edge:profile.edge,depth:profile.depth},
+    inkTop:inkTop>topReach?inkTop:undefined,
     home:free.x+.08<park.x && park.x<free.x+free.w-.08 && free.y+.08<park.y && park.y<free.y+free.h-.08?[park.x,park.y]:undefined,
     face,paper:[[paper.x,paper.y],[paper.x+paper.w,paper.y+paper.h]],strokes}
 }

@@ -16,7 +16,7 @@ export function migrateBed(bed?:BedProfile) {
 }
 export interface PaperMargins {left:number;right:number;top:number;bottom:number}
 export interface NotebookFrame {inner:number;outer:number;top:number;bottom:number}
-export interface CellGrid {width:number;height:number;left:number;top:number}
+export interface CellGrid {width:number;height:number;left:number;top:number;right?:number}
 export interface BedPlacement extends PointMm {rotated:boolean;turn?:'left';anchor?:'firstLine'}
 export interface ObjectBox {x:number;y:number;width:number;height:number;page:number}
 type Placement = {id:string; after:number|null; mode?:ObjectMode; width?:number; height?:number; position?:{page:number;x:number;y:number}}
@@ -73,7 +73,7 @@ export const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 export const defaultText = 'Маша, привет!\n\nСегодня мы вышли к реке раньше обычного. На том берегу ещё лежал туман, а у моста уже было солнце.\n\nЯ взял с собой тетрадь в клетку. Вечером покажу тебе рисунок.\n\nДо встречи!\nМиша'
 export function blankState(): Records {
   return {
-    document:{handwritingPercent:75,title:'Письмо у реки',text:defaultText,format:'a4',orientation:'portrait',ruling:'ruled',ink:'blue',strength:52,scanSeed:randomSeed(),blocks:[]},
+    document:{handwritingPercent:75,title:'Письмо у реки',text:defaultText,format:'a4',orientation:'portrait',ruling:'plain',ink:'blue',strength:52,scanSeed:randomSeed(),blocks:[]},
     handwriting:{hand:{family:'round',slant:8,joins:95,roughness:18,spacing:15,size:100,seed:17,forms:{},locked:[]},notebook:{text:'Мама',letters:{}},passages:{ru:0,en:0}},
     user:{name:'',theme:matchMedia('(prefers-color-scheme: dark)').matches?'tide':'apricot',onboarded:false},
   }

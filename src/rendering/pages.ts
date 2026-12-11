@@ -5,8 +5,8 @@ import { pixels,scanPage } from './scanner'
 import {ascender,lineMetrics,paperMargins} from './margins'
 import {frameInsets,notebookRedField,pageGrid,rulingStep,size,writingPitch} from '../data/notebook-paper'
 export {notebookSize,rulingStep,size,writingPitch} from '../data/notebook-paper'
-import {paperForPage} from '../plotter/notebook-layout'
-import {defaultBed} from '../plotter/bed'
+import {paperForPage,type PagePaper} from '../plotter/notebook-layout'
+import {defaultBed,type Rect} from '../plotter/bed'
 import type {BedProfile} from '../data/model'
 
 export function rowY(row:number,doc:LetterDocument) {
@@ -49,11 +49,23 @@ function paper(doc:LetterDocument,w:number,h:number,mono:boolean) {
   }
   return layer
 }
-export function makePage(pages:Pages,index:number,doc:LetterDocument,mode:Mode,theme:Theme,preview=false) {
+export function makePage(pages:Pages,index:number,doc:PagePaper,mode:Mode,theme:Theme,preview=false,printable?:Rect) {
   const {w,h}=size(doc), raster=mode==='scan'
   const page=svg('svg',{viewBox:'0 0 '+w+' '+h,width:raster?pixels(w):w+'mm',height:raster?pixels(h):h+'mm',role:'img','aria-label':'Лист '+(index+1)})
   if(preview) { const desc=svg('desc');desc.textContent=pages.text(index);page.append(desc) }
   if(preview||raster) page.append(paper(doc,w,h,raster))
+  if(preview&&printable) {
+    const {x,y,w:width,h:height}=printable
+    const outer='M0 0H'+w+'V'+h+'H0Z'
+    const inside=width&&height?'M'+x+' '+y+'h'+width+'v'+height+'h'+(-width)+'Z':''
+    page.append(svg('path',{d:outer+inside,fill:'#576979','fill-opacity':.26,'fill-rule':'evenodd','pointer-events':'none','data-printable-mask':''}))
+    const {left,top,right,bottom}=paperMargins(doc,w,h)
+    const textWidth=w-left-right,textHeight=h-top-Math.max(bottom,doc.bedBottomInset??0)
+    if(textWidth>0&&textHeight>0) {
+      page.append(svg('rect',{x:left,y:top,width:textWidth,height:textHeight,fill:'none',stroke:'#378488',
+        'stroke-width':.6,'stroke-dasharray':'2 1.5','pointer-events':'none','data-text-margins':''}))
+    }
+  }
   const flow=pages.flow(index,preview&&mode==='write')
   flow.setAttribute('stroke',mode==='scan'?'#323232':mode==='plot'||doc.ink==='dark'?'#26343d':'#24569a')
   if(mode==='write' && doc.ink==='marker') {

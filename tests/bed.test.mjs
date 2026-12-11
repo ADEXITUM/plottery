@@ -7,7 +7,7 @@ after(()=>vite.close())
 const {ascender,defaultMargins,paperMargins}=await vite.ssrLoadModule('/src/rendering/margins.ts')
 const standardClamp={edge:"left",depth:23}
 const {bed,defaultBed,centered,freeArea,clampStrip,onBed,contains,overlaps,fitMargins,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,fromCarriageCorner,notebookStart,btWriterOffset,placementProblem}=await vite.ssrLoadModule('/src/plotter/bed.ts')
-const {spreadPage,sheetTransform,suggestedFirstRule}=await vite.ssrLoadModule('/src/plotter/bed.ts')
+const {spreadPage,sheetTransform,suggestedFirstRule,printableArea,paperTopReach}=await vite.ssrLoadModule('/src/plotter/bed.ts')
 
 test('the second full cell is clear on both pages with the suggested spread placement',()=>{
   const reference=suggestedFirstRule(standardClamp,5)
@@ -67,6 +67,45 @@ test('A4 stays full size in both orientations, adjusting the margin nearest the 
     assert.ok(contains(free,text))
     assert.equal(overlaps(clampStrip(standardClamp),text),false)
   }
+})
+
+test('the separate A4 uses the same reach for its preview and text in either orientation',async()=>{
+  const {paperForPage}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const doc={format:'a4',orientation:'portrait',margins:{left:0,right:0,top:0,bottom:0}}
+  const portrait=paperForPage(doc,0,defaultBed)
+  const portraitSize={w:210,h:297}
+  const inkTop=paperTopReach(doc.format)
+  assert.equal(portrait.bedPlacement.y,11.5)
+  assert.deepEqual(printableArea(portraitSize,portrait.bedPlacement,defaultBed,inkTop),{x:8,y:13,w:202,h:275.5})
+  assert.deepEqual(portrait.margins,{left:9,top:14,right:1,bottom:10})
+  const gridCorner=paperForPage({...doc,bedPlacement:{x:0,y:0,rotated:false}},0,defaultBed)
+  assert.deepEqual(printableArea(portraitSize,gridCorner.bedPlacement,defaultBed,inkTop),{x:8,y:24.5,w:202,h:272.5})
+  assert.deepEqual(gridCorner.margins,{left:9,top:26,right:1,bottom:0})
+  assert.deepEqual(doc.margins,{left:0,right:0,top:0,bottom:0})
+  const landscape=paperForPage({...doc,orientation:'landscape'},0,standardClamp)
+  const landscapeSize={w:297,h:210}
+  assert.deepEqual(printableArea(landscapeSize,landscape.bedPlacement,standardClamp,inkTop),{x:23,y:0,w:274,h:187})
+  assert.deepEqual(landscape.margins,{left:24,top:1,right:0,bottom:24})
+})
+test('the right notebook page can align its own cut cell with the red line',async()=>{
+  const {paperForPage,placeSpread}=await vite.ssrLoadModule('/src/plotter/notebook-layout.ts')
+  const {pageGrid,notebookRedField,lastCell}=await vite.ssrLoadModule('/src/data/notebook-paper.ts')
+  const doc={format:'notebook',orientation:'portrait',ruling:'grid',firstPageSide:'right',notebookSize:{w:163,h:201},
+    redMarginMm:17.5,cellGrid:{width:5,height:5,left:1,top:2}}
+  const oldRight=paperForPage(doc,0,defaultBed)
+  assert.equal(pageGrid(oldRight).left,2)
+  const corrected={...doc,cellGrid:{...doc.cellGrid,right:2.5}}
+  const right=paperForPage(corrected,0,defaultBed)
+  assert.equal(lastCell(notebookRedField(right).x,pageGrid(right).left,5),0)
+  assert.deepEqual(right.bedPlacement,oldRight.bedPlacement)
+  const reach=printableArea({w:163,h:201},right.bedPlacement,defaultBed)
+  assert.equal(163-reach.x-reach.w,37.5)
+  assert.equal(pageGrid(paperForPage(corrected,1,defaultBed)).left,1)
+  assert.ok(placeSpread(corrected,defaultBed,'upper',{foldY:143}))
+  const measured=paperForPage(corrected,0,defaultBed)
+  const measuredReach=printableArea({w:163,h:201},measured.bedPlacement,defaultBed)
+  assert.equal(163-measuredReach.x-measuredReach.w,42)
+  assert.equal(pageGrid(measured).left,pageGrid(right).left)
 })
 test('a small sheet fits inside the grid and a sheet wholly outside cannot be fitted',()=>{
   const sheet={w:148,h:210},p=centered(sheet),free=freeArea(standardClamp)
