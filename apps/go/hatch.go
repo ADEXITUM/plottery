@@ -1,12 +1,14 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"fmt"
 	"io"
 	"strings"
 )
 
-func uprightHatchPair(left, right *sheetFile) bool {
+func uprightHatchPair(left, right *sheet.Job) bool {
 	return left.UprightHatch && right.UprightHatch && left.Face == "lower" && right.Face == "upper" &&
 		len(left.Strokes) == 2 && len(right.Strokes) == 2 && left.Clip == right.Clip &&
 		len(left.Paper) == 2 && len(right.Paper) == 2 && left.Paper[0] == right.Paper[0] && left.Paper[1].Y == right.Paper[1].Y &&
@@ -15,9 +17,9 @@ func uprightHatchPair(left, right *sheetFile) bool {
 
 // One binding and one open spread. Visit the right page twice consecutively
 // so both writing areas can be inspected before any stroke enters a margin.
-func (s *sheetSession) runUprightHatch(left, right *sheetFile, park sheetOrigin, leftDepth, rightDepth float64, ask func(string) (string, error), out io.Writer) error {
+func (s *sheetSession) runUprightHatch(left, right *sheet.Job, park sheetOrigin, leftDepth, rightDepth float64, ask func(string) (string, error), out io.Writer) error {
 	steps := []struct {
-		job         *sheetFile
+		job         *sheet.Job
 		index       int
 		depth       float64
 		label       string
@@ -62,7 +64,7 @@ func (s *sheetSession) runUprightHatch(left, right *sheetFile, park sheetOrigin,
 		}
 		fmt.Fprintln(out, step.label)
 		pass := *step.job
-		pass.Strokes = [][]gridPoint{stroke}
+		pass.Strokes = [][]sheet.Point{stroke}
 		if err := s.follow(&pass, park, step.depth, nil); err != nil {
 			return err
 		}

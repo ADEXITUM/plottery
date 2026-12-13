@@ -68,7 +68,7 @@ flowchart TB
 
 ## Зависимости, которые легко пропустить
 
-- [bed-model.json](../../apps/go/bed-model.json) импортируется в Vue и встраивается в Go. [Иконка Vue](../../apps/vue/src/assets/plottery.png) используется генератором Windows. Полная сборка требует обеих папок.
+- [internal/sheet/bed-model.json](../../apps/go/internal/sheet/bed-model.json) импортируется в Vue и встраивается в Go. [Иконка Vue](../../apps/vue/src/assets/plottery.png) используется генератором Windows. Полная сборка требует обеих папок.
 - `workshop.ts` собирает HTML из сырых файлов по порядку в `template.html`. Исследования читают часть тех же скриптов. React и ReactDOM загружаются для Excalidraw. Статический поиск обычных импортов не видит всех потребителей.
 - Имена методов и JSON-полей на границе Wails согласуются вручную. Проверьте `desktop.ts`, `Desktop`, `PlotterStatus` и вызывающий компонент вместе.
 - [Траектории проб](../../tests/plotter/jobs/) читают Go-тесты из рабочей директории модуля. [scenarios.js](../../tests/plotter/scenarios.js) и [эксперименты](../../research/handwriting/) загружаются через алиасы Vite. Перенос любой из этих папок проверяйте и в браузере.

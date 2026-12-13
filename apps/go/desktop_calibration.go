@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,24 +17,24 @@ func (d *plotterService) probePaperContact(raw string, distance float64) error {
 		return errors.New("укажите ход до касания от 0,1 до 10 мм")
 	}
 	var probe struct {
-		Center *gridPoint  `json:"center"`
-		Paper  []gridPoint `json:"paper"`
-		Clip   sheetClip   `json:"clip"`
-		InkTop float64     `json:"inkTop"`
+		Center *sheet.Point  `json:"center"`
+		Paper  []sheet.Point `json:"paper"`
+		Clip   sheet.Clip    `json:"clip"`
+		InkTop float64       `json:"inkTop"`
 	}
 	if len(raw) > 1024 || json.Unmarshal([]byte(raw), &probe) != nil || probe.Center == nil {
 		return errors.New("не удалось определить место пробного кружка")
 	}
 	const segments = 16
-	line := make([]gridPoint, 0, segments+1)
+	line := make([]sheet.Point, 0, segments+1)
 	for i := range segments {
 		angle := 2 * math.Pi * float64(i) / segments
-		line = append(line, gridPoint{probe.Center.X + math.Cos(angle), probe.Center.Y + math.Sin(angle)})
+		line = append(line, sheet.Point{X: probe.Center.X + math.Cos(angle), Y: probe.Center.Y + math.Sin(angle)})
 	}
 	line = append(line, line[0])
-	job := sheetFile{Version: 2, Device: "BtWriter", Space: "grid-mm-right-down",
-		Paper: probe.Paper, Clip: probe.Clip, InkTop: probe.InkTop, Home: &desktopPark, Strokes: [][]gridPoint{line}}
-	if err := job.validate(); err != nil {
+	job := sheet.Job{Version: 2, Device: "BtWriter", Space: "grid-mm-right-down",
+		Paper: probe.Paper, Clip: probe.Clip, InkTop: probe.InkTop, Home: &sheet.DesktopPark, Strokes: [][]sheet.Point{line}}
+	if err := job.Validate(); err != nil {
 		return err
 	}
 
@@ -69,10 +71,10 @@ func (d *plotterService) probePaperContact(raw string, distance float64) error {
 		if err != nil {
 			return "", motionError(err)
 		}
-		if err := s.travelTo(p.origin.target(desktopPark, 0)); err != nil {
+		if err := s.travelTo(p.origin.target(sheet.DesktopPark, 0)); err != nil {
 			return "", motionError(err)
 		}
-		p.at, p.down = desktopPark, false
+		p.at, p.down = sheet.DesktopPark, false
 		return "Ручка в парковке. Проверьте, замкнулся ли пробный кружок.", d.rememberPosition()
 	})
 }
@@ -136,7 +138,7 @@ func (d *plotterService) savePenLift(lift float64) error {
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		for _, face := range paperFaces {
+		for _, face := range sheet.PaperFaces {
 			setting := base.forFace(face)
 			depth, err := setting.load()
 			if err != nil || depth*lift > 0 {

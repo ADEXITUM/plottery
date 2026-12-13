@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,7 +130,7 @@ func (d *plotterService) restorePosition() (bool, error) {
 	p := d.panel
 	work := p.s.current
 	old := position(saved.Work)
-	at := gridPoint{saved.Table[0], saved.Table[1]}
+	at := sheet.Point{X: saved.Table[0], Y: saved.Table[1]}
 	z := saved.Table[2]
 	// With motors stationary across power-off, a fresh zero changes the
 	// controller frame. Only reuse it at a previously confirmed raised height.
@@ -137,13 +139,13 @@ func (d *plotterService) restorePosition() (bool, error) {
 	atClearance := err == nil && lift != 0 && math.Abs(lift) <= 5 && math.Abs(z-lift) < .001
 	raisedHeight := math.Abs(z) < .001 || atClearance
 	restartedRaised := (p.s.powerOn || work == (position{})) && raisedHeight
-	if (!unchanged && !restartedRaised) || math.Abs(z) > 10 || (!p.s.corners.inside(at) && at != upperRightStop) {
+	if (!unchanged && !restartedRaised) || math.Abs(z) > 10 || (!p.s.corners.inside(at) && at != sheet.UpperRightStop) {
 		return false, clearRestingPosition()
 	}
 	raised := work
 	raised[2] -= z
 	p.origin = sheetOrigin{grid: at, work: raised}
-	p.bound, p.at, p.fromCorner = true, at, at == upperRightStop
+	p.bound, p.at, p.fromCorner = true, at, at == sheet.UpperRightStop
 	p.down = !raisedHeight
 	return true, d.rememberPosition()
 }

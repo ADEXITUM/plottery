@@ -3,6 +3,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"archive/zip"
 	"bytes"
 	"context"
@@ -91,7 +93,7 @@ func (app *Desktop) ProbePaperContact(probe string, distance float64) error {
 	return app.driver.probePaperContact(probe, distance)
 }
 func (app *Desktop) Park(edge string, depth float64) error {
-	return app.driver.park(sheetClip{Edge: edge, Depth: depth})
+	return app.driver.park(sheet.Clip{Edge: edge, Depth: depth})
 }
 func (app *Desktop) CheckStart(job string) error { return app.driver.page(job, false) }
 func (app *Desktop) PrintPageAtSpeed(job, speed string) error {

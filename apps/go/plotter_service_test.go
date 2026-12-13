@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -50,7 +52,7 @@ func TestDesktopPrintAndPark(t *testing.T) {
 		t.Fatal("unexpected second reference corner")
 	}
 	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"lower","page":{"number":2,"total":3},"strokes":[[[45,50],[46,55]],[[48,54],[50,52]]]}`
-	if s := d.status(); s.X == desktopPark.X && s.Y == desktopPark.Y {
+	if s := d.status(); s.X == sheet.DesktopPark.X && s.Y == sheet.DesktopPark.Y {
 		t.Fatal("expected off-park simulator start", s)
 	}
 	if s := settle(t, d, d.page(job, true)); s.X != 200 || s.Y != 30 || !s.Bound || s.Checked || s.Sent != 2 || s.Page != 2 || s.Pages != 3 || s.Face != "lower" || !strings.Contains(s.Message, "парковка") {
@@ -244,7 +246,7 @@ func TestSpreadTurnAfterParking(t *testing.T) {
 	} {
 		job := strings.Replace(referenceJob, `"face":"upper"`, `"face":"`+step.face+`","page":{`+step.page+`}`, 1)
 		s := settle(t, d, d.page(job, step.print))
-		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y)) {
+		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y)) {
 			t.Fatal(step, s)
 		}
 		if step.turn {
@@ -342,7 +344,7 @@ func TestDesktopCalibratesPenFromFreshProfile(t *testing.T) {
 	if s := settle(t, d, d.page(referenceJob, false)); !s.Checked || s.Down {
 		t.Fatal(s)
 	}
-	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y {
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y {
 		t.Fatal(s)
 	}
 }
@@ -417,7 +419,7 @@ func TestDesktopPrintSpeedOnWire(t *testing.T) {
 		{"standard", []string{"F3000", "F1800", "F600"}},
 	} {
 		port.feeds = nil
-		if s := settle(t, d, d.pageAtSpeed(job, true, tc.speed)); s.Phase != "print" || s.Sent != 1 || s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y {
+		if s := settle(t, d, d.pageAtSpeed(job, true, tc.speed)); s.Phase != "print" || s.Sent != 1 || s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y {
 			t.Fatal(s)
 		}
 		for _, want := range tc.want {
@@ -491,7 +493,7 @@ func TestDesktopSamePlotterOnNewPort(t *testing.T) {
 	if d.manual(`{"action":"bind","corner":"park"}`) == nil || d.manual(`{"action":"bind","x":200,"y":30}`) == nil {
 		t.Fatal("accepted an alternate calibration point")
 	}
-	if s := settle(t, d, d.manual(`{"action":"bind"}`)); !s.Bound || s.X != upperRightStop.X || s.Y != upperRightStop.Y || len(port.moves) != 0 {
+	if s := settle(t, d, d.manual(`{"action":"bind"}`)); !s.Bound || s.X != sheet.UpperRightStop.X || s.Y != sheet.UpperRightStop.Y || len(port.moves) != 0 {
 		t.Fatal(s, port.moves)
 	}
 	if s := settle(t, d, d.page(job, false)); !s.Checked {
@@ -559,10 +561,10 @@ func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
 	start := d.panel.origin
 	status := settle(t, d, d.probePaperContact(probe, 1.4))
 	if status.Phase != "contact" || !status.Bound || status.Down || status.TurnPage ||
-		status.X != desktopPark.X || status.Y != desktopPark.Y || port.pos != start.target(desktopPark, 0) {
+		status.X != sheet.DesktopPark.X || status.Y != sheet.DesktopPark.Y || port.pos != start.target(sheet.DesktopPark, 0) {
 		t.Fatal(status, port.pos)
 	}
-	center := start.target(gridPoint{13, 295}, 1.4)
+	center := start.target(sheet.Point{X: 13, Y: 295}, 1.4)
 	var ink []position
 	for _, move := range port.moves {
 		if move[2] != center[2] {
@@ -617,7 +619,7 @@ func TestUprightNotebookContactAndOldPosition(t *testing.T) {
 		if s := settle(t, d, d.page(job, false)); !s.Checked || s.Down {
 			t.Fatal(s)
 		}
-		if s := settle(t, d, d.page(job, true)); s.Phase != "print" || s.Face != face || s.Down || s.X != desktopPark.X || s.Y != desktopPark.Y {
+		if s := settle(t, d, d.page(job, true)); s.Phase != "print" || s.Face != face || s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y {
 			t.Fatal(s)
 		}
 	}
@@ -654,7 +656,7 @@ func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T)
 	settle(t, d, d.manual(`{"action":"bind"}`))
 	settle(t, d, d.manual(`{"action":"close"}`))
 	d = setup(position{42, -30, 0})
-	if s := d.status(); !s.Bound || s.X != upperRightStop.X || s.Y != upperRightStop.Y || len(port.moves) != 0 {
+	if s := d.status(); !s.Bound || s.X != sheet.UpperRightStop.X || s.Y != sheet.UpperRightStop.Y || len(port.moves) != 0 {
 		t.Fatal("first reference must survive reconnect without motion", s, port.moves)
 	}
 	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{29, -22, 0}) {
@@ -796,12 +798,12 @@ func TestDesktopParkingIsIndependentOfPage(t *testing.T) {
 	port := &recordingPort{simulatedPort: newSimulator()}
 	port.pos = position{-45, 35, 0}
 	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	clip := sheetClip{Edge: "left", Depth: 23}
+	clip := sheet.Clip{Edge: "left", Depth: 23}
 	if s := settle(t, d, d.park(clip)); s.Phase != "error" || len(port.moves) != 0 {
 		t.Fatal("unknown reference accepted", s)
 	}
 	bindSim(t, d)
-	if s := settle(t, d, d.park(sheetClip{Edge: "right", Depth: 25})); s.Phase != "error" || len(port.moves) != 0 {
+	if s := settle(t, d, d.park(sheet.Clip{Edge: "right", Depth: 25})); s.Phase != "error" || len(port.moves) != 0 {
 		t.Fatal("blocked parking accepted", s)
 	}
 	if s := settle(t, d, d.park(clip)); s.Phase != "park" || s.X != 200 || s.Y != 30 || s.Checked || s.Sent != 0 || s.Down {
@@ -829,7 +831,7 @@ func TestDesktopParkRejectsLiftTowardsPaper(t *testing.T) {
 	if err := d.panel.s.liftSetting.save(1.5); err != nil {
 		t.Fatal(err)
 	}
-	if s := settle(t, d, d.park(sheetClip{Edge: "left", Depth: 23})); s.Phase != "error" || len(port.moves) > 0 {
+	if s := settle(t, d, d.park(sheet.Clip{Edge: "left", Depth: 23})); s.Phase != "error" || len(port.moves) > 0 {
 		t.Fatal("wrong-direction Z caused motion", s, port.moves)
 	}
 }

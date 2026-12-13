@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,8 +22,7 @@ type trialOptions struct {
 	execute, penOut, btwriterCenter bool
 }
 
-const feed = 120       // mm/min
-const tolerance = 0.08 // mm; status rounding and XY step resolution
+const feed = 120 // mm/min
 
 type step struct {
 	DX int `json:"dx_mm"`
@@ -57,7 +58,7 @@ func numbers(s string, n int) ([]float64, error) {
 }
 
 func (o trialOptions) plan() (trialPlan, error) {
-	p := trialPlan{Name: o.name, Bed: [2]int{modelBed.GridWidth, modelBed.GridHeight}, Grid: modelBed.GridPitch, ClipEdge: o.edge, Depth: o.depth, StandWidth: modelBed.TipLeft, Feed: feed}
+	p := trialPlan{Name: o.name, Bed: [2]int{sheet.Bed.GridWidth, sheet.Bed.GridHeight}, Grid: sheet.Bed.GridPitch, ClipEdge: o.edge, Depth: o.depth, StandWidth: sheet.Bed.TipLeft, Feed: feed}
 	p.CenterProbe = o.btwriterCenter
 	if o.btwriterCenter && o.name != "x" && o.name != "y" {
 		return p, errors.New("центральная проба допускает только x или y")
@@ -117,7 +118,7 @@ func (o trialOptions) plan() (trialPlan, error) {
 			reserved = math.Max(reserved, p.StandWidth)
 		}
 		if edge == "top" {
-			reserved = math.Max(reserved, modelBed.TipTop)
+			reserved = math.Max(reserved, sheet.Bed.TipTop)
 		}
 		minimum := envelope + reserved
 		if distances[i] <= minimum {
@@ -187,7 +188,7 @@ func (st motionStatus) idle() error {
 
 func near(a, b position) bool {
 	for i := range a {
-		if math.Abs(a[i]-b[i]) > tolerance {
+		if math.Abs(a[i]-b[i]) > sheet.Tolerance {
 			return false
 		}
 	}
@@ -332,7 +333,7 @@ func (s *trialSession) jog(move step, start motionStatus, target position) (err 
 			return fmt.Errorf("проба прервана состоянием %s", st.state)
 		}
 		for i, v := range st.pos {
-			if v < math.Min(start.pos[i], target[i])-tolerance || v > math.Max(start.pos[i], target[i])+tolerance {
+			if v < math.Min(start.pos[i], target[i])-sheet.Tolerance || v > math.Max(start.pos[i], target[i])+sheet.Tolerance {
 				return errors.New("координаты вышли за границу текущего отрезка")
 			}
 		}
@@ -372,7 +373,7 @@ func (s *trialSession) run(p trialPlan, start motionStatus, output io.Writer) er
 		if err = s.jog(move, fresh, target); err != nil {
 			return fmt.Errorf("отрезок %d: %w; проверьте положение держателя перед новой пробой", i+1, err)
 		}
-		fmt.Fprintf(output, "Отрезок %d/%d завершён. Idle, цель %s %.3f,%.3f,%.3f мм подтверждена с допуском %.2f мм.\n", i+1, len(p.Steps), start.frame, target[0], target[1], target[2], tolerance)
+		fmt.Fprintf(output, "Отрезок %d/%d завершён. Idle, цель %s %.3f,%.3f,%.3f мм подтверждена с допуском %.2f мм.\n", i+1, len(p.Steps), start.frame, target[0], target[1], target[2], sheet.Tolerance)
 	}
 	return nil
 }

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"bufio"
 	"context"
 	"errors"
@@ -118,13 +120,13 @@ func operatorLines(ctx context.Context, input io.Reader) <-chan string {
 	return ch
 }
 
-func sameOpenSpread(left, right *sheetFile) bool {
+func sameOpenSpread(left, right *sheet.Job) bool {
 	return left != nil && right != nil && left.Face == "lower" && right.Face == "upper" && left.Clip == right.Clip &&
-		len(left.Paper) == 2 && len(right.Paper) == 2 && math.Abs(left.Paper[0].X-right.Paper[0].X) <= tolerance &&
-		math.Abs(left.Paper[1].X-right.Paper[1].X) <= tolerance && math.Abs(left.Paper[0].Y-right.Paper[1].Y) <= tolerance
+		len(left.Paper) == 2 && len(right.Paper) == 2 && math.Abs(left.Paper[0].X-right.Paper[0].X) <= sheet.Tolerance &&
+		math.Abs(left.Paper[1].X-right.Paper[1].X) <= sheet.Tolerance && math.Abs(left.Paper[0].Y-right.Paper[1].Y) <= sheet.Tolerance
 }
 
-func pageChangeInstruction(previous, next *sheetFile) string {
+func pageChangeInstruction(previous, next *sheet.Job) string {
 	if sameOpenSpread(previous, next) {
 		return "Оставьте разворот на месте. Следующая страница — на верхней половине стола."
 	}
@@ -208,7 +210,7 @@ func scenarioAction(ask func(string) (string, error), out io.Writer, atStop bool
 	}
 }
 
-func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Writer, following ...*sheetFile) error {
+func sheetConsole(s *sheetSession, job *sheet.Job, input io.Reader, out io.Writer, following ...*sheet.Job) error {
 	ctx, done := context.WithCancel(s.ctx)
 	defer done()
 	lines := operatorLines(ctx, input)
@@ -238,18 +240,18 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 		return err
 	}
 	if strings.EqualFold(answer, "n") {
-		point = notebookPark
+		point = sheet.NotebookPark
 	} else if strings.EqualFold(answer, "t") {
-		point = notebookTop
+		point = sheet.NotebookTop
 	} else if !fromCorner {
 		xy, err := numbers(answer, 2)
 		if err != nil {
 			return err
 		}
-		point = gridPoint{xy[0], xy[1]}
+		point = sheet.Point{X: xy[0], Y: xy[1]}
 	}
 	origin := sheetOrigin{grid: point, work: s.current}
-	fromCorner = fromCorner || point == upperRightStop
+	fromCorner = fromCorner || point == sheet.UpperRightStop
 	paired := s.scenario && len(following) == 1
 	atCorner := func() bool { return fromCorner && origin.grid == point }
 	if fromCorner {
@@ -264,7 +266,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				return err
 			}
 		}
-	} else if !job.Clip.allows(point) {
+	} else if !job.Clip.Allows(point) {
 		return errors.New("точка привязки попала за границу, на подставку или на зажим")
 	}
 	fmt.Fprintf(out, "Привязано: сетка %.1f, %.1f мм. Ctrl+C останавливает задание.\n", point.X, point.Y)
@@ -283,13 +285,13 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 	depth := s.loadPageCalibration(baseSetting, job.Face, out)
 	var referenceShift float64
 	finishedCurrent := false
-	loadNext := func(next *sheetFile) error {
+	loadNext := func(next *sheet.Job) error {
 		switch {
 		case atCorner():
 			if err := cornerEntry(next.Clip, point); err != nil {
 				return err
 			}
-		case !next.Clip.allows(origin.grid):
+		case !next.Clip.Allows(origin.grid):
 			return errors.New("текущая точка привязки перекрыта новым зажимом")
 		}
 		if fromCorner {
@@ -297,7 +299,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				return err
 			}
 		}
-		var previous *sheetFile
+		var previous *sheet.Job
 		if finishedCurrent {
 			previous = job
 		}
@@ -331,11 +333,11 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 					message += "; + или - — сильнее или слабее на 0,3 мм"
 				}
 			}
-			if origin.grid != notebookPark && job.Clip.allows(notebookPark) {
+			if origin.grid != sheet.NotebookPark && job.Clip.Allows(sheet.NotebookPark) {
 				message += "; 8 — припарковать поднятую ручку на X30 Y30"
 			}
-			if !fromCorner && job.Clip.allows(notebookTop) {
-				message += fmt.Sprintf("; T — к верху тетради X%g Y%g", notebookTop.X, notebookTop.Y)
+			if !fromCorner && job.Clip.Allows(sheet.NotebookTop) {
+				message += fmt.Sprintf("; T — к верху тетради X%g Y%g", sheet.NotebookTop.X, sheet.NotebookTop.Y)
 			}
 			message += fmt.Sprintf("; B — установить обычную высоту под поднятым держателем; H — проверить дополнительный подъём (%g мм); 6 — скорости переезда, письма и Z (%d, %d, %d); M — максимум XY 5000, Z 8000", s.lift, s.travelFeed, s.writeFeed, s.zFeed)
 			if total == 1 {
@@ -369,7 +371,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 				fmt.Fprintln(out, e)
 				continue
 			}
-			for _, face := range paperFaces {
+			for _, face := range sheet.PaperFaces {
 				if e = baseSetting.forFace(face).save(0); e != nil {
 					return e
 				}
@@ -450,7 +452,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			if path == "" {
 				continue
 			}
-			next, err := loadSheet(strings.Trim(path, "\""))
+			next, err := sheet.Load(strings.Trim(path, "\""))
 			if err == nil {
 				err = loadNext(next)
 			}
@@ -460,15 +462,15 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			}
 			fmt.Fprintf(out, "Открыт лист %s. Привязка X %.1f Y %.1f.\n", path, origin.grid.X, origin.grid.Y)
 		case "8", "T":
-			park := notebookPark
+			park := sheet.NotebookPark
 			if action == "T" {
 				if fromCorner {
 					fmt.Fprintln(out, "С этой привязкой верхний упор на Y22.")
 					continue
 				}
-				park = notebookTop
+				park = sheet.NotebookTop
 			}
-			if !job.Clip.allows(park) || (fromCorner && !s.corners.inside(park)) {
+			if !job.Clip.Allows(park) || (fromCorner && !s.corners.inside(park)) {
 				fmt.Fprintln(out, "Точка парковки перекрыта зажимом.")
 				continue
 			}
@@ -478,8 +480,8 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			origin = sheetOrigin{grid: park, work: s.current}
 			fmt.Fprintf(out, "Парковка X%g Y%g. Каретка вернётся сюда после письма.\n", park.X, park.Y)
 		case "9":
-			lo, hi := job.inkBounds()
-			frame := sheetFile{Clip: job.Clip, Strokes: [][]gridPoint{{lo, {hi.X, lo.Y}, hi, {lo.X, hi.Y}, lo}}}
+			lo, hi := job.InkBounds()
+			frame := sheet.Job{Clip: job.Clip, Strokes: [][]sheet.Point{{lo, {X: hi.X, Y: lo.Y}, hi, {X: lo.X, Y: hi.Y}, lo}}}
 			if err = s.follow(&frame, origin, 0, nil); err != nil {
 				return err
 			}
@@ -556,23 +558,23 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			if s.scenario {
 				startKey = "K"
 			}
-			lineEnd := gridPoint{X: origin.grid.X + 10, Y: origin.grid.Y}
+			lineEnd := sheet.Point{X: origin.grid.X + 10, Y: origin.grid.Y}
 			direction := "вправо"
 			if (job.Face == "upper" || job.Face == "lower") && !job.UprightHatch {
-				lineEnd = gridPoint{X: origin.grid.X, Y: origin.grid.Y - 10}
+				lineEnd = sheet.Point{X: origin.grid.X, Y: origin.grid.Y - 10}
 				direction = "к меньшему Y вдоль строки"
 			}
-			if !job.onPaper(origin.grid) {
+			if !job.OnPaper(origin.grid) {
 				fmt.Fprintf(out, "Точка касания вне листа. Подведите ручку к первому штриху командой %s.\n", startKey)
 				continue
 			}
 			instruction := "После ввода держатель пройдёт этот ход и вернётся."
 			if action == "4" {
-				if !job.onPaper(lineEnd) {
+				if !job.OnPaper(lineEnd) {
 					fmt.Fprintf(out, "Пробная линия выходит за край листа. Подведите ручку к первому штриху командой %s.\n", startKey)
 					continue
 				}
-				if !job.Clip.allows(lineEnd) || (fromCorner && !s.corners.inside(lineEnd)) {
+				if !job.Clip.Allows(lineEnd) || (fromCorner && !s.corners.inside(lineEnd)) {
 					fmt.Fprintf(out, "Для линии требуется 10 мм свободной рабочей зоны %s от точки привязки.\n", direction)
 					continue
 				}
@@ -605,7 +607,7 @@ func sheetConsole(s *sheetSession, job *sheetFile, input io.Reader, out io.Write
 			}
 			confirmation := "Касание лёгкое, после возврата кончик над бумагой? 1 — да, Enter — повторить настройку."
 			if action == "4" {
-				line := sheetFile{Clip: job.Clip, Strokes: [][]gridPoint{{origin.grid, lineEnd}}}
+				line := sheet.Job{Clip: job.Clip, Strokes: [][]sheet.Point{{origin.grid, lineEnd}}}
 				if err = s.follow(&line, origin, d, func(int) {}); err != nil {
 					return err
 				}
@@ -731,15 +733,15 @@ func sheetCommand(args []string) error {
 	if *scenario && (flags.NArg() > 2 || *gap) {
 		return errors.New("для сценария нужен один лист или две страницы одного открытого разворота")
 	}
-	jobs := make([]*sheetFile, 0, flags.NArg())
+	jobs := make([]*sheet.Job, 0, flags.NArg())
 	for i, path := range flags.Args() {
-		job, err := loadSheet(path)
+		job, err := sheet.Load(path)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		jobs = append(jobs, job)
 		if *gap {
-			if job.Version != 2 || job.Home == nil || *job.Home != notebookPark {
+			if job.Version != 2 || job.Home == nil || *job.Home != sheet.NotebookPark {
 				return errors.New("для пробы нужна парковка X30 Y30")
 			}
 			for _, line := range job.Strokes {
@@ -757,7 +759,7 @@ func sheetCommand(args []string) error {
 			}
 			fmt.Fprintln(os.Stdout, "Верх страницы направлен к верху стола. Сначала область письма, затем весь лист с полями.")
 		} else if *scenario && len(job.Paper) == 2 && (job.Face == "upper" || job.Face == "lower") {
-			lo, hi := job.inkBounds()
+			lo, hi := job.InkBounds()
 			fmt.Printf("Первый штрих в %.1f мм от левого края страницы. Свободно до чернил слева %.1f мм, справа %.1f мм.\n", job.Paper[1].Y-job.Strokes[0][0].Y, job.Paper[1].Y-hi.Y, lo.Y-job.Paper[0].Y)
 		} else {
 			printSheetInfo(os.Stdout, job)

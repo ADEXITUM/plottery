@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"bytes"
 	"context"
 	"fmt"
@@ -96,10 +98,10 @@ func (c *sheetController) Write(p []byte) (int, error) {
 }
 
 func TestSegmentedStrokeUsesPlannerThroughRaisedReturn(t *testing.T) {
-	origin := sheetOrigin{grid: gridPoint{100, 150}, work: position{74, -79, 0}}
-	points := make([]gridPoint, 25)
+	origin := sheetOrigin{grid: sheet.Point{X: 100, Y: 150}, work: position{74, -79, 0}}
+	points := make([]sheet.Point, 25)
 	for i := range points {
-		points[i] = gridPoint{100 + float64(i+1)*.5, 150}
+		points[i] = sheet.Point{X: 100 + float64(i+1)*.5, Y: 150}
 	}
 	points[len(points)-1] = origin.grid // closed stroke also requires a drain
 	for _, fault := range []string{"", "<Run|WPos:74,-79,5|Pn:X>", "<Run|WPos:74,-79,1|Pn:XY>", "ALARM:1"} {
@@ -131,7 +133,7 @@ func TestSegmentedStrokeUsesPlannerThroughRaisedReturn(t *testing.T) {
 
 func TestSheetSession(t *testing.T) {
 	origin := position{-3, 50, 7}
-	job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{101, 150}, {103, 152}}, {{106, 152}, {107, 151}}}}
+	job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 101, Y: 150}, {X: 103, Y: 152}}, {{X: 106, Y: 152}, {X: 107, Y: 151}}}}
 	for _, pins := range []string{"", "|Pn:XY"} {
 		c := &sheetController{pos: origin, pins: pins, build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
@@ -168,7 +170,7 @@ func TestSheetConsoleSpeeds(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		job := sheetFile{Clip: sheetClip{"left", 23}}
+		job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 23}}
 		input := strings.NewReader("N\nM\n6\n" + tc.input + "\n0\n")
 		if err := sheetConsole(s, &job, input, &bytes.Buffer{}); err != nil {
 			t.Fatal(err)
@@ -188,8 +190,8 @@ func TestTransportLiftBeforeLongXYAndAnyReturn(t *testing.T) {
 		}
 		s.lift = -math.Copysign(1, down)
 		s.writeFeed, s.travelFeed, s.zFeed = 5000, 5000, 8000
-		o := sheetOrigin{grid: gridPoint{30, 24}}
-		j := sheetFile{Clip: sheetClip{"left", 23}, Strokes: [][]gridPoint{{{60, 24}, {61, 24}}, {{62, 24}, {31, 24}}}}
+		o := sheetOrigin{grid: sheet.Point{X: 30, Y: 24}}
+		j := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 23}, Strokes: [][]sheet.Point{{{X: 60, Y: 24}, {X: 61, Y: 24}}, {{X: 62, Y: 24}, {X: 31, Y: 24}}}}
 		if err = s.follow(&j, o, down, nil); err != nil {
 			t.Fatal(err)
 		}
@@ -226,7 +228,7 @@ func TestRegripAndRejectedLift(t *testing.T) {
 		if err = s.liftSetting.save(-1.2); err != nil {
 			t.Fatal(err)
 		}
-		err = sheetConsole(s, &sheetFile{Clip: sheetClip{"left", 23}}, strings.NewReader("T\nB\n1.5\nH\n1\n"+answer), &bytes.Buffer{})
+		err = sheetConsole(s, &sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 23}}, strings.NewReader("T\nB\n1.5\nH\n1\n"+answer), &bytes.Buffer{})
 		lift, want := 0., []position{{0, 0, 1.5}, {0, 0, .5}}
 		if answer == "1\n0\n" {
 			lift = -1
@@ -249,7 +251,7 @@ func TestTouchWithSavedBtWriterTravel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := sheetFile{Clip: sheetClip{"left", 14}}
+	job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}}
 	var out bytes.Buffer
 	if err = sheetConsole(s, &job, strings.NewReader("100,150\n1\n10.1\n1\n5.2\n\n0\n"), &out); err != nil {
 		t.Fatal(err)
@@ -260,11 +262,11 @@ func TestTouchWithSavedBtWriterTravel(t *testing.T) {
 }
 
 func TestNotebookWord(t *testing.T) {
-	job, err := loadSheet(filepath.Join("testdata", "mai-y70.plottery.json"))
+	job, err := sheet.Load(filepath.Join("testdata", "mai-y70.plottery.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := sheetOrigin{grid: gridPoint{30, 30}, work: position{-108.296, -71.398, 0}}
+	origin := sheetOrigin{grid: sheet.Point{X: 30, Y: 30}, work: position{-108.296, -71.398, 0}}
 	for _, depth := range []float64{0, 4.6, -2} {
 		c := &sheetController{pos: origin.work, build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
@@ -421,7 +423,7 @@ func TestCalibrationLine(t *testing.T) {
 				t.Fatal(err)
 			}
 			var out bytes.Buffer
-			job := sheetFile{Clip: sheetClip{"right", 14}}
+			job := sheet.Job{Clip: sheet.Clip{Edge: "right", Depth: 14}}
 			if err = sheetConsole(s, &job, strings.NewReader(test.input), &out); err != nil {
 				t.Fatal(err)
 			}
@@ -447,7 +449,7 @@ func TestSheetSpeeds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{101, 150}, {102, 150}, {103, 150}}}}
+			job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 101, Y: 150}, {X: 102, Y: 150}, {X: 103, Y: 150}}}}
 			input := "100,150\n" + tc.menu + "2\n1\n2\n1\n3\n0\n"
 			var out bytes.Buffer
 			if err = sheetConsole(s, &job, strings.NewReader(input), &out); err != nil {
@@ -482,7 +484,7 @@ func TestSheetSpeeds(t *testing.T) {
 
 func TestReusePenDepthAcrossConnections(t *testing.T) {
 	setting := penSetting(filepath.Join(t.TempDir(), "plotter", "pen.depth-mm"))
-	job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{30, 30}, {40, 30}}}}
+	job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 30, Y: 30}, {X: 40, Y: 30}}}}
 	run := func(menu string) []position {
 		t.Helper()
 		c := &sheetController{build: "1.3a.20221114:", pos: position{2, 3, 1}}
@@ -523,7 +525,7 @@ func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	job := sheetFile{Clip: sheetClip{"left", 14}, Strokes: [][]gridPoint{{{30, 30}, {31, 30}}}}
+	job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 30, Y: 30}, {X: 31, Y: 30}}}}
 	var out bytes.Buffer
 	if err = sheetConsole(s, &job, strings.NewReader("40,40\n5\n5\n4\n2\n1\n3\n0\n"), &out); err != nil {
 		t.Fatal(err)
@@ -561,7 +563,7 @@ func TestUpperRightStopIsAnEntryOnly(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			job := sheetFile{Clip: sheetClip{tc.edge, tc.depth}, Strokes: [][]gridPoint{{{30, 30}, {40, tc.lastY}}}}
+			job := sheet.Job{Clip: sheet.Clip{Edge: tc.edge, Depth: tc.depth}, Strokes: [][]sheet.Point{{{X: 30, Y: 30}, {X: 40, Y: tc.lastY}}}}
 			var out bytes.Buffer
 			err = sheetConsole(s, &job, strings.NewReader(tc.input), &out)
 			if (err != nil) != tc.reject || !reflect.DeepEqual(c.moves, tc.moves) {
@@ -589,53 +591,8 @@ func TestSheetStopsOnChangedController(t *testing.T) {
 	}
 }
 
-func TestLoadSheetBeforeOpeningPort(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "sheet.json")
-	base := `{"version":1,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":24},"strokes":[[[25,23]]]} `
-	for _, test := range []struct {
-		from, to string
-		valid    bool
-	}{
-		{"25,23", "25,22", false}, {"25,23", "25,22.1", true}, {"25,23", "25,19.999", false}, {"25,23", "8,23", false}, {"25,23", "9,23", true}, {"25,23", "30", false}, {"25,23", "30,null", false}, {"25,23", "25,23,11", false},
-		{"25,23", "25,300", false}, {"25,23", "8.05,23", false}, {"none", "right", true}, {"none", "top", false},
-		{"BtWriter", "Other", false}, {"grid-mm-right-down", "corner", false}, {"} ", "} {}", false},
-	} {
-		if err := os.WriteFile(path, []byte(strings.Replace(base, test.from, test.to, 1)), 0600); err != nil {
-			t.Fatal(err)
-		}
-		_, err := loadSheet(path)
-		if (err == nil) != test.valid {
-			t.Fatal(test, err)
-		}
-	}
-}
-
-func TestMeasuredPageLimits(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "notebook.json")
-	for _, tc := range []struct {
-		paper, point string
-		valid        bool
-	}{
-		{"[[30,-1.5],[178,208.5]]", "[35,200]", true},
-		{"[[30,0],[178,208.5]]", "[35,209]", false}, // inside the bed, beyond the paper
-		{"[[30,0],[178,208.5]]", "[29,80]", false},
-		{"[[30,0],[178,208.5]]", "[177.95,80]", false},
-		{"null", "[35,80]", false},
-		{"[]", "[35,80]", false},
-		{"[[30,0],[25,200]]", "[35,80]", false},
-	} {
-		data := fmt.Sprintf(`{"version":2,"space":"grid-mm-right-down","device":"BtWriter","clip":{"edge":"left","depth":23},"paper":%s,"strokes":[[%s]]}`, tc.paper, tc.point)
-		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := loadSheet(path); (err == nil) != tc.valid {
-			t.Fatal(tc, err)
-		}
-	}
-}
-
 func TestNotebookParkAndRaisedFrame(t *testing.T) {
-	job := sheetFile{Version: 2, Paper: []gridPoint{{30, 0}, {178, 208.5}}, Clip: sheetClip{"left", 23}, Strokes: [][]gridPoint{{{40, 75}, {60, 80}}, {{50, 100}, {55, 90}}}}
+	job := sheet.Job{Version: 2, Paper: []sheet.Point{{X: 30, Y: 0}, {X: 178, Y: 208.5}}, Clip: sheet.Clip{Edge: "left", Depth: 23}, Strokes: [][]sheet.Point{{{X: 40, Y: 75}, {X: 60, Y: 80}}, {{X: 50, Y: 100}, {X: 55, Y: 90}}}}
 	for _, input := range []string{"N\n1\n4\n9\n0\n", "R\n8\n9\n0\n"} {
 		c := &sheetController{build: "1.3a.20221114:", pos: position{5, 8, 1}}
 		s, err := bindSheet(context.Background(), c)
@@ -652,8 +609,8 @@ func TestNotebookParkAndRaisedFrame(t *testing.T) {
 			park = position{-178, 16, 1}
 			want = append(want, park)
 		}
-		origin := sheetOrigin{grid: notebookPark, work: park}
-		for _, p := range []gridPoint{{40, 75}, {60, 75}, {60, 100}, {40, 100}, {40, 75}, notebookPark} {
+		origin := sheetOrigin{grid: sheet.NotebookPark, work: park}
+		for _, p := range []sheet.Point{{X: 40, Y: 75}, {X: 60, Y: 75}, {X: 60, Y: 100}, {X: 40, Y: 100}, {X: 40, Y: 75}, sheet.NotebookPark} {
 			want = append(want, origin.target(p, 0))
 		}
 		if !reflect.DeepEqual(c.moves, want) {
@@ -686,8 +643,8 @@ func TestPageQueueWaitsForPaperAndLoadsEachContactDepth(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			lower := sheetFile{Face: "lower", Home: &notebookPark, Clip: sheetClip{"left", 23}, Paper: []gridPoint{{10, 142.5}, {218.5, 303.5}}, Strokes: [][]gridPoint{{{45, 160}, {55, 160}}}}
-			upper := sheetFile{Face: "upper", Home: &notebookPark, Clip: lower.Clip, Paper: []gridPoint{{10, -18}, {218.5, 142.5}}, Strokes: [][]gridPoint{{{45, 80}, {55, 80}}}}
+			lower := sheet.Job{Face: "lower", Home: &sheet.NotebookPark, Clip: sheet.Clip{Edge: "left", Depth: 23}, Paper: []sheet.Point{{X: 10, Y: 142.5}, {X: 218.5, Y: 303.5}}, Strokes: [][]sheet.Point{{{X: 45, Y: 160}, {X: 55, Y: 160}}}}
+			upper := sheet.Job{Face: "upper", Home: &sheet.NotebookPark, Clip: lower.Clip, Paper: []sheet.Point{{X: 10, Y: -18}, {X: 218.5, Y: 142.5}}, Strokes: [][]sheet.Point{{{X: 45, Y: 80}, {X: 55, Y: 80}}}}
 			var out bytes.Buffer
 			err = sheetConsole(s, &lower, strings.NewReader("N\n"+tc.input), &out, &upper, &lower)
 			log := out.String()
@@ -724,7 +681,7 @@ func TestFineDepthIsSignedAndDoesNotMove(t *testing.T) {
 	if err := base.forFace("upper").save(-2); err != nil {
 		t.Fatal(err)
 	}
-	job := sheetFile{Face: "upper", Clip: sheetClip{"left", 23}}
+	job := sheet.Job{Face: "upper", Clip: sheet.Clip{Edge: "left", Depth: 23}}
 	err = sheetConsole(s, &job, strings.NewReader("N\n-\n0\n"), &bytes.Buffer{})
 	d, readErr := base.forFace("upper").load()
 	if err != nil || readErr != nil || d != -1.7 || len(c.moves) != 0 {
@@ -746,8 +703,8 @@ func TestNextPageNeedsItsOwnCalibration(t *testing.T) {
 	if err := s.liftSetting.save(-1.5); err != nil {
 		t.Fatal(err)
 	}
-	upper := sheetFile{Face: "upper", Clip: sheetClip{"left", 23}, Paper: []gridPoint{{10, -18}, {218.5, 142.5}}, Strokes: [][]gridPoint{{{55, 80}, {65, 80}}}}
-	lower := sheetFile{Face: "lower", Clip: upper.Clip, Paper: []gridPoint{{10, 142.5}, {218.5, 303.5}}, Strokes: [][]gridPoint{{{55, 160}, {65, 160}}}}
+	upper := sheet.Job{Face: "upper", Clip: sheet.Clip{Edge: "left", Depth: 23}, Paper: []sheet.Point{{X: 10, Y: -18}, {X: 218.5, Y: 142.5}}, Strokes: [][]sheet.Point{{{X: 55, Y: 80}, {X: 65, Y: 80}}}}
+	lower := sheet.Job{Face: "lower", Clip: upper.Clip, Paper: []sheet.Point{{X: 10, Y: 142.5}, {X: 218.5, Y: 303.5}}, Strokes: [][]sheet.Point{{{X: 55, Y: 160}, {X: 65, Y: 160}}}}
 	var out bytes.Buffer
 	err = sheetConsole(s, &upper, strings.NewReader("N\n3\n3\n0\n"), &out, &lower)
 	if err != nil || strings.Count(out.String(), "Лист пройден") != 1 || !strings.Contains(out.String(), "Сначала проверьте касание") || !strings.Contains(out.String(), "Перелистните один лист") {
@@ -765,7 +722,7 @@ func TestLoadNextPageStaysAtParkUntilSelected(t *testing.T) {
 	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
 		t.Fatal(err)
 	}
-	old := sheetFile{Clip: sheetClip{"left", 23}, Strokes: [][]gridPoint{{{41, 74}, {43, 80}}}}
+	old := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 23}, Strokes: [][]sheet.Point{{{X: 41, Y: 74}, {X: 43, Y: 80}}}}
 	for _, draw := range []bool{false, true} {
 		c := &sheetController{build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
@@ -801,7 +758,7 @@ func TestManualPanelRaisesBeforeXYAndParksAtBoundHeight(t *testing.T) {
 	}
 	p := manualPanel{s: s}
 	x, y := 210., 22.
-	req := manualRequest{Action: "bind", X: &x, Y: &y, Clip: sheetClip{"left", 23}, Paper: []gridPoint{{10, -18}, {218.5, 142.5}}}
+	req := manualRequest{Action: "bind", X: &x, Y: &y, Clip: sheet.Clip{Edge: "left", Depth: 23}, Paper: []sheet.Point{{X: 10, Y: -18}, {X: 218.5, Y: 142.5}}}
 	if err = p.action(req); err != nil {
 		t.Fatal(err)
 	}
@@ -828,7 +785,7 @@ func TestManualPanelRaisesBeforeXYAndParksAtBoundHeight(t *testing.T) {
 	if !reflect.DeepEqual(c.moves[before:], []position{{-113, 122, 7}, {-168, 32, 7}}) {
 		t.Fatal(c.moves)
 	}
-	if p.at != notebookPark || p.down {
+	if p.at != sheet.NotebookPark || p.down {
 		t.Fatal(p)
 	}
 	x, y = 31, 30
@@ -867,7 +824,7 @@ func TestSpreadHomeAndSeparateContactDepths(t *testing.T) {
 	if err = s.liftSetting.save(-1); err != nil {
 		t.Fatal(err)
 	}
-	old := sheetFile{Version: 2, Home: &notebookPark, Face: "upper", Clip: sheetClip{"left", 23}, Paper: []gridPoint{{10, -18}, {218.5, 142.5}}, Strokes: [][]gridPoint{{{50, 80}, {52, 80}}}}
+	old := sheet.Job{Version: 2, Home: &sheet.NotebookPark, Face: "upper", Clip: sheet.Clip{Edge: "left", Depth: 23}, Paper: []sheet.Point{{X: 10, Y: -18}, {X: 218.5, Y: 142.5}}, Strokes: [][]sheet.Point{{{X: 50, Y: 80}, {X: 52, Y: 80}}}}
 	if err = sheetConsole(s, &old, strings.NewReader("85,120\n3\nL\n"+path+"\n3\n0\n"), &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}

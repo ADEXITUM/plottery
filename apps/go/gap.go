@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"fmt"
 	"io"
@@ -11,7 +13,7 @@ import (
 
 // Every move is completed before asking for the next observation. Stopping at
 // a suspect location leaves the transport height and XY as they are.
-func gapConsole(s *sheetSession, job *sheetFile, in io.Reader, out io.Writer) error {
+func gapConsole(s *sheetSession, job *sheet.Job, in io.Reader, out io.Writer) error {
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
 	lines := operatorLines(ctx, in)
@@ -53,7 +55,7 @@ func gapConsole(s *sheetSession, job *sheetFile, in io.Reader, out io.Writer) er
 			return err
 		}
 	} else if strings.EqualFold(answer, "N") || answer == "1" {
-		point = notebookPark
+		point = sheet.NotebookPark
 	} else {
 		return fmt.Errorf("неизвестное положение ручки")
 	}
@@ -92,10 +94,10 @@ func gapConsole(s *sheetSession, job *sheetFile, in io.Reader, out io.Writer) er
 			}
 		}
 	}
-	if err = move(origin.target(notebookPark, s.lift), s.travelFeed); err != nil {
+	if err = move(origin.target(sheet.NotebookPark, s.lift), s.travelFeed); err != nil {
 		return err
 	}
-	if err = move(origin.target(notebookPark, 0), touchFeed); err != nil {
+	if err = move(origin.target(sheet.NotebookPark, 0), touchFeed); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "Проверка пройдена, ручка в парковке X30 Y30 на исходной поднятой высоте.")

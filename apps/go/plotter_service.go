@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -135,7 +137,7 @@ func (d *plotterService) paperContact(port, face string, distance *float64) (flo
 	d.mu.Lock()
 	busy := d.done != nil || d.closing
 	d.mu.Unlock()
-	if busy || d.panel == nil || port != d.name || !savedPortName(port) || !slices.Contains(paperFaces, face) {
+	if busy || d.panel == nil || port != d.name || !savedPortName(port) || !slices.Contains(sheet.PaperFaces, face) {
 		return 0, errors.New("выберите подключённый USB-плоттер и текущую страницу")
 	}
 	base, err := penSettingFor(d.settingsPort)
@@ -270,7 +272,7 @@ func (d *plotterService) start(phase string, work func(context.Context) (string,
 			d.panel.s.ctx = context.Background()
 		}
 		d.state.Busy, d.state.Returning, d.state.Message = false, false, message
-		d.state.TurnPage = d.state.Phase == "print" && d.panel != nil && d.panel.job.needsPageTurn()
+		d.state.TurnPage = d.state.Phase == "print" && d.panel != nil && d.panel.job.NeedsPageTurn()
 		d.logLocked(message)
 		d.publishPosition()
 		if d.state.TurnPage && d.notifyPageTurn != nil {
@@ -387,7 +389,7 @@ func (d *plotterService) recoverStop(frozen position) bool {
 
 func (p *manualPanel) adoptPosition(pos position) {
 	p.s.current = pos
-	p.at = gridPoint{p.origin.grid.X + pos[0] - p.origin.work[0], p.origin.grid.Y + pos[1] - p.origin.work[1]}
+	p.at = sheet.Point{X: p.origin.grid.X + pos[0] - p.origin.work[0], Y: p.origin.grid.Y + pos[1] - p.origin.work[1]}
 	p.down = (pos[2]-p.origin.work[2])*p.s.lift < 0
 }
 
@@ -463,14 +465,14 @@ func (d *plotterService) connectWithSettings(name, settingsPort string) error {
 			}
 			s.liftSetting = penSetting(strings.TrimSuffix(string(s.penSetting), ".depth-mm") + ".lift-mm")
 		} else {
-			s.corners = cornerProfile{modelBed.TipRight - modelBed.TipLeft, modelBed.TipBottom - modelBed.TipTop}
+			s.corners = cornerProfile{sheet.Bed.TipRight - sheet.Bed.TipLeft, sheet.Bed.TipBottom - sheet.Bed.TipTop}
 		}
 		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
 		if name == simulatorName {
 			// The simulated machine has a defined absolute frame, independent of its starting position.
 			d.liftReady = true
 			d.panel.bound = true
-			d.panel.origin = sheetOrigin{grid: desktopPark}
+			d.panel.origin = sheetOrigin{grid: sheet.DesktopPark}
 			d.panel.adoptPosition(s.current)
 			return fmt.Sprintf("Виртуальный контроллер ответил. Положение X%g Y%g.", d.panel.at.X, d.panel.at.Y), nil
 		}
@@ -535,7 +537,7 @@ func (d *plotterService) manual(raw string) error {
 		if err := p.s.checkPosition(); err != nil {
 			return "", motionError(err)
 		}
-		p.bindAt(upperRightStop, true)
+		p.bindAt(sheet.UpperRightStop, true)
 		if err := d.rememberPosition(); err != nil {
 			p.bound = false
 			return "", fmt.Errorf("не удалось запомнить положение ручки: %w", err)
@@ -544,8 +546,8 @@ func (d *plotterService) manual(raw string) error {
 	})
 }
 
-func (p *manualPanel) departure(clip sheetClip) error {
-	if clip.allows(p.at) {
+func (p *manualPanel) departure(clip sheet.Clip) error {
+	if clip.Allows(p.at) {
 		return nil
 	}
 	if p.fromCorner && p.at == p.origin.grid {
@@ -565,7 +567,7 @@ func (d *plotterService) prepareMove() error {
 
 // A positioning command stays at transport clearance at its destination.
 // Its only possible segments are a vertical lift followed by an XY traverse.
-func (p *manualPanel) moveRaised(at gridPoint) error {
+func (p *manualPanel) moveRaised(at sheet.Point) error {
 	s := p.s
 	target := p.origin.target(at, s.lift)
 	path := sheetPath{last: s.current}
@@ -574,8 +576,8 @@ func (p *manualPanel) moveRaised(at gridPoint) error {
 	return s.stream(path, nil)
 }
 
-func (d *plotterService) park(clip sheetClip) error {
-	if err := clip.validate(); err != nil {
+func (d *plotterService) park(clip sheet.Clip) error {
+	if err := clip.Validate(); err != nil {
 		return err
 	}
 	return d.start("park", func(ctx context.Context) (string, error) {
@@ -583,7 +585,7 @@ func (d *plotterService) park(clip sheetClip) error {
 		if p == nil || !p.bound {
 			return "", errors.New("положение ручки на столе неизвестно. Автопоиск верхнего правого упора на этой плате отключён")
 		}
-		if !clip.allows(desktopPark) || !p.s.corners.inside(desktopPark) {
+		if !clip.Allows(sheet.DesktopPark) || !p.s.corners.inside(sheet.DesktopPark) {
 			return "", errors.New("парковка вверху справа перекрыта зажимом или находится за пределами хода")
 		}
 		if err := p.departure(clip); err != nil {
@@ -600,7 +602,7 @@ func (d *plotterService) park(clip sheetClip) error {
 			if err != nil {
 				return "", err
 			}
-			for _, face := range paperFaces {
+			for _, face := range sheet.PaperFaces {
 				depth, err := base.forFace(face).load()
 				if err != nil {
 					return "", err
@@ -615,10 +617,10 @@ func (d *plotterService) park(clip sheetClip) error {
 		if err := d.prepareMove(); err != nil {
 			return "", err
 		}
-		if err := p.moveRaised(desktopPark); err != nil {
+		if err := p.moveRaised(sheet.DesktopPark); err != nil {
 			return "", motionError(err)
 		}
-		p.at, p.down = desktopPark, false
+		p.at, p.down = sheet.DesktopPark, false
 		return "Ручка поднята в парковке X200 Y30.", d.rememberPosition()
 	})
 }
@@ -631,11 +633,11 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 	if speed != "standard" && speed != "fast" {
 		return errors.New("выберите обычную или быструю скорость печати")
 	}
-	job, err := readSheet(strings.NewReader(raw))
+	job, err := sheet.Read(strings.NewReader(raw))
 	if err != nil {
 		return err
 	}
-	if job.Version != 2 || job.Home == nil || *job.Home != desktopPark || job.UprightHatch {
+	if job.Version != 2 || job.Home == nil || *job.Home != sheet.DesktopPark || job.UprightHatch {
 		return errors.New("для печати страницы нужно свободное место для парковки вверху справа (X200 Y30)")
 	}
 	hash := sha256.Sum256([]byte(raw))
@@ -701,13 +703,13 @@ func (d *plotterService) pageAtSpeed(raw string, print bool, speed string) error
 		first := job.Strokes[0][0]
 		if !print || !alreadyAtStart {
 			if print {
-				park := p.origin.target(desktopPark, 0)
+				park := p.origin.target(sheet.DesktopPark, 0)
 				if !near(s.current, park) {
 					if err := s.travelTo(park); err != nil {
 						return "", motionError(err)
 					}
 				}
-				p.at, p.down = desktopPark, false
+				p.at, p.down = sheet.DesktopPark, false
 				d.mu.Lock()
 				d.logLocked("Исходная точка подтверждена: X200 Y30, ручка поднята.")
 				d.mu.Unlock()

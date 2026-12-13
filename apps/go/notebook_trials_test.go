@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"io"
 	"path/filepath"
@@ -12,14 +14,14 @@ func TestNotebookTrialsReturnToPark(t *testing.T) {
 	for _, name := range []string{"contact", "text", "rosette", "lighthouse", "rows", "gap"} {
 		for _, face := range []string{"lower", "upper"} {
 			t.Run(name+"-"+face, func(t *testing.T) {
-				job, err := loadSheet(filepath.Join("..", "..", "tests", "plotter", "jobs", name+"-"+face+".plottery.json"))
+				job, err := sheet.Load(filepath.Join("..", "..", "tests", "plotter", "jobs", name+"-"+face+".plottery.json"))
 				if err != nil {
 					t.Fatal(err)
 				}
-				if job.Home == nil || *job.Home != notebookPark || job.Face != face {
+				if job.Home == nil || *job.Home != sheet.NotebookPark || job.Face != face {
 					t.Fatal("wrong placement")
 				}
-				lo, hi := job.inkBounds()
+				lo, hi := job.InkBounds()
 				if len(job.Paper) != 2 || lo.Y < job.Paper[0].Y+19.49 || hi.Y > job.Paper[1].Y-19.49 {
 					t.Fatal("trajectory enters a side margin", lo, hi)
 				}
@@ -36,7 +38,7 @@ func TestNotebookTrialsReturnToPark(t *testing.T) {
 					}
 				} else {
 					last := 0
-					err = s.follow(job, sheetOrigin{grid: notebookPark, work: s.current}, 1, func(i int) { last = i })
+					err = s.follow(job, sheetOrigin{grid: sheet.NotebookPark, work: s.current}, 1, func(i int) { last = i })
 					if last != len(job.Strokes) {
 						t.Fatalf("transmitted %d of %d strokes", last, len(job.Strokes))
 					}
@@ -50,13 +52,13 @@ func TestNotebookTrialsReturnToPark(t *testing.T) {
 }
 
 func TestLighthouseFirstInkFromCornerAndPark(t *testing.T) {
-	job, err := loadSheet(filepath.Join("..", "..", "tests", "plotter", "jobs", "lighthouse-lower.plottery.json"))
+	job, err := sheet.Load(filepath.Join("..", "..", "tests", "plotter", "jobs", "lighthouse-lower.plottery.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	// The page is rotated. Writing right moves towards smaller bed Y.
 	redY := job.Paper[1].Y - 18
-	for key, start := range map[string]gridPoint{"TR": upperRightStop, "N": notebookPark} {
+	for key, start := range map[string]sheet.Point{"TR": sheet.UpperRightStop, "N": sheet.NotebookPark} {
 		t.Run(key, func(t *testing.T) {
 			work := position{74.704, -69.398, 0}
 			c := &sheetController{build: "1.3a.20221114:", pos: work}
@@ -92,7 +94,7 @@ func TestLighthouseFirstInkFromCornerAndPark(t *testing.T) {
 }
 
 func TestScenarioActions(t *testing.T) {
-	job, err := loadSheet(filepath.Join("..", "..", "tests", "plotter", "jobs", "contact-lower.plottery.json"))
+	job, err := sheet.Load(filepath.Join("..", "..", "tests", "plotter", "jobs", "contact-lower.plottery.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,7 +127,7 @@ func TestScenarioActions(t *testing.T) {
 			}
 			var end position
 			if tc.name == "start" {
-				end = (sheetOrigin{grid: notebookPark}).target(job.Strokes[0][0], 0)
+				end = (sheetOrigin{grid: sheet.NotebookPark}).target(job.Strokes[0][0], 0)
 			}
 			if !near(c.pos, end) {
 				t.Fatal("wrong final position", c.pos, end)
@@ -135,9 +137,9 @@ func TestScenarioActions(t *testing.T) {
 }
 
 func TestHatchingBothPagesInOneRun(t *testing.T) {
-	var jobs []*sheetFile
+	var jobs []*sheet.Job
 	for _, face := range []string{"lower", "upper"} {
-		job, err := loadSheet(filepath.Join("..", "..", "tests", "plotter", "jobs", "hatch-"+face+".plottery.json"))
+		job, err := sheet.Load(filepath.Join("..", "..", "tests", "plotter", "jobs", "hatch-"+face+".plottery.json"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -145,11 +147,11 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 		if len(job.Strokes) != 2 {
 			t.Fatal("expected two continuous hatches", face)
 		}
-		if job.Paper[0] != (gridPoint{30, 40}) {
+		if job.Paper[0] != (sheet.Point{X: 30, Y: 40}) {
 			t.Fatal("incorrect alignment mark")
 		}
 		for i, stroke := range job.Strokes {
-			lo, hi := (&sheetFile{Strokes: [][]gridPoint{stroke}}).inkBounds()
+			lo, hi := (&sheet.Job{Strokes: [][]sheet.Point{stroke}}).InkBounds()
 			left, right := job.Paper[0].X+5, job.Paper[1].X-5
 			if i == 0 && face == "lower" {
 				left = job.Paper[0].X + 19.5
@@ -157,7 +159,7 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 			if i == 0 && face == "upper" {
 				right = job.Paper[1].X - 19.5
 			}
-			if lo != (gridPoint{left, 45}) || hi != (gridPoint{right, 246.25}) {
+			if lo != (sheet.Point{X: left, Y: 45}) || hi != (sheet.Point{X: right, Y: 246.25}) {
 				t.Fatal(face, i, "incorrect hatch limits", lo, hi)
 			}
 		}
@@ -173,7 +175,7 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 		{"stop after writing areas", "P\n1\n0\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &sheetController{build: "1.3a.20221114:", pos: position{upperRightStop.X, upperRightStop.Y, 0}}
+			c := &sheetController{build: "1.3a.20221114:", pos: position{sheet.UpperRightStop.X, sheet.UpperRightStop.Y, 0}}
 			s, err := bindSheet(context.Background(), c)
 			if err != nil {
 				t.Fatal(err)

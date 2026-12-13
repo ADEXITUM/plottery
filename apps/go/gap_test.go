@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"context"
 	"io"
 	"strings"
@@ -24,7 +26,7 @@ func TestGapStopsAtObservationAndKeepsXYRaised(t *testing.T) {
 			t.Fatal(err)
 		}
 		s.lift = -1.5
-		job := sheetFile{Strokes: [][]gridPoint{{{50, 60}}, {{65, 75}}}}
+		job := sheet.Job{Strokes: [][]sheet.Point{{{X: 50, Y: 60}}, {{X: 65, Y: 75}}}}
 		if err = gapConsole(s, &job, strings.NewReader(tc.input), io.Discard); err != nil {
 			t.Fatal(err)
 		}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"encoding/json"
 	"errors"
 	"flag"
@@ -100,8 +102,8 @@ func saveCorners(path string, c cornerProfile) error {
 
 const cornerPrompt = "Где уже стоит поднятая ручка?\nВЛ / TL — верхний левый     ВП / TR — верхний правый\nНЛ / BL — нижний левый      НП / BR — нижний правый"
 
-func (c cornerProfile) resolve(key string) (gridPoint, bool, error) {
-	p := upperRightStop
+func (c cornerProfile) resolve(key string) (sheet.Point, bool, error) {
+	p := sheet.UpperRightStop
 	switch strings.ToUpper(key) {
 	case "ВП", "TR", "R":
 		return p, true, nil
@@ -113,22 +115,22 @@ func (c cornerProfile) resolve(key string) (gridPoint, bool, error) {
 		p.X -= c.Width
 		p.Y += c.Height
 	default:
-		return gridPoint{}, false, nil
+		return sheet.Point{}, false, nil
 	}
 	if !c.valid() {
-		return gridPoint{}, true, errors.New("полный ход ещё не сохранён. Откройте настройку углов в панели или выберите верхний правый упор, если ручка уже там")
+		return sheet.Point{}, true, errors.New("полный ход ещё не сохранён. Откройте настройку углов в панели или выберите верхний правый упор, если ручка уже там")
 	}
 	return p, true, nil
 }
 
-func (c cornerProfile) inside(p gridPoint) bool {
-	if p.X <= modelBed.TipLeft+tolerance || p.X >= modelBed.TipRight-tolerance || p.Y <= modelBed.TipTop+tolerance || p.Y >= modelBed.TipBottom-tolerance {
+func (c cornerProfile) inside(p sheet.Point) bool {
+	if p.X <= sheet.Bed.TipLeft+sheet.Tolerance || p.X >= sheet.Bed.TipRight-sheet.Tolerance || p.Y <= sheet.Bed.TipTop+sheet.Tolerance || p.Y >= sheet.Bed.TipBottom-sheet.Tolerance {
 		return false
 	}
-	return !c.valid() || (p.X > upperRightStop.X-c.Width+tolerance && p.Y < upperRightStop.Y+c.Height-tolerance)
+	return !c.valid() || (p.X > sheet.UpperRightStop.X-c.Width+sheet.Tolerance && p.Y < sheet.UpperRightStop.Y+c.Height-sheet.Tolerance)
 }
 
-func (c cornerProfile) checkJob(job *sheetFile) error {
+func (c cornerProfile) checkJob(job *sheet.Job) error {
 	if job.Home != nil && !c.inside(*job.Home) {
 		return errors.New("парковка за пределами хода от выбранного угла")
 	}
@@ -142,15 +144,15 @@ func (c cornerProfile) checkJob(job *sheetFile) error {
 	return nil
 }
 
-func cornerEntry(clip sheetClip, p gridPoint) error {
+func cornerEntry(clip sheet.Clip, p sheet.Point) error {
 	// The right and bottom stops may overhang the printed grid. Preserve
 	// obstacle checks all the way from the stop to the free rectangle.
-	right, bottom := float64(modelBed.GridWidth), float64(modelBed.GridHeight)
-	if p.X < modelBed.TipLeft || p.X > modelBed.TipRight || p.Y < modelBed.TipTop || p.Y > modelBed.TipBottom ||
-		(clip.Edge == "left" && p.X <= clip.Depth+tolerance) ||
-		(clip.Edge == "top" && p.Y <= clip.Depth+tolerance) ||
-		(clip.Edge == "right" && p.X >= right-clip.Depth-tolerance) || (clip.Edge == "bottom" && p.Y >= bottom-clip.Depth-tolerance) ||
-		!clip.allows(gridPoint{math.Min(math.Max(p.X, modelBed.TipLeft+1), right-1), math.Min(math.Max(p.Y, modelBed.TipTop+1), bottom-1)}) {
+	right, bottom := float64(sheet.Bed.GridWidth), float64(sheet.Bed.GridHeight)
+	if p.X < sheet.Bed.TipLeft || p.X > sheet.Bed.TipRight || p.Y < sheet.Bed.TipTop || p.Y > sheet.Bed.TipBottom ||
+		(clip.Edge == "left" && p.X <= clip.Depth+sheet.Tolerance) ||
+		(clip.Edge == "top" && p.Y <= clip.Depth+sheet.Tolerance) ||
+		(clip.Edge == "right" && p.X >= right-clip.Depth-sheet.Tolerance) || (clip.Edge == "bottom" && p.Y >= bottom-clip.Depth-sheet.Tolerance) ||
+		!clip.Allows(sheet.Point{X: math.Min(math.Max(p.X, sheet.Bed.TipLeft+1), right-1), Y: math.Min(math.Max(p.Y, sheet.Bed.TipTop+1), bottom-1)}) {
 		return errors.New("точка за пределами хода ручки или путь из угла перекрывает зажим")
 	}
 	return nil

@@ -2,7 +2,7 @@ import type {BedPlacement,BedProfile,GridDirection,LetterDocument,PaperMargins,P
 import type {PagePaper} from './notebook-layout'
 import {frameInsets,notebookRedField} from '../data/notebook-paper'
 import {ascender,lineBoxHeight} from '../rendering/margins'
-import model from '../../../go/bed-model.json'
+import model from '../../../go/internal/sheet/bed-model.json'
 
 export const bed={w:model.gridWidth,h:model.gridHeight,grid:model.gridPitch}
 export const defaultBed:BedProfile={edge:'none',depth:0}

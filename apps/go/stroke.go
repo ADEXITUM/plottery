@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/sheet"
+
 	"errors"
 	"fmt"
 	"math"
@@ -77,13 +79,13 @@ func onSheetSegment(pos, start, end position) bool {
 		// The same fraction of the move must fit all three axis readings.
 		delta := end[axis] - start[axis]
 		if delta == 0 {
-			if math.Abs(v-start[axis]) > tolerance {
+			if math.Abs(v-start[axis]) > sheet.Tolerance {
 				return false
 			}
 			continue
 		}
 		t := (v - start[axis]) / delta
-		dt := tolerance / math.Abs(delta)
+		dt := sheet.Tolerance / math.Abs(delta)
 		minT = math.Max(minT, t-dt)
 		maxT = math.Min(maxT, t+dt)
 	}
