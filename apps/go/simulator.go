@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"bytes"
 	"errors"
 	"fmt"
@@ -13,8 +15,8 @@ import (
 // planner barrier and position reports as a selected USB port.
 type simulatedPort struct {
 	out                   bytes.Buffer
-	pos                   position
-	targets               []position
+	pos                   grbl.Position
+	targets               []grbl.Position
 	hold, barrier, closed bool
 	last                  time.Time
 }

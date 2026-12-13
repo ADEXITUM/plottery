@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"encoding/json"
@@ -59,7 +61,7 @@ func cornersCommand(args []string) error {
 	}
 	c, path, err := loadCorners(*port)
 	if *travel != "" && path != "" {
-		v, e := numbers(*travel, 2)
+		v, e := grbl.Numbers(*travel, 2)
 		if e != nil {
 			return e
 		}

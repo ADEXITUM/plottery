@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"errors"
@@ -11,7 +13,7 @@ import (
 
 type sheetOrigin struct {
 	grid sheet.Point
-	work position // raised pen, current WPos, bound for this USB connection only
+	work grbl.Position // raised pen, current WPos, bound for this USB connection only
 }
 
 func printSheetInfo(out io.Writer, job *sheet.Job) {
@@ -41,14 +43,14 @@ func printSheetInfo(out io.Writer, job *sheet.Job) {
 	}
 }
 
-func (o sheetOrigin) target(p sheet.Point, z float64) position {
-	return position{o.work[0] + p.X - o.grid.X, o.work[1] + p.Y - o.grid.Y, o.work[2] + z}
+func (o sheetOrigin) target(p sheet.Point, z float64) grbl.Position {
+	return grbl.Position{o.work[0] + p.X - o.grid.X, o.work[1] + p.Y - o.grid.Y, o.work[2] + z}
 }
 
 // A clearance move consists of separate vertical and horizontal legs. Never
 // descend while the pen is still crossing the paper. The signed extra lift is
 // relative to the normal raised reference, independent of the contact depth.
-func (s *sheetSession) travel(path *sheetPath, target position, force bool) {
+func (s *sheetSession) travel(path *sheetPath, target grbl.Position, force bool) {
 	distance := math.Hypot(target[0]-path.last[0], target[1]-path.last[1])
 	if distance < .001 {
 		path.move(target, s.zFeed)
@@ -58,12 +60,12 @@ func (s *sheetSession) travel(path *sheetPath, target position, force bool) {
 	if force || distance >= 20 {
 		z += s.lift
 	}
-	path.move(position{path.last[0], path.last[1], z}, s.zFeed)
-	path.move(position{target[0], target[1], z}, s.travelFeed)
+	path.move(grbl.Position{path.last[0], path.last[1], z}, s.zFeed)
+	path.move(grbl.Position{target[0], target[1], z}, s.travelFeed)
 	path.move(target, s.zFeed)
 }
 
-func (s *sheetSession) travelTo(target position) error {
+func (s *sheetSession) travelTo(target grbl.Position) error {
 	path := sheetPath{last: s.current}
 	s.travel(&path, target, true)
 	return s.stream(path, nil)

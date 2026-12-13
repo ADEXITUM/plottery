@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"bufio"
@@ -19,7 +21,7 @@ import (
 type sheetSession struct {
 	powerOn bool
 	*trialSession
-	current        position
+	current        grbl.Position
 	cancelledMoves []sheetBlock // transmitted path remaining at a controlled interruption
 	travelFeed     int
 	writeFeed      int
@@ -38,7 +40,7 @@ func validXYFeed(v float64) bool {
 func parseSheetFeeds(raw string) (travel, writing, z int, err error) {
 	count := strings.Count(raw, ",") + 1
 	if count == 2 || count == 3 {
-		v, e := numbers(raw, count)
+		v, e := grbl.Numbers(raw, count)
 		if e == nil && validXYFeed(v[0]) && validXYFeed(v[1]) {
 			if count == 2 {
 				return int(v[0]), int(v[1]), penFeed, nil
@@ -52,8 +54,8 @@ func parseSheetFeeds(raw string) (travel, writing, z int, err error) {
 }
 
 func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
-	var r report
-	if err := probe(port, &r); err != nil {
+	var r grbl.Report
+	if err := grbl.Probe(port, &r); err != nil {
 		return nil, err
 	}
 	if r.State != "Idle" {
@@ -66,18 +68,18 @@ func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
 	if strings.Contains(strings.TrimSuffix(r.Status, ">")+"|", "|Pn:XY|") {
 		pins = "XY"
 	}
-	st, err := parseStatus(r.Status, pins)
+	st, err := grbl.ParseStatus(r.Status, pins)
 	if err != nil {
 		return nil, err
 	}
-	if st.frame != "WPos" || st.state != "Idle" {
+	if st.Frame != "WPos" || st.State != "Idle" {
 		return nil, errors.New("ожидались Idle и рабочие координаты WPos")
 	}
-	s := &trialSession{port: port, ctx: ctx, reader: lineReader{port: port}, expectedPins: pins}
+	s := &trialSession{port: port, ctx: ctx, reader: grbl.Reader{Port: port}, expectedPins: pins}
 	if err = s.checkSettings(true, true); err != nil {
 		return nil, err
 	}
-	bound := &sheetSession{trialSession: s, powerOn: r.powerOn, current: st.pos, travelFeed: 3000, writeFeed: 1800, zFeed: penFeed}
+	bound := &sheetSession{trialSession: s, powerOn: r.PowerOn, current: st.Pos, travelFeed: 3000, writeFeed: 1800, zFeed: penFeed}
 	if err = bound.checkPosition(); err != nil {
 		return nil, err
 	}
@@ -91,13 +93,13 @@ func (s *sheetSession) checkPosition() error {
 	if err != nil {
 		return err
 	}
-	if st.frame != "WPos" || st.state != "Idle" || !near(st.pos, s.current) {
+	if st.Frame != "WPos" || st.State != "Idle" || !near(st.Pos, s.current) {
 		return errReportedPositionChanged
 	}
 	return nil
 }
 
-func (s *sheetSession) move(target position, speed int) error {
+func (s *sheetSession) move(target grbl.Position, speed int) error {
 	path := sheetPath{last: s.current}
 	path.move(target, speed)
 	return s.stream(path, nil)
@@ -244,7 +246,7 @@ func sheetConsole(s *sheetSession, job *sheet.Job, input io.Reader, out io.Write
 	} else if strings.EqualFold(answer, "t") {
 		point = sheet.NotebookTop
 	} else if !fromCorner {
-		xy, err := numbers(answer, 2)
+		xy, err := grbl.Numbers(answer, 2)
 		if err != nil {
 			return err
 		}

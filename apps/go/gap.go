@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"context"
@@ -60,7 +62,7 @@ func gapConsole(s *sheetSession, job *sheet.Job, in io.Reader, out io.Writer) er
 		return fmt.Errorf("неизвестное положение ручки")
 	}
 	origin := sheetOrigin{grid: point, work: s.current}
-	move := func(target position, feed int) error {
+	move := func(target grbl.Position, feed int) error {
 		if e := s.checkPosition(); e != nil {
 			return e
 		}

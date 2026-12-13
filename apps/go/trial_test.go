@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"bytes"
 	"context"
 	"fmt"
@@ -34,11 +36,11 @@ func simulate(t *testing.T, trial string, device *trialController, initial strin
 	if err != nil {
 		return err
 	}
-	st, err := parseStatus(initial, "")
+	st, err := grbl.ParseStatus(initial, "")
 	if err != nil {
 		return err
 	}
-	s := trialSession{port: device, reader: lineReader{port: device}, ctx: context.Background()}
+	s := trialSession{port: device, reader: grbl.Reader{Port: device}, ctx: context.Background()}
 	return s.run(p, st, io.Discard)
 }
 func TestDryRunSquare(t *testing.T) {
@@ -175,7 +177,7 @@ func TestBtWriterCenter(t *testing.T) {
 		{"ambiguous return", 6, "<Idle|WPos:0,0,0|Pn:XY|Pn:X>\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			st, pins, err := p.initial(report{Build: "1.3a.20221114:", Status: idle})
+			st, pins, err := p.initial(grbl.Report{Build: "1.3a.20221114:", Status: idle})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -183,7 +185,7 @@ func TestBtWriterCenter(t *testing.T) {
 			if tc.slot >= 0 {
 				c.script[tc.slot].reply = tc.reply
 			}
-			s := trialSession{port: &c, reader: lineReader{port: &c}, ctx: context.Background(), expectedPins: pins}
+			s := trialSession{port: &c, reader: grbl.Reader{Port: &c}, ctx: context.Background(), expectedPins: pins}
 			err = s.run(p, st, io.Discard)
 			if (err == nil) != (tc.slot < 0) {
 				t.Fatal(tc.name, err)
@@ -202,7 +204,7 @@ func TestBtWriterCenter(t *testing.T) {
 			}
 		})
 	}
-	for _, build := range []report{
+	for _, build := range []grbl.Report{
 		{Build: "1.3a.20220101:", Status: idle}, {Build: "1.3a.20221114:", Machine: "other", Status: idle},
 		{Build: "1.3a.20221114:", Status: "<Idle|WPos:0,0,0>"}, {Build: "1.3a.20221114:", Status: "<Idle|WPos:0,0,0|Pn:YX>"},
 	} {

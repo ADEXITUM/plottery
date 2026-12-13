@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"context"
@@ -62,7 +64,7 @@ func TestDesktopPrintAndPark(t *testing.T) {
 	if !ordered {
 		t.Fatal(d.status().OperationLog)
 	}
-	if got := d.port.(*simulatedPort).pos; got != (position{}) {
+	if got := d.port.(*simulatedPort).pos; got != (grbl.Position{}) {
 		t.Fatal("unexpected final WPos", got)
 	}
 }
@@ -175,7 +177,7 @@ func TestDesktopBusyAndIdleDisconnect(t *testing.T) {
 
 type recordingPort struct {
 	*simulatedPort
-	moves []position
+	moves []grbl.Position
 	feeds []string
 }
 
@@ -184,11 +186,11 @@ func TestRepeatFromParkFollowsSameStrokesAndReturnsRaised(t *testing.T) {
 	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
 	bindSim(t, d)
 	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":0},"paper":[[9,147.5],[210,310.5]],"home":[200,30],"face":"lower","strokes":[[[21,289],[22,283]]]}`
-	var first []position
+	var first []grbl.Position
 	for i := 0; i < 2; i++ {
 		port.moves = nil
 		s := settle(t, d, d.page(job, true))
-		if s.Phase != "print" || s.Down || port.pos != (position{}) {
+		if s.Phase != "print" || s.Down || port.pos != (grbl.Position{}) {
 			t.Fatal(s, port.pos)
 		}
 		if i == 0 {
@@ -196,7 +198,7 @@ func TestRepeatFromParkFollowsSameStrokesAndReturnsRaised(t *testing.T) {
 		} else if !slices.Equal(first, port.moves) {
 			t.Fatalf("repeat differs: %v; %v", first, port.moves)
 		}
-		tail := []position{{-178, 253, 2}, {-178, 253, 0}, {-178, 253, -1}, {0, 0, -1}, {0, 0, 0}}
+		tail := []grbl.Position{{-178, 253, 2}, {-178, 253, 0}, {-178, 253, -1}, {0, 0, -1}, {0, 0, 0}}
 		if len(port.moves) < len(tail) || !slices.Equal(port.moves[len(port.moves)-len(tail):], tail) {
 			t.Fatal(port.moves)
 		}
@@ -311,7 +313,7 @@ func TestDesktopCalibratesPenFromFreshProfile(t *testing.T) {
 	}
 	up, down := start, start
 	up[2], down[2] = start[2]+1.5, start[2]-1.5
-	if !slices.Equal(port.moves, []position{down, start, up, start}) {
+	if !slices.Equal(port.moves, []grbl.Position{down, start, up, start}) {
 		t.Fatal("probe must return at the same XY after each trial", port.moves)
 	}
 	if s := settle(t, d, d.savePenLift(-1.5)); s.LiftReady || s.Phase != "error" {
@@ -475,7 +477,7 @@ func TestDesktopSamePlotterOnNewPort(t *testing.T) {
 	if s := settle(t, d, d.page(job, false)); !s.Checked {
 		t.Fatal(s)
 	}
-	want := []position{{0, 0, -1}, {-168, 28, -1}}
+	want := []grbl.Position{{0, 0, -1}, {-168, 28, -1}}
 	if !slices.Equal(port.moves, want) {
 		t.Fatal("preview must lift, go directly to the first point and hold clearance", port.moves)
 	}
@@ -488,7 +490,7 @@ func TestDesktopSamePlotterOnNewPort(t *testing.T) {
 	}
 	// Unexpected coordinates invalidate the previous position. Rebind only at the upper-right stop.
 	port = &recordingPort{simulatedPort: newSimulator()}
-	port.pos = position{73, 11, 0}
+	port.pos = grbl.Position{73, 11, 0}
 	settle(t, d, d.connectWithSettings("COM12", "COM3"))
 	if d.manual(`{"action":"bind","corner":"park"}`) == nil || d.manual(`{"action":"bind","x":200,"y":30}`) == nil {
 		t.Fatal("accepted an alternate calibration point")
@@ -499,7 +501,7 @@ func TestDesktopSamePlotterOnNewPort(t *testing.T) {
 	if s := settle(t, d, d.page(job, false)); !s.Checked {
 		t.Fatal(s)
 	}
-	if s := settle(t, d, d.page(job, true)); s.Phase != "print" || port.pos != (position{60, 19, 0}) {
+	if s := settle(t, d, d.page(job, true)); s.Phase != "print" || port.pos != (grbl.Position{60, 19, 0}) {
 		t.Fatal(s, port.pos)
 	}
 	d.stopMotion()
@@ -565,7 +567,7 @@ func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
 		t.Fatal(status, port.pos)
 	}
 	center := start.target(sheet.Point{X: 13, Y: 295}, 1.4)
-	var ink []position
+	var ink []grbl.Position
 	for _, move := range port.moves {
 		if move[2] != center[2] {
 			continue
@@ -639,14 +641,14 @@ func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T)
 	}
 	var port *recordingPort
 	open := func(string) (io.ReadWriteCloser, error) { return port, nil }
-	setup := func(at position) *plotterService {
+	setup := func(at grbl.Position) *plotterService {
 		port = &recordingPort{simulatedPort: newSimulator()}
 		port.pos = at
 		d := &plotterService{open: open}
 		settle(t, d, d.connect("COM12"))
 		return d
 	}
-	d := setup(position{42, -30, 0})
+	d := setup(grbl.Position{42, -30, 0})
 	if d.status().Bound || len(port.moves) > 0 {
 		t.Fatal("assumed a physical origin on first use")
 	}
@@ -655,15 +657,15 @@ func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T)
 	}
 	settle(t, d, d.manual(`{"action":"bind"}`))
 	settle(t, d, d.manual(`{"action":"close"}`))
-	d = setup(position{42, -30, 0})
+	d = setup(grbl.Position{42, -30, 0})
 	if s := d.status(); !s.Bound || s.X != sheet.UpperRightStop.X || s.Y != sheet.UpperRightStop.Y || len(port.moves) != 0 {
 		t.Fatal("first reference must survive reconnect without motion", s, port.moves)
 	}
-	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{29, -22, 0}) {
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (grbl.Position{29, -22, 0}) {
 		t.Fatal(s, port.pos)
 	}
 	settle(t, d, d.manual(`{"action":"close"}`))
-	d = setup(position{}) // same parked carriage after the controller zeroed WPos
+	d = setup(grbl.Position{}) // same parked carriage after the controller zeroed WPos
 	if s := d.status(); !s.Bound || s.X != 200 || s.Y != 30 || len(port.moves) > 0 {
 		t.Fatal("did not restore parked carriage", s)
 	}
@@ -672,14 +674,14 @@ func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T)
 		t.Fatal(s)
 	}
 	settle(t, d, d.manual(`{"action":"close"}`))
-	d = setup(position{}) // restarted with pen still at the first stroke
+	d = setup(grbl.Position{}) // restarted with pen still at the first stroke
 	if s := d.status(); !s.Bound || s.X != 45 || s.Y != 50 || s.Checked {
 		t.Fatal("assumed parked at restart", s)
 	}
-	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (position{155, -20, 1}) {
+	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || port.pos != (grbl.Position{155, -20, 1}) {
 		t.Fatal(s, port.pos)
 	}
-	want := []position{{155, -20, 0}, {155, -20, 1}}
+	want := []grbl.Position{{155, -20, 0}, {155, -20, 1}}
 	if len(port.moves) < len(want) {
 		t.Fatal(port.moves)
 	}
@@ -689,7 +691,7 @@ func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T)
 		}
 	}
 	settle(t, d, d.manual(`{"action":"close"}`))
-	d = setup(position{77, 99, 0})
+	d = setup(grbl.Position{77, 99, 0})
 	if s := d.status(); s.Bound || len(port.moves) > 0 {
 		t.Fatal("unexplained WPos change accepted", s)
 	}
@@ -742,8 +744,8 @@ func TestRestartLiftsBeforeHorizontalTravelAfterStoppedInkStroke(t *testing.T) {
 	bindSim(t, d)
 	p := d.panel
 	p.s.lift = -1
-	port.pos = position{-155, 20, 2}
-	p.s.current = position{-155, 20, 0}
+	port.pos = grbl.Position{-155, 20, 2}
+	p.s.current = grbl.Position{-155, 20, 0}
 	p.s.cancelledMoves = []sheetBlock{{target: port.pos}}
 	if !d.recoverStop(port.pos) || !p.down {
 		t.Fatal("could not establish the stopped pen height")
@@ -754,7 +756,7 @@ func TestRestartLiftsBeforeHorizontalTravelAfterStoppedInkStroke(t *testing.T) {
 	if s := settle(t, d, d.page(referenceJob, true)); s.Phase != "print" || s.Down {
 		t.Fatal(s)
 	}
-	if len(port.moves) < 3 || port.moves[0] != (position{-155, 20, -1}) || port.moves[1] != (position{0, 0, -1}) {
+	if len(port.moves) < 3 || port.moves[0] != (grbl.Position{-155, 20, -1}) || port.moves[1] != (grbl.Position{0, 0, -1}) {
 		t.Fatal("XY before lift or missed park", port.moves)
 	}
 }
@@ -796,7 +798,7 @@ func TestForeignPlotterCannotInheritRestingPosition(t *testing.T) {
 
 func TestDesktopParkingIsIndependentOfPage(t *testing.T) {
 	port := &recordingPort{simulatedPort: newSimulator()}
-	port.pos = position{-45, 35, 0}
+	port.pos = grbl.Position{-45, 35, 0}
 	d := &plotterService{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
 	clip := sheet.Clip{Edge: "left", Depth: 23}
 	if s := settle(t, d, d.park(clip)); s.Phase != "error" || len(port.moves) != 0 {
@@ -809,7 +811,7 @@ func TestDesktopParkingIsIndependentOfPage(t *testing.T) {
 	if s := settle(t, d, d.park(clip)); s.Phase != "park" || s.X != 200 || s.Y != 30 || s.Checked || s.Sent != 0 || s.Down {
 		t.Fatal(s)
 	}
-	want := []position{{-45, 35, -1}, {0, 0, -1}}
+	want := []grbl.Position{{-45, 35, -1}, {0, 0, -1}}
 	if !slices.Equal(port.moves, want) {
 		t.Fatal("park must stay at the raised destination", port.moves)
 	}

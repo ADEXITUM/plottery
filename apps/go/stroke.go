@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"errors"
@@ -18,17 +20,17 @@ const touchFeed = 200
 
 type sheetBlock struct {
 	line   string
-	target position
+	target grbl.Position
 	stroke int // completed by this block, for reporting queue progress
 }
 
 type sheetPath struct {
 	blocks []sheetBlock
-	last   position
+	last   grbl.Position
 	feed   int
 }
 
-func (p *sheetPath) move(target position, speed int) {
+func (p *sheetPath) move(target grbl.Position, speed int) {
 	var cmd strings.Builder
 	if len(p.blocks) == 0 {
 		cmd.WriteString("G21 G90 G94 G1")
@@ -56,24 +58,24 @@ func (p *sheetPath) move(target position, speed int) {
 
 // Check only segments that have already been sent, in traversal order.
 // A status report can skip any number of short segments, including a lift.
-func checkSheetStatus(st motionStatus, start position, sent []sheetBlock, first int) (int, error) {
-	if st.frame != "WPos" || st.state != "Idle" && st.state != "Run" {
-		return first, fmt.Errorf("движение прервано: %s %s", st.state, st.frame)
+func checkSheetStatus(st grbl.Status, start grbl.Position, sent []sheetBlock, first int) (int, error) {
+	if st.Frame != "WPos" || st.State != "Idle" && st.State != "Run" {
+		return first, fmt.Errorf("движение прервано: %s %s", st.State, st.Frame)
 	}
 	if first > 0 {
 		start = sent[first-1].target
 	}
 	for i := first; i < len(sent); i++ {
 		end := sent[i].target
-		if onSheetSegment(st.pos, start, end) {
+		if onSheetSegment(st.Pos, start, end) {
 			return i, nil
 		}
 		start = end
 	}
-	return first, fmt.Errorf("WPos %v вне переданной траектории", st.pos)
+	return first, fmt.Errorf("WPos %v вне переданной траектории", st.Pos)
 }
 
-func onSheetSegment(pos, start, end position) bool {
+func onSheetSegment(pos, start, end grbl.Position) bool {
 	minT, maxT := 0., 1.
 	for axis, v := range pos {
 		// The same fraction of the move must fit all three axis readings.
@@ -105,7 +107,7 @@ func (s *sheetSession) stream(path sheetPath, progress func(int)) (err error) {
 			if s.ctx.Err() != nil && errors.Is(err, s.ctx.Err()) {
 				s.cancelledMoves = blocks[:next]
 			}
-			_ = send(s.port, "!")
+			_ = grbl.Send(s.port, "!")
 		}
 	}()
 
@@ -122,7 +124,7 @@ func (s *sheetSession) stream(path sheetPath, progress func(int)) (err error) {
 			if err := s.ctx.Err(); err != nil {
 				return err
 			}
-			if err := send(s.port, blocks[next].line); err != nil {
+			if err := grbl.Send(s.port, blocks[next].line); err != nil {
 				return err
 			}
 			used += len(blocks[next].line)
@@ -137,7 +139,7 @@ func (s *sheetSession) stream(path sheetPath, progress func(int)) (err error) {
 		}
 		if reportDue.IsZero() && !now.Before(nextPoll) {
 			finalPoll = acked == len(blocks)
-			if err := send(s.port, "?"); err != nil {
+			if err := grbl.Send(s.port, "?"); err != nil {
 				return err
 			}
 			reportDue = now.Add(2 * time.Second)
@@ -169,7 +171,7 @@ func (s *sheetSession) stream(path sheetPath, progress func(int)) (err error) {
 		if reportDue.IsZero() || !strings.HasPrefix(line, "<") {
 			return fmt.Errorf("неожиданный ответ плоттера: %q", line)
 		}
-		st, err := parseStatus(line, s.expectedPins)
+		st, err := grbl.ParseStatus(line, s.expectedPins)
 		if err != nil {
 			return err
 		}
@@ -177,10 +179,10 @@ func (s *sheetSession) stream(path sheetPath, progress func(int)) (err error) {
 		if err != nil {
 			return err
 		}
-		if st.pos != lastPos {
-			lastProgress, lastPos = time.Now(), st.pos
+		if st.Pos != lastPos {
+			lastProgress, lastPos = time.Now(), st.Pos
 		}
-		if finalPoll && st.state == "Idle" && near(st.pos, path.last) {
+		if finalPoll && st.State == "Idle" && near(st.Pos, path.last) {
 			s.current = path.last
 			return nil
 		}

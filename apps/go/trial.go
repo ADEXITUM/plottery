@@ -1,7 +1,7 @@
 package main
 
 import (
-	"plottery.local/agent/internal/sheet"
+	"plottery.local/agent/internal/grbl"
 
 	"context"
 	"encoding/json"
@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"plottery.local/agent/internal/sheet"
 )
 
 type trialOptions struct {
@@ -41,22 +43,6 @@ type trialPlan struct {
 	CenterProbe bool       `json:"btwriter_center,omitempty"`
 }
 
-func numbers(s string, n int) ([]float64, error) {
-	fields := strings.Split(s, ",")
-	if len(fields) != n {
-		return nil, fmt.Errorf("ожидалось %d координат", n)
-	}
-	vals := make([]float64, n)
-	for i, field := range fields {
-		v, err := strconv.ParseFloat(strings.TrimSpace(field), 64)
-		if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
-			return nil, errors.New("неверная координата")
-		}
-		vals[i] = v
-	}
-	return vals, nil
-}
-
 func (o trialOptions) plan() (trialPlan, error) {
 	p := trialPlan{Name: o.name, Bed: [2]int{sheet.Bed.GridWidth, sheet.Bed.GridHeight}, Grid: sheet.Bed.GridPitch, ClipEdge: o.edge, Depth: o.depth, StandWidth: sheet.Bed.TipLeft, Feed: feed}
 	p.CenterProbe = o.btwriterCenter
@@ -77,7 +63,7 @@ func (o trialOptions) plan() (trialPlan, error) {
 	if start == "" {
 		start = "100,150" // illustrative grid intersection for an offline plan
 	}
-	xy, err := numbers(start, 2)
+	xy, err := grbl.Numbers(start, 2)
 	if err != nil {
 		return p, err
 	}
@@ -128,65 +114,7 @@ func (o trialOptions) plan() (trialPlan, error) {
 	return p, nil
 }
 
-type position [3]float64
-type motionStatus struct {
-	state, frame string
-	pos          position
-}
-
-func parseStatus(line, expectedPins string) (motionStatus, error) {
-	var st motionStatus
-	if !strings.HasPrefix(line, "<") || !strings.HasSuffix(line, ">") {
-		return st, errors.New("нет отчёта GRBL")
-	}
-	fields := strings.Split(line[1:len(line)-1], "|")
-	st.state = fields[0]
-	pins := ""
-	seenPins := false
-	for _, field := range fields[1:] {
-		key, val, hasValue := strings.Cut(field, ":")
-		if !hasValue {
-			return st, errors.New("некорректное поле отчёта")
-		}
-		switch key {
-		case "Pn":
-			if seenPins {
-				return st, errors.New("повтор поля Pn в отчёте")
-			}
-			pins = val
-			seenPins = true
-			if val != "" && expectedPins == "" {
-				return st, fmt.Errorf("блокировка: активны входы Pn:%s", val)
-			}
-		case "WPos", "MPos":
-			if st.frame != "" {
-				return st, errors.New("неоднозначная система координат")
-			}
-			xyz, err := numbers(val, 3)
-			if err != nil {
-				return st, err
-			}
-			st.frame = key
-			copy(st.pos[:], xyz)
-		}
-	}
-	if pins != expectedPins {
-		return st, fmt.Errorf("изменились входы: ожидалось Pn:%s, получено Pn:%s", expectedPins, pins)
-	}
-	if st.frame == "" {
-		return st, errors.New("в отчёте отсутствуют координаты XYZ")
-	}
-	return st, nil
-}
-
-func (st motionStatus) idle() error {
-	if st.state != "Idle" {
-		return fmt.Errorf("ожидался Idle, контроллер сообщил %s", st.state)
-	}
-	return nil
-}
-
-func near(a, b position) bool {
+func near(a, b grbl.Position) bool {
 	for i := range a {
 		if math.Abs(a[i]-b[i]) > sheet.Tolerance {
 			return false
@@ -197,7 +125,7 @@ func near(a, b position) bool {
 
 type trialSession struct {
 	port         io.ReadWriter
-	reader       lineReader
+	reader       grbl.Reader
 	ctx          context.Context
 	expectedPins string
 }
@@ -210,7 +138,7 @@ func (s *trialSession) line(until time.Time) (string, error) {
 		if !time.Now().Before(until) {
 			return "", os.ErrDeadlineExceeded
 		}
-		line, err := s.reader.next(minTime(until, time.Now().Add(150*time.Millisecond)))
+		line, err := s.reader.Next(minTime(until, time.Now().Add(150*time.Millisecond)))
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			continue
 		}
@@ -233,18 +161,18 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
-func (s *trialSession) status(deadline time.Time) (motionStatus, error) {
+func (s *trialSession) status(deadline time.Time) (grbl.Status, error) {
 	if err := s.ctx.Err(); err != nil {
-		return motionStatus{}, err
+		return grbl.Status{}, err
 	}
-	if err := send(s.port, "?"); err != nil {
-		return motionStatus{}, err
+	if err := grbl.Send(s.port, "?"); err != nil {
+		return grbl.Status{}, err
 	}
 	line, err := s.line(deadline)
 	if err != nil {
-		return motionStatus{}, err
+		return grbl.Status{}, err
 	}
-	return parseStatus(line, s.expectedPins)
+	return grbl.ParseStatus(line, s.expectedPins)
 }
 
 func (s *trialSession) verifySettings() error {
@@ -252,7 +180,7 @@ func (s *trialSession) verifySettings() error {
 }
 
 func (s *trialSession) checkSettings(btWriter, movesZ bool) error {
-	if err := send(s.port, "$$\n"); err != nil {
+	if err := grbl.Send(s.port, "$$\n"); err != nil {
 		return err
 	}
 	deadline := time.Now().Add(2 * time.Second)
@@ -293,7 +221,7 @@ func (s *trialSession) checkSettings(btWriter, movesZ bool) error {
 	}
 }
 
-func (s *trialSession) jog(move step, start motionStatus, target position) (err error) {
+func (s *trialSession) jog(move step, start grbl.Status, target grbl.Position) (err error) {
 	if err := s.ctx.Err(); err != nil {
 		return err
 	}
@@ -306,10 +234,10 @@ func (s *trialSession) jog(move step, start motionStatus, target position) (err 
 	// result. Cancel that jog once. Never retransmit or move back on error.
 	defer func() {
 		if err != nil {
-			_ = send(s.port, "\x85")
+			_ = grbl.Send(s.port, "\x85")
 		}
 	}()
-	if err = send(s.port, command); err != nil {
+	if err = grbl.Send(s.port, command); err != nil {
 		return err
 	}
 	ack, err := s.line(time.Now().Add(2 * time.Second))
@@ -326,18 +254,18 @@ func (s *trialSession) jog(move step, start motionStatus, target position) (err 
 		if err != nil {
 			return err
 		}
-		if st.frame != start.frame {
+		if st.Frame != start.Frame {
 			return errors.New("изменилась система координат отчёта")
 		}
-		if st.state != "Idle" && st.state != "Jog" {
-			return fmt.Errorf("проба прервана состоянием %s", st.state)
+		if st.State != "Idle" && st.State != "Jog" {
+			return fmt.Errorf("проба прервана состоянием %s", st.State)
 		}
-		for i, v := range st.pos {
-			if v < math.Min(start.pos[i], target[i])-sheet.Tolerance || v > math.Max(start.pos[i], target[i])+sheet.Tolerance {
+		for i, v := range st.Pos {
+			if v < math.Min(start.Pos[i], target[i])-sheet.Tolerance || v > math.Max(start.Pos[i], target[i])+sheet.Tolerance {
 				return errors.New("координаты вышли за границу текущего отрезка")
 			}
 		}
-		if st.state == "Idle" && near(st.pos, target) {
+		if st.State == "Idle" && near(st.Pos, target) {
 			return nil
 		}
 		select {
@@ -349,23 +277,23 @@ func (s *trialSession) jog(move step, start motionStatus, target position) (err 
 	return errors.New("контроллер не подтвердил окончание отрезка в заданной точке")
 }
 
-func (s *trialSession) run(p trialPlan, start motionStatus, output io.Writer) error {
-	if err := start.idle(); err != nil {
+func (s *trialSession) run(p trialPlan, start grbl.Status, output io.Writer) error {
+	if err := start.Idle(); err != nil {
 		return err
 	}
 	if err := s.verifySettings(); err != nil {
 		return err
 	}
-	target := start.pos
+	target := start.Pos
 	for i, move := range p.Steps {
 		fresh, err := s.status(time.Now().Add(time.Second))
 		if err != nil {
 			return err
 		}
-		if err = fresh.idle(); err != nil {
+		if err = fresh.Idle(); err != nil {
 			return err
 		}
-		if fresh.frame != start.frame || !near(fresh.pos, target) {
+		if fresh.Frame != start.Frame || !near(fresh.Pos, target) {
 			return errors.New("позиция перед отрезком изменилась")
 		}
 		target[0] += float64(move.DX)
@@ -373,20 +301,20 @@ func (s *trialSession) run(p trialPlan, start motionStatus, output io.Writer) er
 		if err = s.jog(move, fresh, target); err != nil {
 			return fmt.Errorf("отрезок %d: %w; проверьте положение держателя перед новой пробой", i+1, err)
 		}
-		fmt.Fprintf(output, "Отрезок %d/%d завершён. Idle, цель %s %.3f,%.3f,%.3f мм подтверждена с допуском %.2f мм.\n", i+1, len(p.Steps), start.frame, target[0], target[1], target[2], sheet.Tolerance)
+		fmt.Fprintf(output, "Отрезок %d/%d завершён. Idle, цель %s %.3f,%.3f,%.3f мм подтверждена с допуском %.2f мм.\n", i+1, len(p.Steps), start.Frame, target[0], target[1], target[2], sheet.Tolerance)
 	}
 	return nil
 }
 
-func (p trialPlan) initial(r report) (motionStatus, string, error) {
+func (p trialPlan) initial(r grbl.Report) (grbl.Status, string, error) {
 	pins := ""
 	if p.CenterProbe {
 		if r.Build != "1.3a.20221114:" || r.Machine != "" && r.Machine != "BtWriter" {
-			return motionStatus{}, "", errors.New("не подтверждена ожидаемая прошивка контроллера 1.3a.20221114")
+			return grbl.Status{}, "", errors.New("не подтверждена ожидаемая прошивка контроллера 1.3a.20221114")
 		}
 		pins = "XY"
 	}
-	st, err := parseStatus(r.Status, pins)
+	st, err := grbl.ParseStatus(r.Status, pins)
 	return st, pins, err
 }
 
@@ -406,11 +334,11 @@ func (o trialOptions) run(name string) error {
 			if o.btwriterCenter {
 				return errors.New("по сохранённому статусу нельзя проверить сборку и настройки центральной пробы")
 			}
-			st, err := parseStatus(o.observed, "")
+			st, err := grbl.ParseStatus(o.observed, "")
 			if err != nil {
 				return err
 			}
-			if err = st.idle(); err != nil {
+			if err = st.Idle(); err != nil {
 				return err
 			}
 		}
@@ -425,14 +353,14 @@ func (o trialOptions) run(name string) error {
 		return err
 	}
 	defer port.Close()
-	r := report{Port: name, Baud: baud}
-	if err = probe(port, &r); err != nil {
+	r := grbl.Report{Port: name, Baud: grbl.Baud}
+	if err = grbl.Probe(port, &r); err != nil {
 		return err
 	}
 	st, pins, err := p.initial(r)
 	if err != nil {
 		return err
 	}
-	s := trialSession{port: port, reader: lineReader{port: port}, ctx: ctx, expectedPins: pins}
+	s := trialSession{port: port, reader: grbl.Reader{Port: port}, ctx: ctx, expectedPins: pins}
 	return s.run(p, st, os.Stdout)
 }

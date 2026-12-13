@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"context"
@@ -111,13 +113,13 @@ func plotterPorts() ([]PlotterPort, error) {
 func openPlotter(name string) (io.ReadWriteCloser, error) {
 	if name == simulatorName {
 		port := newSimulator()
-		port.pos = position{-45, 35, 0}
+		port.pos = grbl.Position{-45, 35, 0}
 		return port, nil
 	}
 	if !((runtime.GOOS == "windows" && comName.MatchString(name)) || (runtime.GOOS == "darwin" && macSerialName.MatchString(name))) {
 		return nil, errors.New("выберите USB-порт плоттера")
 	}
-	p, err := openController(name)
+	p, err := grbl.Open(name)
 	if err != nil {
 		return nil, fmt.Errorf("не удалось открыть %s. Проверьте кабель и закройте программы, занявшие порт: %w", name, err)
 	}
@@ -297,20 +299,20 @@ func motionError(err error) error {
 
 // A hold alone leaves queued G1 blocks resumable. After deceleration flush the
 // planner with a GRBL soft reset. Never unlock, resume or attempt a blind return.
-func (d *plotterService) halt() (*position, error) {
-	if err := send(d.port, "!"); err != nil {
+func (d *plotterService) halt() (*grbl.Position, error) {
+	if err := grbl.Send(d.port, "!"); err != nil {
 		return nil, err
 	}
 	end := time.Now().Add(3 * time.Second)
 	seenIdle := false
 	trustReference := true
 	for time.Now().Before(end) {
-		if err := send(d.port, "?"); err != nil {
+		if err := grbl.Send(d.port, "?"); err != nil {
 			return nil, err
 		}
 		until := minTime(end, time.Now().Add(180*time.Millisecond))
 		for time.Now().Before(until) {
-			line, err := d.panel.s.reader.next(until)
+			line, err := d.panel.s.reader.Next(until)
 			if errors.Is(err, os.ErrDeadlineExceeded) {
 				break
 			}
@@ -320,13 +322,13 @@ func (d *plotterService) halt() (*position, error) {
 			if strings.Contains(line, "POWERON_RESET") || strings.HasPrefix(line, "Grbl ") || strings.HasPrefix(line, "ALARM:") || strings.HasPrefix(line, "error:") || strings.HasPrefix(line, "[MSG:Grbl_") {
 				trustReference = false
 			}
-			var frozen *position
+			var frozen *grbl.Position
 			if strings.HasPrefix(line, "<") {
-				st, e := parseStatus(line, d.panel.s.expectedPins)
-				if e != nil || st.frame != "WPos" || (st.state != "Idle" && st.state != "Hold:0" && st.state != "Hold:1" && st.state != "Run") {
+				st, e := grbl.ParseStatus(line, d.panel.s.expectedPins)
+				if e != nil || st.Frame != "WPos" || (st.State != "Idle" && st.State != "Hold:0" && st.State != "Hold:1" && st.State != "Run") {
 					trustReference = false
-				} else if trustReference && (st.state == "Hold:0" || st.state == "Idle") {
-					frozen = &st.pos
+				} else if trustReference && (st.State == "Hold:0" || st.State == "Idle") {
+					frozen = &st.Pos
 				}
 			}
 			idle := strings.HasPrefix(line, "<Idle|")
@@ -337,12 +339,12 @@ func (d *plotterService) halt() (*position, error) {
 				break
 			}
 			if strings.HasPrefix(line, "<Hold:0|") || idle || strings.HasPrefix(line, "<Alarm|") {
-				if err = send(d.port, "\x18"); err != nil {
+				if err = grbl.Send(d.port, "\x18"); err != nil {
 					return nil, err
 				}
 				until = time.Now().Add(3 * time.Second)
 				for time.Now().Before(until) {
-					line, err = d.panel.s.reader.next(until)
+					line, err = d.panel.s.reader.Next(until)
 					if err != nil {
 						return nil, err
 					}
@@ -365,13 +367,13 @@ func (d *plotterService) halt() (*position, error) {
 
 // Keep the physical reference only across our own acknowledged soft reset on
 // the still-open port. Stop itself never issues a movement.
-func (d *plotterService) recoverStop(frozen position) bool {
+func (d *plotterService) recoverStop(frozen grbl.Position) bool {
 	p := d.panel
 	s := p.s
 	moves := s.cancelledMoves
 	s.cancelledMoves = nil
 	if len(moves) > 0 {
-		_, err := checkSheetStatus(motionStatus{state: "Idle", frame: "WPos", pos: frozen}, s.current, moves, 0)
+		_, err := checkSheetStatus(grbl.Status{State: "Idle", Frame: "WPos", Pos: frozen}, s.current, moves, 0)
 		if err != nil {
 			return false
 		}
@@ -380,14 +382,14 @@ func (d *plotterService) recoverStop(frozen position) bool {
 	}
 	s.ctx = context.Background()
 	st, err := s.status(time.Now().Add(2 * time.Second))
-	if err != nil || st.state != "Idle" || st.frame != "WPos" || !near(st.pos, frozen) {
+	if err != nil || st.State != "Idle" || st.Frame != "WPos" || !near(st.Pos, frozen) {
 		return false
 	}
-	p.adoptPosition(st.pos)
+	p.adoptPosition(st.Pos)
 	return true
 }
 
-func (p *manualPanel) adoptPosition(pos position) {
+func (p *manualPanel) adoptPosition(pos grbl.Position) {
 	p.s.current = pos
 	p.at = sheet.Point{X: p.origin.grid.X + pos[0] - p.origin.work[0], Y: p.origin.grid.Y + pos[1] - p.origin.work[1]}
 	p.down = (pos[2]-p.origin.work[2])*p.s.lift < 0
@@ -571,7 +573,7 @@ func (p *manualPanel) moveRaised(at sheet.Point) error {
 	s := p.s
 	target := p.origin.target(at, s.lift)
 	path := sheetPath{last: s.current}
-	path.move(position{s.current[0], s.current[1], target[2]}, s.zFeed)
+	path.move(grbl.Position{s.current[0], s.current[1], target[2]}, s.zFeed)
 	path.move(target, s.travelFeed)
 	return s.stream(path, nil)
 }

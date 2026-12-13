@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"context"
@@ -38,7 +40,7 @@ func TestSavedCornersInPanelAndSheet(t *testing.T) {
 			if err = sheetConsole(s, &job, strings.NewReader(name+"\nV\n0\n"), io.Discard); err != nil {
 				t.Fatal(err)
 			}
-			end := position{sheet.NotebookPark.X - want.X, sheet.NotebookPark.Y - want.Y, 0}
+			end := grbl.Position{sheet.NotebookPark.X - want.X, sheet.NotebookPark.Y - want.Y, 0}
 			if c.pos != end {
 				t.Fatal(c.pos, end)
 			}

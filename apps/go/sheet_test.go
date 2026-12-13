@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"bytes"
@@ -19,12 +21,12 @@ import (
 // This port applies only the three-axis absolute G1 subset used by sheet mode.
 type sheetController struct {
 	reply    bytes.Buffer
-	pos      position
+	pos      grbl.Position
 	pins     string
 	build    string
 	fault    string
 	writes   []string
-	moves    []position
+	moves    []grbl.Position
 	planner  bool
 	queued   int
 	barrier  bool
@@ -98,14 +100,14 @@ func (c *sheetController) Write(p []byte) (int, error) {
 }
 
 func TestSegmentedStrokeUsesPlannerThroughRaisedReturn(t *testing.T) {
-	origin := sheetOrigin{grid: sheet.Point{X: 100, Y: 150}, work: position{74, -79, 0}}
+	origin := sheetOrigin{grid: sheet.Point{X: 100, Y: 150}, work: grbl.Position{74, -79, 0}}
 	points := make([]sheet.Point, 25)
 	for i := range points {
 		points[i] = sheet.Point{X: 100 + float64(i+1)*.5, Y: 150}
 	}
 	points[len(points)-1] = origin.grid // closed stroke also requires a drain
 	for _, fault := range []string{"", "<Run|WPos:74,-79,5|Pn:X>", "<Run|WPos:74,-79,1|Pn:XY>", "ALARM:1"} {
-		c := &sheetController{build: "1.3a.20221114:", pos: position{74, -79, 5}, pins: "|Pn:XY", fault: fault, planner: true, draining: 2}
+		c := &sheetController{build: "1.3a.20221114:", pos: grbl.Position{74, -79, 5}, pins: "|Pn:XY", fault: fault, planner: true, draining: 2}
 		s, err := bindSheet(context.Background(), c)
 		if err != nil {
 			t.Fatal(err)
@@ -121,7 +123,7 @@ func TestSegmentedStrokeUsesPlannerThroughRaisedReturn(t *testing.T) {
 			}
 			continue
 		}
-		if err != nil || !c.barrier || len(c.moves) != len(points) || s.current != (position{74, -79, 5}) {
+		if err != nil || !c.barrier || len(c.moves) != len(points) || s.current != (grbl.Position{74, -79, 5}) {
 			t.Fatal(c.moves, err)
 		}
 		wire := strings.Join(c.writes, "\n")
@@ -132,7 +134,7 @@ func TestSegmentedStrokeUsesPlannerThroughRaisedReturn(t *testing.T) {
 }
 
 func TestSheetSession(t *testing.T) {
-	origin := position{-3, 50, 7}
+	origin := grbl.Position{-3, 50, 7}
 	job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 101, Y: 150}, {X: 103, Y: 152}}, {{X: 106, Y: 152}, {X: 107, Y: 151}}}}
 	for _, pins := range []string{"", "|Pn:XY"} {
 		c := &sheetController{pos: origin, pins: pins, build: "1.3a.20221114:"}
@@ -145,7 +147,7 @@ func TestSheetSession(t *testing.T) {
 		if err = sheetConsole(s, &job, strings.NewReader("100,150\n3\n2\n1\n-1\n1\n3\n0\n"), &out); err != nil {
 			t.Fatal(err)
 		}
-		want := []position{{-2, 50, 7}, {0, 52, 7}, {3, 52, 7}, {4, 51, 7}, origin,
+		want := []grbl.Position{{-2, 50, 7}, {0, 52, 7}, {3, 52, 7}, {4, 51, 7}, origin,
 			{-3, 50, 6}, origin,
 			{-2, 50, 7}, {-2, 50, 6}, {0, 52, 6}, {0, 52, 7}, {3, 52, 7}, {3, 52, 6}, {4, 51, 6}, {4, 51, 7}, origin}
 		if !strings.Contains(out.String(), "Сначала проверьте касание") || !reflect.DeepEqual(c.moves, want) {
@@ -196,7 +198,7 @@ func TestTransportLiftBeforeLongXYAndAnyReturn(t *testing.T) {
 			t.Fatal(err)
 		}
 		high := s.lift
-		want := []position{{0, 0, high}, {30, 0, high}, {30, 0, 0}, {30, 0, down}, {31, 0, down}, {31, 0, 0},
+		want := []grbl.Position{{0, 0, high}, {30, 0, high}, {30, 0, 0}, {30, 0, down}, {31, 0, down}, {31, 0, 0},
 			{32, 0, 0}, {32, 0, down}, {1, 0, down}, {1, 0, 0}, {1, 0, high}, {0, 0, high}, {}}
 		if !reflect.DeepEqual(c.moves, want) {
 			t.Fatalf("got %v, want %v", c.moves, want)
@@ -229,10 +231,10 @@ func TestRegripAndRejectedLift(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = sheetConsole(s, &sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 23}}, strings.NewReader("T\nB\n1.5\nH\n1\n"+answer), &bytes.Buffer{})
-		lift, want := 0., []position{{0, 0, 1.5}, {0, 0, .5}}
+		lift, want := 0., []grbl.Position{{0, 0, 1.5}, {0, 0, .5}}
 		if answer == "1\n0\n" {
 			lift = -1
-			want = append(want, position{0, 0, 1.5})
+			want = append(want, grbl.Position{0, 0, 1.5})
 		}
 		if (err == nil) != (lift != 0) || !reflect.DeepEqual(c.moves, want) {
 			t.Fatal(err, c.moves, want)
@@ -256,7 +258,7 @@ func TestTouchWithSavedBtWriterTravel(t *testing.T) {
 	if err = sheetConsole(s, &job, strings.NewReader("100,150\n1\n10.1\n1\n5.2\n\n0\n"), &out); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c.moves, []position{{0, 0, 5.2}, {0, 0, 0}}) {
+	if !reflect.DeepEqual(c.moves, []grbl.Position{{0, 0, 5.2}, {0, 0, 0}}) {
 		t.Fatal(c.moves)
 	}
 }
@@ -266,7 +268,7 @@ func TestNotebookWord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := sheetOrigin{grid: sheet.Point{X: 30, Y: 30}, work: position{-108.296, -71.398, 0}}
+	origin := sheetOrigin{grid: sheet.Point{X: 30, Y: 30}, work: grbl.Position{-108.296, -71.398, 0}}
 	for _, depth := range []float64{0, 4.6, -2} {
 		c := &sheetController{pos: origin.work, build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
@@ -276,7 +278,7 @@ func TestNotebookWord(t *testing.T) {
 		if err = s.follow(job, origin, depth, nil); err != nil {
 			t.Fatal(err)
 		}
-		want := []position{}
+		want := []grbl.Position{}
 		for _, line := range job.Strokes {
 			want = append(want, origin.target(line[0], 0))
 			if depth != 0 {
@@ -351,16 +353,16 @@ func (p *measuredRX) Read(data []byte) (int, error) {
 func TestRefillOnAckAndRequireFreshFinalStatus(t *testing.T) {
 	for _, stale := range []bool{false, true} {
 		p := &measuredRX{sheetController: &sheetController{}, staleAtReturn: stale}
-		s := &sheetSession{trialSession: &trialSession{port: p, reader: lineReader{port: p}, ctx: context.Background()}}
+		s := &sheetSession{trialSession: &trialSession{port: p, reader: grbl.Reader{Port: p}, ctx: context.Background()}}
 		path := sheetPath{last: s.current}
-		path.move(position{0, 0, 2}, penFeed)
+		path.move(grbl.Position{0, 0, 2}, penFeed)
 		if !stale {
 			for i := 1; i <= 100; i++ {
-				path.move(position{float64(i), 0, 2}, 1800)
+				path.move(grbl.Position{float64(i), 0, 2}, 1800)
 			}
-			path.move(position{100, 0, 0}, penFeed)
+			path.move(grbl.Position{100, 0, 0}, penFeed)
 		}
-		path.move(position{}, penFeed)
+		path.move(grbl.Position{}, penFeed)
 		err := s.stream(path, nil)
 		if stale {
 			if err == nil || p.polls != 2 || p.writes[len(p.writes)-1] != "!" {
@@ -382,21 +384,21 @@ func TestSheetRejectsChangedZSteps(t *testing.T) {
 }
 
 func TestStatusMustLieOnAnAlreadySentSegment(t *testing.T) {
-	start := position{1, 1, 0}
-	sent := []sheetBlock{{target: position{1, 1, 4.5}}, {target: position{8, 8, 4.5}}, {target: position{8, 8, 0}}}
+	start := grbl.Position{1, 1, 0}
+	sent := []sheetBlock{{target: grbl.Position{1, 1, 4.5}}, {target: grbl.Position{8, 8, 4.5}}, {target: grbl.Position{8, 8, 0}}}
 	for _, sample := range []struct {
-		pos         position
+		pos         grbl.Position
 		sent, first int
 		valid       bool
 	}{
-		{position{4, 4.03, 4.49}, 2, 0, true},
-		{position{4, 6, 4.5}, 2, 0, false}, // inside rectangle but off the writing line
-		{position{4, 4, 3}, 3, 0, false},   // Z changed while writing
-		{position{8, 8, 2}, 2, 0, false},   // lift has not been sent yet
-		{position{8, 8, 2}, 3, 0, true},
-		{position{1, 1, 2}, 3, 2, false}, // earlier touchdown already passed
+		{grbl.Position{4, 4.03, 4.49}, 2, 0, true},
+		{grbl.Position{4, 6, 4.5}, 2, 0, false}, // inside rectangle but off the writing line
+		{grbl.Position{4, 4, 3}, 3, 0, false},   // Z changed while writing
+		{grbl.Position{8, 8, 2}, 2, 0, false},   // lift has not been sent yet
+		{grbl.Position{8, 8, 2}, 3, 0, true},
+		{grbl.Position{1, 1, 2}, 3, 2, false}, // earlier touchdown already passed
 	} {
-		st := motionStatus{state: "Run", frame: "WPos", pos: sample.pos}
+		st := grbl.Status{State: "Run", Frame: "WPos", Pos: sample.pos}
 		_, err := checkSheetStatus(st, start, sent[:sample.sent], sample.first)
 		if (err == nil) != sample.valid {
 			t.Fatal(sample, err)
@@ -405,11 +407,11 @@ func TestStatusMustLieOnAnAlreadySentSegment(t *testing.T) {
 }
 
 func TestCalibrationLine(t *testing.T) {
-	origin := position{74, -79, 1}
-	path := []position{{74, -79, 3}, {84, -79, 3}, {84, -79, 1}, origin}
+	origin := grbl.Position{74, -79, 1}
+	path := []grbl.Position{{74, -79, 3}, {84, -79, 3}, {84, -79, 1}, origin}
 	for _, test := range []struct {
 		name, input, message string
-		moves                []position
+		moves                []grbl.Position
 	}{
 		{"confirmed", "30,30\n4\n2\n1\n0\n", "3 — написать лист", path},
 		{"missed", "30,30\n4\n2\n\n3\n0\n", "Сначала проверьте касание", path},
@@ -485,9 +487,9 @@ func TestSheetSpeeds(t *testing.T) {
 func TestReusePenDepthAcrossConnections(t *testing.T) {
 	setting := penSetting(filepath.Join(t.TempDir(), "plotter", "pen.depth-mm"))
 	job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 30, Y: 30}, {X: 40, Y: 30}}}}
-	run := func(menu string) []position {
+	run := func(menu string) []grbl.Position {
 		t.Helper()
-		c := &sheetController{build: "1.3a.20221114:", pos: position{2, 3, 1}}
+		c := &sheetController{build: "1.3a.20221114:", pos: grbl.Position{2, 3, 1}}
 		s, err := bindSheet(context.Background(), c)
 		if err != nil {
 			t.Fatal(err)
@@ -502,7 +504,7 @@ func TestReusePenDepthAcrossConnections(t *testing.T) {
 	if moves := run("7\n4.5\n7\n3,5\n"); len(moves) != 0 {
 		t.Fatal(moves)
 	}
-	want := []position{{2, 3, 4.5}, {12, 3, 4.5}, {12, 3, 1}, {2, 3, 1}}
+	want := []grbl.Position{{2, 3, 4.5}, {12, 3, 4.5}, {12, 3, 1}, {2, 3, 1}}
 	if moves := run("7\nNaN\n7\n\n3\n"); !reflect.DeepEqual(moves, want) {
 		t.Fatal(moves)
 	}
@@ -520,7 +522,7 @@ func TestReusePenDepthAcrossConnections(t *testing.T) {
 }
 
 func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
-	c := &sheetController{pos: position{74, -79, 1}, build: "1.3a.20221114:"}
+	c := &sheetController{pos: grbl.Position{74, -79, 1}, build: "1.3a.20221114:"}
 	s, err := bindSheet(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -530,8 +532,8 @@ func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 	if err = sheetConsole(s, &job, strings.NewReader("40,40\n5\n5\n4\n2\n1\n3\n0\n"), &out); err != nil {
 		t.Fatal(err)
 	}
-	start := position{64, -89, 1}
-	want := []position{
+	start := grbl.Position{64, -89, 1}
+	want := []grbl.Position{
 		start, {64, -89, 3}, {74, -89, 3}, {74, -89, 1}, start,
 		{64, -89, 3}, {65, -89, 3}, {65, -89, 1}, start,
 	}
@@ -541,16 +543,16 @@ func TestApproachFirstStrokeThenCalibrate(t *testing.T) {
 }
 
 func TestUpperRightStopIsAnEntryOnly(t *testing.T) {
-	work := position{74.704, -79.398, 0}
-	start := position{-108.296, -71.398, 0}
+	work := grbl.Position{74.704, -79.398, 0}
+	start := grbl.Position{-108.296, -71.398, 0}
 	for _, tc := range []struct {
 		label, input, edge string
 		depth, lastY       float64
 		reject             bool
-		moves              []position
+		moves              []grbl.Position
 	}{
 		{"bind only", "R\n1\n2\n3\n4\n0\n", "left", 14, 30, false, nil},
-		{"enter once", "213,22\n5\n5\n0\n", "left", 14, 30, false, []position{start}},
+		{"enter once", "213,22\n5\n5\n0\n", "left", 14, 30, false, []grbl.Position{start}},
 		{"right clip", "R\n5\n", "right", 14, 30, true, nil},
 		{"top clip", "R\n5\n", "top", 25, 30, true, nil},
 		{"later stroke too high", "R\n5\n", "left", 14, 10, true, nil},
@@ -580,7 +582,7 @@ func TestSheetStopsOnChangedController(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = s.move(position{1, 0, 0}, 600)
+		err = s.move(grbl.Position{1, 0, 0}, 600)
 		if err == nil || len(c.moves) != 1 || c.writes[len(c.writes)-1] != "!" {
 			t.Fatal(fault, c.writes, err)
 		}
@@ -594,7 +596,7 @@ func TestSheetStopsOnChangedController(t *testing.T) {
 func TestNotebookParkAndRaisedFrame(t *testing.T) {
 	job := sheet.Job{Version: 2, Paper: []sheet.Point{{X: 30, Y: 0}, {X: 178, Y: 208.5}}, Clip: sheet.Clip{Edge: "left", Depth: 23}, Strokes: [][]sheet.Point{{{X: 40, Y: 75}, {X: 60, Y: 80}}, {{X: 50, Y: 100}, {X: 55, Y: 90}}}}
 	for _, input := range []string{"N\n1\n4\n9\n0\n", "R\n8\n9\n0\n"} {
-		c := &sheetController{build: "1.3a.20221114:", pos: position{5, 8, 1}}
+		c := &sheetController{build: "1.3a.20221114:", pos: grbl.Position{5, 8, 1}}
 		s, err := bindSheet(context.Background(), c)
 		if err != nil {
 			t.Fatal(err)
@@ -603,10 +605,10 @@ func TestNotebookParkAndRaisedFrame(t *testing.T) {
 		if err = sheetConsole(s, &job, strings.NewReader(input), &out); err != nil {
 			t.Fatal(err)
 		}
-		park := position{5, 8, 1}
-		var want []position
+		park := grbl.Position{5, 8, 1}
+		var want []grbl.Position
 		if input[0] == 'R' {
-			park = position{-178, 16, 1}
+			park = grbl.Position{-178, 16, 1}
 			want = append(want, park)
 		}
 		origin := sheetOrigin{grid: sheet.NotebookPark, work: park}
@@ -660,7 +662,7 @@ func TestPageQueueWaitsForPaperAndLoadsEachContactDepth(t *testing.T) {
 					depths = append(depths, m[2])
 				}
 			}
-			if err != nil || !reflect.DeepEqual(depths, tc.depths) || c.pos != (position{}) ||
+			if err != nil || !reflect.DeepEqual(depths, tc.depths) || c.pos != (grbl.Position{}) ||
 				strings.Contains(log, "Очередь завершена") != tc.completed ||
 				strings.Contains(log, "Оставьте разворот") != (len(depths) > 0) ||
 				strings.Contains(log, "Перелистните один лист") != tc.completed {
@@ -740,9 +742,9 @@ func TestLoadNextPageStaysAtParkUntilSelected(t *testing.T) {
 		if !strings.Contains(out.String(), "Остаётся прежнее задание") || !strings.Contains(out.String(), "Открыт лист") {
 			t.Fatal(out.String())
 		}
-		var want []position
+		var want []grbl.Position
 		if draw {
-			want = []position{{50, 115, 0}, {70, 115, 0}, {0, 0, 0}}
+			want = []grbl.Position{{50, 115, 0}, {70, 115, 0}, {0, 0, 0}}
 		}
 		if !reflect.DeepEqual(c.moves, want) {
 			t.Fatal(c.moves, want)
@@ -751,7 +753,7 @@ func TestLoadNextPageStaysAtParkUntilSelected(t *testing.T) {
 }
 
 func TestManualPanelRaisesBeforeXYAndParksAtBoundHeight(t *testing.T) {
-	c := &sheetController{build: "1.3a.20221114:", pos: position{12, 24, 7}}
+	c := &sheetController{build: "1.3a.20221114:", pos: grbl.Position{12, 24, 7}}
 	s, err := bindSheet(context.Background(), c)
 	if err != nil {
 		t.Fatal(err)
@@ -782,7 +784,7 @@ func TestManualPanelRaisesBeforeXYAndParksAtBoundHeight(t *testing.T) {
 	if err = p.action(manualRequest{Action: "park"}); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(c.moves[before:], []position{{-113, 122, 7}, {-168, 32, 7}}) {
+	if !reflect.DeepEqual(c.moves[before:], []grbl.Position{{-113, 122, 7}, {-168, 32, 7}}) {
 		t.Fatal(c.moves)
 	}
 	if p.at != sheet.NotebookPark || p.down {
@@ -828,8 +830,8 @@ func TestSpreadHomeAndSeparateContactDepths(t *testing.T) {
 	if err = sheetConsole(s, &old, strings.NewReader("85,120\n3\nL\n"+path+"\n3\n0\n"), &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
-	park := position{-55, -90, 0}
-	if c.moves[0] != (position{0, 0, -1}) || c.moves[1] != (position{-55, -90, -1}) || c.moves[len(c.moves)-1] != park {
+	park := grbl.Position{-55, -90, 0}
+	if c.moves[0] != (grbl.Position{0, 0, -1}) || c.moves[1] != (grbl.Position{-55, -90, -1}) || c.moves[len(c.moves)-1] != park {
 		t.Fatal(c.moves)
 	}
 	var first, second bool

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"encoding/json"
@@ -59,7 +61,7 @@ func clearRestingPosition() error {
 // Command-line sessions can use an arbitrary origin and can move the same
 // machine through a different COM port. Invalidate only after acquiring USB.
 func openMovementController(port string) (serial.Port, error) {
-	p, err := openController(port)
+	p, err := grbl.Open(port)
 	if err != nil {
 		return nil, err
 	}
@@ -129,7 +131,7 @@ func (d *plotterService) restorePosition() (bool, error) {
 	}
 	p := d.panel
 	work := p.s.current
-	old := position(saved.Work)
+	old := grbl.Position(saved.Work)
 	at := sheet.Point{X: saved.Table[0], Y: saved.Table[1]}
 	z := saved.Table[2]
 	// With motors stationary across power-off, a fresh zero changes the
@@ -138,7 +140,7 @@ func (d *plotterService) restorePosition() (bool, error) {
 	lift, err := p.s.liftSetting.load()
 	atClearance := err == nil && lift != 0 && math.Abs(lift) <= 5 && math.Abs(z-lift) < .001
 	raisedHeight := math.Abs(z) < .001 || atClearance
-	restartedRaised := (p.s.powerOn || work == (position{})) && raisedHeight
+	restartedRaised := (p.s.powerOn || work == (grbl.Position{})) && raisedHeight
 	if (!unchanged && !restartedRaised) || math.Abs(z) > 10 || (!p.s.corners.inside(at) && at != sheet.UpperRightStop) {
 		return false, clearRestingPosition()
 	}

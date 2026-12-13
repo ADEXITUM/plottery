@@ -1,6 +1,8 @@
 package main
 
 import (
+	"plottery.local/agent/internal/grbl"
+
 	"plottery.local/agent/internal/sheet"
 
 	"context"
@@ -43,7 +45,7 @@ func TestNotebookTrialsReturnToPark(t *testing.T) {
 						t.Fatalf("transmitted %d of %d strokes", last, len(job.Strokes))
 					}
 				}
-				if err != nil || s.current != (position{}) {
+				if err != nil || s.current != (grbl.Position{}) {
 					t.Fatal(s.current, err)
 				}
 			})
@@ -60,7 +62,7 @@ func TestLighthouseFirstInkFromCornerAndPark(t *testing.T) {
 	redY := job.Paper[1].Y - 18
 	for key, start := range map[string]sheet.Point{"TR": sheet.UpperRightStop, "N": sheet.NotebookPark} {
 		t.Run(key, func(t *testing.T) {
-			work := position{74.704, -69.398, 0}
+			work := grbl.Position{74.704, -69.398, 0}
 			c := &sheetController{build: "1.3a.20221114:", pos: work}
 			s, err := bindSheet(context.Background(), c)
 			if err != nil {
@@ -76,9 +78,9 @@ func TestLighthouseFirstInkFromCornerAndPark(t *testing.T) {
 			}
 			for _, p := range c.moves {
 				if p[2] == 1 {
-					first := position{start.X + p[0] - work[0], start.Y + p[1] - work[1], 0}
+					first := grbl.Position{start.X + p[0] - work[0], start.Y + p[1] - work[1], 0}
 					target := job.Strokes[0][0]
-					if !near(first, position{target.X, target.Y, 0}) {
+					if !near(first, grbl.Position{target.X, target.Y, 0}) {
 						t.Fatalf("first contact %v differs from job %v", first, target)
 					}
 					gap := redY - first[1]
@@ -125,7 +127,7 @@ func TestScenarioActions(t *testing.T) {
 			if touched != (tc.name == "ink") || (len(c.moves) == 0) != (tc.name == "number") {
 				t.Fatal("unexpected motion", len(c.moves), touched)
 			}
-			var end position
+			var end grbl.Position
 			if tc.name == "start" {
 				end = (sheetOrigin{grid: sheet.NotebookPark}).target(job.Strokes[0][0], 0)
 			}
@@ -175,7 +177,7 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 		{"stop after writing areas", "P\n1\n0\n", 2},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &sheetController{build: "1.3a.20221114:", pos: position{sheet.UpperRightStop.X, sheet.UpperRightStop.Y, 0}}
+			c := &sheetController{build: "1.3a.20221114:", pos: grbl.Position{sheet.UpperRightStop.X, sheet.UpperRightStop.Y, 0}}
 			s, err := bindSheet(context.Background(), c)
 			if err != nil {
 				t.Fatal(err)
@@ -210,7 +212,7 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 						z = 2
 					}
 				}
-				target := position{last.X, last.Y, z}
+				target := grbl.Position{last.X, last.Y, z}
 				found := false
 				for cursor < len(c.moves) {
 					move := c.moves[cursor]
@@ -233,7 +235,7 @@ func TestHatchingBothPagesInOneRun(t *testing.T) {
 					t.Fatal("missing end of stroke", job.Face, target)
 				}
 			}
-			if c.pos != (position{30, 30, 0}) {
+			if c.pos != (grbl.Position{30, 30, 0}) {
 				t.Fatal("wrong final park", c.pos)
 			}
 		})
