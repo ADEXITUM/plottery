@@ -1,6 +1,7 @@
 import test,{after} from 'node:test'
 import assert from 'node:assert/strict'
 import {createServer} from 'vite'
+import {createPinia} from 'pinia'
 
 // Load the same TypeScript modules and pen runtimes as the Vue application.
 globalThis.window=globalThis
@@ -12,6 +13,50 @@ const {notebookMargins,notebookPlacement}=await vite.ssrLoadModule('/src/plotter
 const hand={...window.PocherkPen.families.round,seed:17,forms:{}}
 const layout=(text,blocks=[],alignments=[])=>compose({text,blocks,alignments},hand,210,297,8)
 const sketch=(props={})=>({id:'A',kind:'sketch',after:null,drawing:{width:120,height:80,marks:[],elements:[]},...props})
+
+test('switching handwriting families preserves chosen letters and locked settings',()=>{
+  const {withFamily,families}=window.PocherkPen
+  const original={...hand,family:'round',slant:11,locked:['slant'],forms:{м:[1]},personalForms:{я:{w:15,strokes:['M0 0L4 -8']}}}
+  const candidate=withFamily(original,'print')
+  assert.deepEqual(candidate,{...original,family:'print',joins:families.print.joins,spacing:families.print.spacing,roughness:families.print.roughness,size:families.print.size})
+  assert.equal(original.family,'round')
+})
+
+test('documents retain their identity across autosaves and print copies receive a new identity',async()=>{
+  const priorMatchMedia=globalThis.matchMedia
+  globalThis.matchMedia=()=>({matches:false})
+  try {
+    const {blankState}=await vite.ssrLoadModule('/src/data/model.ts')
+    const {useStudio}=await vite.ssrLoadModule('/src/data/store.ts')
+    let working=blankState()
+    working.document.title='Existing working document'
+    const saved=new Map([['old-entry',{id:'old-entry',updatedAt:'2026-12-11T00:00:00Z',records:structuredClone(working)}]])
+    const repository={
+      async load(kind){return structuredClone(working[kind])},
+      async save(kind,_id,value){working[kind]=structuredClone(value)},
+      async replace(records){working=structuredClone(records)},
+      async list(kind){return kind==='documents'?[...saved.values()]:[]},
+      async put(kind,entry){if(kind==='documents')saved.set(entry.id,structuredClone(entry))},
+    }
+    const store=useStudio(createPinia())
+    await store.start(repository)
+    const original=store.state.document.id
+    assert.equal(original,'old-entry')
+    store.state.document.title='Edited title'
+    store.state.document.text='Recent edits'
+    await store.newDocument()
+    assert.equal(saved.size,2)
+    assert.equal(saved.get(original).records.document.text,'Recent edits')
+    assert.notEqual(store.state.document.id,original)
+    await store.openSavedDocument(original)
+    assert.equal(store.state.document.title,'Edited title')
+    assert.equal(store.state.document.id,original)
+    const print=structuredClone(saved.get(original).records)
+    await store.openDocument(print,true)
+    assert.notEqual(store.state.document.id,original)
+    assert.equal(saved.size,3)
+  } finally {globalThis.matchMedia=priorMatchMedia}
+})
 
 test('long words fill the available row, with room for a drawn hyphen and no source edits',()=>{
   for(const text of ['Вот достопримечательность реки','An extraordinarily detailed riverbank']) {

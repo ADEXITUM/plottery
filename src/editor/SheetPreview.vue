@@ -10,11 +10,12 @@ import ObjectHandles from './ObjectHandles.vue'
 import {size,makePage,drawTravel,scanned} from '../rendering/pages'
 import {paperMargins} from '../rendering/margins'
 import type {Rect} from '../plotter/bed'
-const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;printable?:Rect;artwork?:boolean;selection:string;part:string}>()
-const emit=defineEmits<{edit:[text:string];range:[start:number,end:number,head:number];activate:[];scan:[HTMLCanvasElement|null];select:[id:string,part:string];move:[id:string,node:string,x:number,y:number];place:[id:string,after:number|null];turn:[index:number]}>()
+const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;printable?:Rect;artwork?:boolean;readOnly?:boolean;selection:string;part:string}>()
+const emit=defineEmits<{edit:[text:string,inputType:string];range:[start:number,end:number,head:number];activate:[];scan:[HTMLCanvasElement|null];select:[id:string,part:string];move:[id:string,node:string,x:number,y:number];place:[id:string,after:number|null];turn:[index:number]}>()
 const host=ref<HTMLDivElement>(), busy=ref(false), error=ref('')
 const writer=ref<InstanceType<typeof SheetWriting>>()
-defineExpose({focusWriting:()=>writer.value?.focus(),insertText:(value:string)=>writer.value?.insertText(value)})
+defineExpose({focusWriting:()=>writer.value?.focus(),insertText:(value:string)=>writer.value?.insertText(value),
+  setWritingRange:(anchor:number,head:number)=>writer.value?.setRange(anchor,head)})
 const active=computed(()=>props.doc.blocks.find(b=>b.id===props.selection))
 const box=computed(()=>props.pages.box(props.selection))
 const flowSize=computed(()=>{
@@ -58,7 +59,7 @@ watchEffect(onCleanup=>{
 },{flush:'post'})
 onBeforeUnmount(()=>emit('scan',null))
 function click(e:MouseEvent) {
-  if(props.mode!=='write') return
+  if(props.mode!=='write'||props.readOnly) return
   const target=e.target as Element
   const block=target.closest<SVGElement>('[data-block-id]')?.dataset.blockId
   if(block) {
@@ -69,7 +70,7 @@ function click(e:MouseEvent) {
 type Drag={pointer:number;group:SVGGElement;diagram:DiagramBlock;node:DiagramNode;inverse:DOMMatrix;start:DOMPoint;width:number}
 let drag:Drag|null=null
 function begin(e:PointerEvent) {
-  if(props.mode!=='write'||drag||e.button!==0) return
+  if(props.mode!=='write'||props.readOnly||drag||e.button!==0) return
   if(!(e.target as Element).closest('[data-block-id]')) {
     if(writer.value?.begin(e)) {host.value!.setPointerCapture(e.pointerId);e.preventDefault()}
     return
@@ -93,7 +94,7 @@ function destination(d:Drag,e:PointerEvent) {
 function touchStart(e:TouchEvent) {
   // SVG groups do not consistently suppress native panning on touch devices.
   // Keep the rest of the page scrollable while a pen block is being dragged.
-  if(props.mode==='write' && (e.target as Element).closest('[data-node]') && e.cancelable) e.preventDefault()
+  if(props.mode==='write'&&!props.readOnly && (e.target as Element).closest('[data-node]') && e.cancelable) e.preventDefault()
 }
 function moving(e:PointerEvent) {
   writer.value?.moving(e)
@@ -107,14 +108,14 @@ function finish(e:PointerEvent,cancelled=false) {
   drag=null
   if(host.value?.hasPointerCapture(e.pointerId)) host.value.releasePointerCapture(e.pointerId)
   if(!d.group.isConnected) return
-  if(cancelled) {positionDiagram(d.group,d.diagram,d.width);return}
+  if(cancelled||props.readOnly) {positionDiagram(d.group,d.diagram,d.width);return}
   const {x,y}=destination(d,e)
   emit('select',d.diagram.id,d.node.id)
   if(x!==d.node.x||y!==d.node.y) emit('move',d.diagram.id,d.node.id,x,y)
 }
 </script>
 <template><div class="board"><div class="sheet-frame" :style="{'--sw':size(doc).w,'--page-ratio':size(doc).w/size(doc).h,'aspect-ratio':size(doc).w+'/'+size(doc).h}"><div ref="host" class="sheet" :aria-busy="busy" @click="click" @dblclick="!($event.target as Element).closest('[data-block-id]') && writer?.word($event)" @pointerdown="begin" @touchstart="touchStart" @pointermove="moving" @pointerup="finish($event)" @pointercancel="finish($event,true)" @lostpointercapture="finish($event,true)"></div>
-  <SheetWriting v-if="mode==='write'" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="emit('edit',$event)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
-  <ObjectHandles v-if="mode==='write'&&active&&box?.page===index" :block="active" :box="box" :paper="size(doc)" :flow-size="flowSize" @resize="resize" @move="moveFigure"/>
-  <PlacementOverlay v-if="mode==='write'&&selection&&(!active?.mode||active.mode==='flow')" :id="selection" :pages="pages" :index="index" :doc="doc" @place="(id,after)=>emit('place',id,after)" @turn="emit('turn',$event)"/>
+  <SheetWriting v-if="mode==='write'&&!readOnly" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="(value,inputType)=>emit('edit',value,inputType)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
+  <ObjectHandles v-if="mode==='write'&&!readOnly&&active&&box?.page===index" :block="active" :box="box" :paper="size(doc)" :flow-size="flowSize" @resize="resize" @move="moveFigure"/>
+  <PlacementOverlay v-if="mode==='write'&&!readOnly&&selection&&(!active?.mode||active.mode==='flow')" :id="selection" :pages="pages" :index="index" :doc="doc" @place="(id,after)=>emit('place',id,after)" @turn="emit('turn',$event)"/>
 </div><span v-if="busy" class="render-status">Проявляем скан…</span></div><p v-if="error" role="alert">{{error}}</p></template>

@@ -15,6 +15,13 @@
     angular:{name:'Угловатый',slant:14,spacing:20,joins:60,roughness:30,size:95},
     print:{name:'Полупечатный',slant:1,spacing:38,joins:20,roughness:14,size:100},
   };
+  function withFamily(profile, family) {
+    const draft = {...profile,family};
+    for (const key of ['slant','spacing','joins','roughness','size']) {
+      if (!profile.locked.includes(key)) draft[key]=families[family][key];
+    }
+    return draft;
+  }
   function baseForm(family, char) {
     if (family==='print') return char==='д' ? 2 : 1;
     if (family==='angular' && library[char].length>=3) {
@@ -215,5 +222,5 @@
     link.href=url; link.download='roscherk.svg'; link.click();
     setTimeout(()=>URL.revokeObjectURL(url),15000);
   }
-  window.PocherkPen = { render, paginate, lines, writer, svg, library, families, baseForm, download };
+  window.PocherkPen = { render, paginate, lines, writer, svg, library, families, withFamily, baseForm, download };
 })();

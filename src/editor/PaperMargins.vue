@@ -36,3 +36,8 @@ function reset() {
   </label></div>
   <button class="link-btn" @click="reset">Стандартные поля</button>
 </details></template>
+
+<style scoped>
+.dimension-pair {align-items:start}
+.dimension-pair .field {align-content:start;grid-template-rows:auto auto auto}
+</style>

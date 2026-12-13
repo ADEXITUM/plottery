@@ -13,7 +13,7 @@ const speedKey='plottery.print-speed'
 const printSpeed=ref<'standard'|'fast'>(localStorage.getItem(speedKey)==='standard'?'standard':'fast')
 watch(printSpeed,value=>localStorage.setItem(speedKey,value))
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
-const emit=defineEmits<{next:[];done:[];settings:[];started:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
+const emit=defineEmits<{next:[];done:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
@@ -118,7 +118,10 @@ function nextPage(){
 function printPage(event:MouseEvent){
   if(props.printHeld||event.detail>1||!props.paperReady||!props.ready||!liftReady.value||waitingContact.value||needsContact.value)return
   return run(async()=>{
-    await api.PrintPageAtSpeed(props.makeJob(),printSpeed.value)
+    const job=props.makeJob(),speed=printSpeed.value
+    emit('requested',job,speed)
+    try {await api.PrintPageAtSpeed(job,speed)}
+    catch(error) {emit('rejected');throw error}
     emit('started')
   })
 }
@@ -182,7 +185,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <p v-if="placementSteps.length===1">{{placementSteps[0]}}</p>
         <ol v-else class="placement-steps"><li v-for="instruction in placementSteps" :key="instruction">{{instruction}}</li></ol>
         <div class="print-actions">
-          <button v-if="placementGuide" :class="paperReady?'text-action':'primary'" :disabled="busy" @click="emit('guide')">Показать на схеме</button>
+          <button :class="paperReady?'text-action':'primary'" :disabled="busy" @click="emit('guide')">Показать на схеме</button>
           <button :class="placementGuide&&!paperReady?'text-action':'primary'" :disabled="busy" @click="emit('confirmPaper')">{{paperReady?'К печати':placementGuide?'Тетрадь уложена':'Бумага уложена · к печати'}}</button>
           <button v-if="!ready" class="text-action" @click="emit('settings')">Настройки стола</button>
         </div>

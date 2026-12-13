@@ -1,4 +1,4 @@
-import { blankState, migrateBed, type Records } from './model'
+import { blankState, migrateBed, type Library, type Records } from './model'
 import '../handwriting/engine'
 
 type Kind = keyof Records
@@ -6,12 +6,16 @@ export const ids = {user:'local-user',handwriting:'personal-hand',document:'curr
 export interface Repository {
   load<K extends Kind>(kind:K,id:string):Promise<Records[K]>
   save<K extends Kind>(kind:K,id:string,value:Records[K]):Promise<void>
+  replace(records:Records):Promise<void>
+  list<K extends keyof Library>(kind:K):Promise<Library[K][]>
+  put<K extends keyof Library>(kind:K,value:Library[K]):Promise<void>
+  remove(kind:keyof Library,id:string):Promise<void>
 }
 function key(kind:Kind,id:string) { return 'plottery.v1.'+kind+'.'+id }
 function writeRecord(kind:Kind,id:string,value:Records[Kind]) {
   localStorage.setItem(key(kind,id),JSON.stringify({version:1,id,updatedAt:new Date().toISOString(),value}))
 }
-export function installLocalDocument(records:Records) {
+function installLocalDocument(records:Records) {
   const undo=new Map<string,string|null>()
   try {
     for(const kind of Object.keys(ids) as Kind[]) {
@@ -22,6 +26,27 @@ export function installLocalDocument(records:Records) {
     for(const [k,raw] of undo) {if(raw===null)localStorage.removeItem(k);else localStorage.setItem(k,raw)}
     throw e
   }
+}
+let database:Promise<IDBDatabase>|undefined
+function libraryDatabase() {
+  database??=new Promise<IDBDatabase>((resolve,reject)=>{
+    const request=indexedDB.open('plottery-library',1)
+    request.onupgradeneeded=()=>{
+      for(const kind of ['hands','documents','prints'])request.result.createObjectStore(kind,{keyPath:'id'})
+    }
+    request.onsuccess=()=>resolve(request.result)
+    request.onerror=()=>reject(request.error)
+  }).catch(error=>{database=undefined;throw error})
+  return database
+}
+async function libraryRequest<T>(kind:keyof Library,mode:IDBTransactionMode,perform:(store:IDBObjectStore)=>IDBRequest<T>) {
+  const db=await libraryDatabase()
+  return new Promise<T>((resolve,reject)=>{
+    const transaction=db.transaction(kind,mode)
+    const request=perform(transaction.objectStore(kind))
+    transaction.oncomplete=()=>resolve(request.result)
+    transaction.onabort=()=>reject(transaction.error??request.error)
+  })
 }
 function migrated<K extends Kind>(kind:K):Records[K] {
   const state=blankState()
@@ -52,5 +77,17 @@ export const localRepository:Repository = {
   },
   async save(kind,id,value) {
     writeRecord(kind,id,value)
+  },
+  async replace(records) {
+    installLocalDocument(records)
+  },
+  async list(kind) {
+    return libraryRequest(kind,'readonly',store=>store.getAll())
+  },
+  async put(kind,value) {
+    await libraryRequest(kind,'readwrite',store=>store.put(value))
+  },
+  async remove(kind,id) {
+    await libraryRequest(kind,'readwrite',store=>store.delete(id))
   },
 }

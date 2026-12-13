@@ -34,6 +34,8 @@ input,textarea {min-width:0}
 .file-tools {padding-left:18px;border-left:1px solid var(--line)}
 .file-tools>.quiet,.guide-trigger {display:inline-flex;align-items:center;gap:6px;border:0;background:transparent;color:var(--muted);font-size:.9rem;font-weight:600;padding:7px 5px}
 .file-tools>.quiet:hover,.guide-trigger:hover {color:var(--accent)}
+.file-tools>.quiet[aria-current=page] {color:var(--accent)}
+.file-tools .icon {width:1rem;height:1rem}
 nav {background:var(--bg);border:1px solid var(--line);border-radius:24px;padding:3px;gap:1px}
 nav button,.user-button,.quiet,.primary,.small-action,.destinations button {display:inline-flex;align-items:center;justify-content:center;gap:8px;font-size:.91rem;font-weight:600;line-height:1.35}
 nav button {padding:7px 15px;border-radius:20px;color:var(--muted)}
@@ -51,6 +53,7 @@ nav button[aria-current=step] {color:var(--accent);background:var(--tint)}
 .paper-shortcut {display:inline-flex;align-items:center;gap:.35rem;min-height:2rem;margin:2px 0 0;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--accent);font-size:.86rem;text-align:left;overflow-wrap:anywhere}
 .paper-shortcut .icon {width:1rem;height:1rem}
 .paper-shortcut:hover {background:var(--tint)}
+.working-details {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
 .document-actions {display:flex;gap:9px;align-items:center;flex-shrink:0}
 .document-actions button {min-height:40px}
 .muted,.meta,.range-ends,.sheet-footer {color:var(--muted)}
@@ -99,10 +102,12 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .editor-tabs .icon {width:1rem;height:1rem}
 .text-settings {display:grid;gap:18px;padding-top:20px}
 .text-settings fieldset {margin:0}
-.text-settings>.link-btn {justify-self:start;padding:0;border:0}
 .text-settings>*+* {padding-top:16px;border-top:1px solid var(--line)}
 .text-settings fieldset {position:relative;padding-top:0}
 .text-settings fieldset legend {padding:0 7px 0 0}
+.handwriting-choice {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.9rem}
+.handwriting-choice button {min-height:38px;font-size:.82rem}
+.saved-hands {margin-top:7px}
 .export-panel>.field {margin:0 0 20px}
 .export-panel select {padding:10px}
 .export-panel .check {align-items:flex-start}
@@ -230,6 +235,7 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .alignment-buttons button,.glyph-action {border-radius:6px;padding:5px 7px;color:var(--muted)}
 .alignment-buttons button {display:grid;place-items:center}
 .alignment-buttons button[aria-pressed=true],.glyph-action:hover {background:var(--tint);color:var(--accent)}
+.history-buttons button:hover:enabled {background:var(--tint);color:var(--accent)}
 .alignment-buttons svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
 .glyph-action,.object-settings summary {font-size:.87rem}
 .object-settings summary {cursor:pointer;margin-top:10px;color:var(--muted)}
@@ -247,9 +253,6 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .profile-modal {background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;width:min(430px,94vw);padding:22px;max-height:93dvh;overflow:auto}
 .profile-modal.wide {width:min(1080px,96vw)}.profile-modal::backdrop {background:#10252e73}
 .profile-modal iframe {display:block;width:100%;height:min(69dvh,740px);border:1px solid var(--line);border-radius:10px;margin-top:12px;background:white}
-.profile-modal h3 {margin:18px 0 4px}.profile-modal .muted {margin-top:8px;font-size:.85rem}
-.profile-actions {display:flex;align-items:stretch;flex-direction:column;gap:6px;margin:16px 0}
-.profile-actions button:not(.primary) {padding:8px;border:1px solid var(--line);border-radius:18px}
 @media(max-width:780px) {
   .mobile-jump {display:inline-block}.back-to-sheet {margin-top:16px}
   .writing-toolbar .mobile-jump {margin-left:auto}
@@ -261,6 +264,8 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
   .top-inner {min-height:54px;gap:5px;flex-wrap:wrap}
   .brand {font-size:1.15rem}.brand svg {width:29px;height:32px}
   .file-tools {padding-left:6px;margin-left:3px}
+  .file-tools>.quiet {font-size:.78rem;gap:4px;padding-inline:4px}
+  .file-tools .icon {display:none}
   .guide-trigger {width:32px;height:32px;justify-content:center}.guide-trigger span {display:none}
   .user-tools {gap:1px}.user-button {width:32px;height:32px;padding:0;border:none}.user-button span {display:none}
   .work-head {align-items:flex-start;flex-wrap:wrap;gap:12px;margin:19px 0 16px}

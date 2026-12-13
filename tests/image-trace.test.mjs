@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {traceImage,initialThreshold} from '../src/editor/image/trace.ts'
+import {cropBetween,preparePhoto,silhouette} from '../src/editor/image/photo.ts'
+import {routeImageStrokes} from '../src/rendering/image-strokes.ts'
 
 function image(width,height,ink) {
   const gray=Uint8Array.from({length:width*height},(_,i)=>ink(i%width,Math.floor(i/width))?30:245)
@@ -76,4 +78,60 @@ test('a narrow outline gets no transverse hatching and a pale shadow can stand a
   const result=traceImage(patch,{...options,threshold:10})
   assert.ok(result.hatchCount>0)
   assert.equal(result.drawing.strokes.length,result.hatchCount)
+})
+
+test('crop and inversion isolate a bright mark on dark paper',()=>{
+  const source=image(72,48,(x,y)=>y!==22||x<6||x>63)
+  const rect=cropBetween([38,35],[3,12])
+  const prepared=preparePhoto(source,{kind:'crop',rect},'ink',true)
+  assert.deepEqual([prepared.width,prepared.height],[35,23])
+  const lines=trace(prepared).strokes
+  assert.equal(lines.length,1)
+  assert.equal(lines[0][0][1],lines[0][1][1])
+})
+
+test('photo edges keep the selected subject and leave surrounding detail white',()=>{
+  const width=80,height=60
+  const gray=Uint8Array.from({length:width*height},(_,i)=>{
+    const x=i%width,y=Math.floor(i/width)
+    return x<14?(x%2?35:180):x>=28&&x<53&&y>=16&&y<44?82:151
+  })
+  const points=[[21,10],[59,10],[59,51],[21,51]]
+  const processed=preparePhoto({width,height,gray},{kind:'outline',points},'edges')
+  assert.ok(processed.gray.some(v=>v<160))
+  for(let y=0;y<height;y++)assert.ok(processed.gray.subarray(y*width,y*width+21).every(v=>v===255))
+  const result=traceImage(processed,{threshold:160,clean:true})
+  assert.ok(result.drawing.width>=23&&result.drawing.width<=29)
+  assert.ok(result.drawing.height>=26&&result.drawing.height<=32)
+})
+
+test('a hand-marked silhouette becomes one closed stroke in its own bounds',()=>{
+  const points=[[11,18],[30,9],[44,24],[34,45],[12,40]]
+  const result=silhouette(points)
+  assert.deepEqual(result.offset,[10,8])
+  assert.deepEqual([result.drawing.width,result.drawing.height],[35,38])
+  assert.equal(result.drawing.strokes.length,1)
+  assert.deepEqual(result.drawing.strokes[0].at(-1),result.drawing.strokes[0][0])
+  assert.throws(()=>silhouette([[2,2],[4,4],[7,7]]),/Замкните контур/)
+})
+
+test('an over-budget engraving keeps its long outline and reports the discarded marks',()=>{
+  const input=image(130,130,(x,y)=>y===128||(x%3===0&&y%3===0))
+  const result=traceImage(input,{threshold:150,clean:false,simplifyDense:true})
+  assert.ok(result.omitted>100)
+  assert.ok(result.drawing.strokes.length<=1200)
+  assert.ok(result.drawing.strokes.some(line=>Math.abs(line[0][0]-line.at(-1)[0])>100))
+})
+
+test('image routing joins exact endpoints, preserves edges and visits nearby trails first',()=>{
+  const original=[
+    [[80,8],[81,8]],[[10,8],[12,8]],[[0,1],[2,1]],
+    [[2,1],[4,2]],[[2,1],[2,4]],[[12,8],[13,8]],
+  ]
+  const route=routeImageStrokes(original)
+  const edges=lines=>lines.flatMap(line=>line.slice(1).map((p,i)=>[p.join(','),line[i].join(',')].sort().join(' / '))).sort()
+  assert.deepEqual(edges(route),edges(original))
+  assert.equal(route.length,4)
+  assert.ok(route[0][0][0]<10)
+  assert.deepEqual(route.at(-1),original[0])
 })

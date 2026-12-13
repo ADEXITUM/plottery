@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,ref} from 'vue'
+import {computed,ref,shallowRef,watch} from 'vue'
 import {paragraphs} from '../data/paragraphs'
 import type {DocumentBlock,Drawing} from '../data/model'
 import SketchEditor from './sketch/SketchEditor.vue'
@@ -12,8 +12,8 @@ import Icon from '../components/Icon.vue'
 const blocks=defineModel<DocumentBlock[]>({required:true})
 const selection=defineModel<string>('selection',{required:true})
 const part=defineModel<string>('part',{required:true})
-const props=defineProps<{text:string;pages:DocumentPages;insertAfter:number|null}>()
-const emit=defineEmits<{locate:[id:string]}>()
+const props=defineProps<{text:string;pages:DocumentPages;insertAfter:number|null;imagePaste?:File}>()
+const emit=defineEmits<{locate:[id:string];imageReceived:[]}>()
 const positions=computed(()=>paragraphs(props.text))
 const active=computed(()=>blocks.value.find(b=>b.id===selection.value))
 const box=computed(()=>props.pages.box(selection.value))
@@ -27,7 +27,13 @@ function layer(up:boolean) {
 }
 const names={fraction:'Дробь',graph:'График',diagram:'Схема',sketch:'Рисунок'} as const
 const sketch=ref<string|null>(null),importId=ref<string|null>(null)
+const importFile=shallowRef<File>()
+watch(()=>props.imagePaste,file=>{
+  if(file){openImport('',file);emit('imageReceived')}
+},{immediate:true})
 const editing=computed(()=>blocks.value.find(b=>b.kind==='sketch' && b.id===(sketch.value??importId.value)))
+function openImport(id:string,file?:File) {importFile.value=file;importId.value=id}
+function closeImport() {importFile.value=undefined;importId.value=null}
 function applySketch(drawing:Drawing) {
   const existing=editing.value
   if(existing?.kind==='sketch') existing.drawing=drawing
@@ -35,7 +41,7 @@ function applySketch(drawing:Drawing) {
     const block:DocumentBlock={id:crypto.randomUUID(),kind:'sketch',after:props.insertAfter,drawing}
     blocks.value=[...blocks.value,block];selection.value=block.id;part.value=''
   }
-  sketch.value=null;importId.value=null;emit('locate',selection.value)
+  sketch.value=null;closeImport();emit('locate',selection.value)
 }
 function select(id:string) {
   selection.value=id
@@ -73,7 +79,7 @@ function place(block:DocumentBlock,value:string) {
   <div class="insert-palette">
     <button v-for="kind of (['diagram','sketch','fraction','graph'] as const)" :key="kind" :aria-label="'Добавить '+({diagram:'схему',sketch:'рисунок',fraction:'дробь',graph:'график'}[kind])" @click="add(kind)"><Icon :name="kind==='sketch'?'pen':kind"/>{{names[kind]}}</button>
   </div>
-  <button class="quiet image-import-action" @click="importId=''"><Icon name="image"/>Рисунок из файла</button>
+  <button class="quiet image-import-action" @click="openImport('')"><Icon name="image"/>Рисунок из файла</button>
   <section v-if="blocks.length" class="object-inspector">
     <label class="field">Вставка в документе<select :value="selection" @change="select(($event.target as HTMLSelectElement).value)">
       <option disabled value="">Выберите вставку</option>
@@ -85,7 +91,7 @@ function place(block:DocumentBlock,value:string) {
       <DiagramInspector v-if="active.kind==='diagram'" :diagram="active" v-model:part="part"/>
       <template v-else-if="active.kind==='sketch'">
         <button class="quiet edit-sketch" @click="sketch=active.id">Редактировать рисунок</button>
-        <button class="link-btn" @click="importId=active.id">Заменить из файла</button>
+          <button class="link-btn" @click="openImport(active.id)">Заменить из файла</button>
       </template>
       <div v-else-if="active.kind==='fraction'" class="fraction-inputs"><label class="field">Числитель<input v-model="active.numerator" maxlength="64"></label><label class="field">Знаменатель<input v-model="active.denominator" maxlength="64"></label></div>
       <template v-else><label class="field">Координаты x; y<textarea v-model="active.points" rows="4" spellcheck="false"></textarea></label><p class="meta">По одной точке на строку, в порядке соединения.</p></template>
@@ -98,5 +104,5 @@ function place(block:DocumentBlock,value:string) {
     </div>
   </section>
   <SketchEditor v-if="sketch!==null" :drawing="editing?.kind==='sketch'?editing.drawing:undefined" @close="sketch=null" @apply="applySketch"/>
-  <ImageImport v-if="importId!==null" @close="importId=null" @apply="applySketch"/>
+  <ImageImport v-if="importId!==null" :initial-file="importFile" @close="closeImport" @apply="applySketch"/>
 </template>

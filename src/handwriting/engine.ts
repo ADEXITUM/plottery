@@ -21,6 +21,7 @@ interface Engine {
   render(text:string,hand:RenderHand,options?:{force?:Record<string,number>}):{page:SVGSVGElement;absent:Set<string>}
   library:Record<string,unknown[]>
   families:Record<string,{name:string}>
+  withFamily(profile:RenderHand,family:string):RenderHand
   baseForm(family:string|undefined,char:string):number
 }
 declare global {

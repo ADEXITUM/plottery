@@ -1,6 +1,6 @@
 import {maxSide,type GrayImage} from './trace'
 
-export async function readDrawing(file:File):Promise<{image:GrayImage;canvas:HTMLCanvasElement}> {
+export async function readDrawing(file:File):Promise<{image:GrayImage;preview:string}> {
   if(file.size>12*1024*1024) throw Error('Выберите файл размером до 12 МБ.')
   const header=new Uint8Array(await file.slice(0,8).arrayBuffer())
   const png=[137,80,78,71,13,10,26,10].every((n,i)=>header[i]===n)
@@ -21,6 +21,6 @@ export async function readDrawing(file:File):Promise<{image:GrayImage;canvas:HTM
     ctx.drawImage(img,0,0,width,height)
     const rgba=ctx.getImageData(0,0,width,height).data,gray=new Uint8Array(width*height)
     for(let i=0;i<gray.length;i++) gray[i]=Math.round(.2126*rgba[4*i]+.7152*rgba[4*i+1]+.0722*rgba[4*i+2])
-    return {image:{width,height,gray},canvas}
+    return {image:{width,height,gray},preview:canvas.toDataURL(png?'image/png':'image/jpeg',.88)}
   } finally {URL.revokeObjectURL(url)}
 }

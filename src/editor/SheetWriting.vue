@@ -5,7 +5,7 @@ import type {DocumentPages,WritingLine} from '../rendering/document-layout'
 import {size} from '../rendering/pages'
 
 const props=defineProps<{doc:LetterDocument;pages:DocumentPages;index:number}>()
-const emit=defineEmits<{edit:[value:string];range:[start:number,end:number,head:number];turn:[page:number];activate:[]}>()
+const emit=defineEmits<{edit:[value:string,inputType:string];range:[start:number,end:number,head:number];turn:[page:number];activate:[]}>()
 const surface=ref<HTMLElement>(),input=ref<HTMLTextAreaElement>(),focused=ref(false)
 const start=ref(0),end=ref(0),head=ref(0),preferred=ref(-1)
 const paper=computed(()=>size(props.doc))
@@ -90,9 +90,10 @@ function word(e:MouseEvent) {
   const segment=new Intl.Segmenter('ru',{granularity:'word'}).segment(props.doc.text).containing(offset)
   if(segment) setRange(segment.index,segment.index+segment.segment.length,line)
 }
-function changed() {
+function changed(event?:Event) {
   preferred.value=-1;preferredX=undefined
-  emit('edit',input.value!.value)
+  emit('edit',input.value!.value,event instanceof InputEvent?event.inputType:'')
+  sync()
   nextTick(()=>sync(true))
 }
 function key(e:KeyboardEvent) {
@@ -130,7 +131,7 @@ onMounted(()=>{
 })
 onBeforeUnmount(()=>{stopTurning();document.removeEventListener('selectionchange',selectionChanged)})
 watch(()=>props.doc.text,value=>{if(input.value && !composing.value && input.value.value!==value) {input.value.value=value;sync()}})
-defineExpose({begin,moving,finish,word,focus,insertText})
+defineExpose({begin,moving,finish,word,focus,insertText,setRange})
 </script>
 <template><div class="writing-surface" ref="surface">
   <span v-if="!focused&&!doc.text&&!doc.blocks.length" class="empty-sheet" :style="{left:100*caret.x/paper.w+'%',top:100*(caret.y-caret.rise)/paper.h+'%'}">Начните писать…</span>

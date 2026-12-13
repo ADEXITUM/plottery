@@ -1,6 +1,6 @@
 (() => {
   'use strict';
-  const {render,library,families} = window.PocherkPen;
+  const {render,library,families,withFamily} = window.PocherkPen;
   const $ = id=>document.getElementById(id);
   const copy = value=>JSON.parse(JSON.stringify(value));
   const limits = {spacing:[0,80,20],slant:[-8,22,8],size:[80,120,14],joins:[0,100,40],roughness:[0,100,33]};
@@ -36,10 +36,7 @@
     $('guide-title').textContent=heading; $('guide-hint').textContent=hint;
   }
   function applyFamily(profile,key) {
-    const draft=copy(profile);
-    draft.family=key;
-    for (const k of Object.keys(limits)) if (!draft.locked.includes(k)) draft[k]=families[key][k];
-    return draft;
+    return withFamily(copy(profile),key);
   }
   function shownText() {return session.editText || texts[session.lang].sample;}
   function formOf(c) {return session.draft.forms[c];}

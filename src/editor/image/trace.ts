@@ -1,9 +1,10 @@
 import type {PenPoint,TracedDrawing} from '../../data/model'
 
 export interface GrayImage {width:number;height:number;gray:Uint8Array}
-export interface TraceOptions {threshold:number;clean:boolean;shade?:boolean}
-export interface TracePreview {drawing:TracedDrawing;offset:PenPoint;hatchCount:number}
+export interface TraceOptions {threshold:number;clean:boolean;shade?:boolean;simplifyDense?:boolean}
+export interface TracePreview {drawing:TracedDrawing;offset:PenPoint;hatchCount:number;omitted?:number}
 export const maxSide=896
+const maxStrokes=1200,maxVertices=24000
 
 // Pick the middle of the best separation interval so that a clean black/white
 // drawing starts with a useful range on both sides of the slider.
@@ -208,7 +209,7 @@ function smoothContour(chain:PenPoint[],{gray,width,height}:GrayImage) {
   })
 }
 
-export function traceImage(image:GrayImage,{threshold,clean,shade=false}:TraceOptions):TracePreview {
+export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplifyDense=false}:TraceOptions):TracePreview {
   const {width,height,gray}=image
   if(width<1||height<1||width>maxSide||height>maxSide||gray.length!==width*height) throw Error('Не удалось прочитать размеры рисунка.')
   const stride=width+2,mask=new Uint8Array(stride*(height+2)),pixels=new Int32Array(gray.length)
@@ -233,13 +234,31 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false}:TraceOp
     edges[p]=bits;degree[p]=bitCount[bits]
   }
   const strokes:PenPoint[][]=[]
-  let vertices=0
+  const candidates:{line:PenPoint[];length:number;index:number}[]=[]
+  let vertices=0,outlineTotal=0
   const point=(p:number):PenPoint=>[p%stride-1,Math.floor(p/stride)-1]
+  function trimCandidates() {
+    candidates.sort((a,b)=>b.length-a.length||a.index-b.index)
+    let kept=0
+    vertices=0
+    for(const item of candidates) {
+      if(kept===maxStrokes)break
+      if(vertices+item.line.length>maxVertices)continue
+      candidates[kept++]=item;vertices+=item.line.length
+    }
+    candidates.length=kept
+  }
   function record(points:PenPoint[]) {
     const line=simplify(points)
     vertices+=line.length
-    if(strokes.length>=1200 || vertices>24000) throw Error('Слишком много мелких линий. Уменьшите порог или обрежьте исходник до нужной схемы.')
-    strokes.push(line)
+    if(!simplifyDense){
+      if(strokes.length>=maxStrokes||vertices>maxVertices)throw Error('Слишком много мелких линий. Уменьшите порог или обрежьте исходник до нужной схемы.')
+      strokes.push(line);return
+    }
+    let length=0
+    for(let i=1;i<line.length;i++)length+=Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1])
+    candidates.push({line,length,index:outlineTotal++})
+    if(candidates.length>=maxStrokes*2||vertices>maxVertices*2)trimCandidates()
   }
   function walk(start:number) {
     let p=start
@@ -255,9 +274,14 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false}:TraceOp
     else if(degree[p]!==2) while(edges[p]) walk(p)
   }
   for(const p of live) if(edges[p]) walk(p) // A closed loop has no endpoints.
+  if(simplifyDense){
+    if(candidates.length>maxStrokes||vertices>maxVertices)trimCandidates()
+    candidates.sort((a,b)=>a.index-b.index)
+    strokes.push(...candidates.map(item=>item.line))
+  }
   const outlineCount=strokes.length
   if(mean) {
-    const available=Math.min(1200-strokes.length,Math.floor((24000-vertices)/2))
+    const available=Math.min(maxStrokes-strokes.length,Math.floor((maxVertices-vertices)/2))
     for(const stroke of toneLines(image,mean,pitch,available)) strokes.push(stroke)
   }
   if(!strokes.length) throw Error('Штрихов не видно. Увеличьте порог или отключите удаление точек.')
@@ -268,5 +292,7 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false}:TraceOp
   for(const line of strokes) for(const p of line) {
     p[0]=Math.round((p[0]+1-minX)*1000)/1000;p[1]=Math.round((p[1]+1-minY)*1000)/1000
   }
-  return {drawing:{source:'image',width:maxX-minX+2,height:maxY-minY+2,strokes},offset:[minX-1,minY-1],hatchCount:strokes.length-outlineCount}
+  const omitted=outlineTotal-outlineCount
+  return {drawing:{source:'image',width:maxX-minX+2,height:maxY-minY+2,strokes},offset:[minX-1,minY-1],
+    hatchCount:strokes.length-outlineCount,...(omitted>0?{omitted}:{})}
 }

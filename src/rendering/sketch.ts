@@ -1,6 +1,7 @@
 import type {RenderHand} from '../handwriting/engine'
 import type {Drawing,PenPoint} from '../data/model'
 import {element,path,word,label,type BlockDrawing} from './block-drawing'
+import {routeImageStrokes} from './image-strokes'
 
 export const penPath=(points:PenPoint[])=>'M'+points.map(p=>p.join(' ')).join('L')
 export function sketchDrawing(drawing:Drawing,hand:RenderHand,width:number):BlockDrawing {
@@ -12,7 +13,7 @@ export function sketchDrawing(drawing:Drawing,hand:RenderHand,width:number):Bloc
     error:missing.size?'В подписи рисунка нет начертания для '+[...missing].join(' ')+'.':undefined,
     draw(){
       const group=element('g',{'data-sketch':''}), art=element('g',{transform:'translate(1 1) scale('+scale+')'})
-      if('strokes' in drawing) for(const stroke of drawing.strokes) art.append(path(penPath(stroke),.32/scale))
+      if('strokes' in drawing) for(const stroke of routeImageStrokes(drawing.strokes)) art.append(path(penPath(stroke),.32/scale))
       for(const mark of marks) {
         if(mark.kind==='stroke') {
           const stroke=path(mark.d,.32/scale)

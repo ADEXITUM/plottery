@@ -191,10 +191,14 @@ func main() {
 		panic(err)
 	}
 	app := &Desktop{driver: plotterService{open: openPlotter, identify: usbIdentity, notifyPageTurn: playPageTurn}}
-	err = wails.Run(&options.App{Title: "Plottery", Width: 1280, Height: 860, MinWidth: 820, MinHeight: 600,
+	title, profile, instance := "Plottery", "WebView", "Plottery-Studio-Desktop"
+	if os.Getenv("PLOTTERY_DESKTOP_DEV") == "1" {
+		title, profile, instance = "Plottery · разработка", "WebView-dev", "Plottery-Studio-Development"
+	}
+	err = wails.Run(&options.App{Title: title, Width: 1280, Height: 860, MinWidth: 820, MinHeight: 600,
 		AssetServer: &assetserver.Options{Assets: assets}, OnStartup: app.startup, OnDomReady: func(ctx context.Context) { app.receivePrint(ctx, os.Args[1:]) }, OnBeforeClose: app.beforeClose, OnShutdown: app.shutdown,
-		Bind: []interface{}{app}, Windows: &windows.Options{WebviewUserDataPath: filepath.Join(os.Getenv("LOCALAPPDATA"), "Plottery", "WebView")},
-		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: "Plottery-Studio-Desktop",
+		Bind: []interface{}{app}, Windows: &windows.Options{WebviewUserDataPath: filepath.Join(os.Getenv("LOCALAPPDATA"), "Plottery", profile)},
+		SingleInstanceLock: &options.SingleInstanceLock{UniqueId: instance,
 			OnSecondInstanceLaunch: func(data options.SecondInstanceData) {
 				runtime.WindowUnminimise(app.ctx)
 				runtime.WindowShow(app.ctx)

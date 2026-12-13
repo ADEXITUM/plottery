@@ -38,6 +38,7 @@ export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
 export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
 export interface Glyph {w:number;strokes:string[]}
 export interface LetterDocument {
+  id?:string
   handwritingPercent?:number
   firstPageSide?:'left'|'right'
   redMarginMm?:number
@@ -68,6 +69,20 @@ export interface Records {
   document: LetterDocument
   handwriting: {hand: Hand; notebook: Notebook; libraryOnly?:string[]; passages: Record<'ru'|'en',number>}
   user: {name: string; theme: Theme; onboarded: boolean; bed?:BedProfile; notebooks?:NotebookProfile[]}
+}
+export interface SavedHand {
+  id:string; name:string; author:string; updatedAt:string; handwriting:Records['handwriting']
+}
+export interface DocumentCopy {
+  id:string; updatedAt:string; records:Records
+}
+export interface PrintCopy extends DocumentCopy {
+  page:number; pages:number; simulated:boolean; digest:string; speed:'standard'|'fast'
+}
+export interface Library {
+  hands:SavedHand
+  documents:DocumentCopy
+  prints:PrintCopy
 }
 export const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 export const defaultText = 'Маша, привет!\n\nСегодня мы вышли к реке раньше обычного. На том берегу ещё лежал туман, а у моста уже было солнце.\n\nЯ взял с собой тетрадь в клетку. Вечером покажу тебе рисунок.\n\nДо встречи!\nМиша'

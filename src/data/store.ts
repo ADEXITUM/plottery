@@ -1,11 +1,21 @@
-import { computed, reactive, ref, watch } from 'vue'
+import { computed, nextTick, reactive, ref, shallowReactive, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { blankState, type Records } from './model'
-import { ids, installLocalDocument, localRepository, type Repository } from './repository'
+import { blankState, type Library, type Records } from './model'
+import { ids, localRepository, type Repository } from './repository'
+
+export function snapshot<T>(value:T):T {return JSON.parse(JSON.stringify(value))}
 
 function replaceRecord<T extends object>(record:T,value:T) {
   for(const key of Object.keys(record))Reflect.deleteProperty(record,key)
   Object.assign(record,value)
+}
+function sameValue(left:unknown,right:unknown):boolean {
+  if(left===right)return true
+  if(!left||!right||typeof left!=='object'||typeof right!=='object'||Array.isArray(left)!==Array.isArray(right))return false
+  const a=left as Record<string,unknown>,b=right as Record<string,unknown>
+  const keys=Object.keys(a).filter(key=>a[key]!==undefined)
+  return keys.length===Object.keys(b).filter(key=>b[key]!==undefined).length
+    &&keys.every(key=>Object.hasOwn(b,key)&&sameValue(a[key],b[key]))
 }
 
 export const useStudio = defineStore('studio',()=>{
@@ -16,11 +26,28 @@ export const useStudio = defineStore('studio',()=>{
     for(const char of state.handwriting.libraryOnly??[]) delete forms[char]
     return forms
   })
-  const saveError=ref(''), ready=ref(false)
+  const saveError=ref(''), documentSaveError=ref(''), ready=ref(false), documentSaving=ref(false)
+  const library:{[K in keyof Library]:Library[K][]}=shallowReactive({hands:[],documents:[],prints:[]})
+  const activeSavedHand=computed(()=>{
+    const {hand,notebook,libraryOnly}=state.handwriting
+    const strokes=JSON.stringify(notebook),settings=JSON.stringify(hand),excluded=(libraryOnly??[]).join()
+    return library.hands.reduce<Library['hands']|undefined>((active,item)=>{
+      const saved=item.handwriting
+      if((active&&active.updatedAt>item.updatedAt)||JSON.stringify(saved.hand)!==settings||
+        (saved.libraryOnly??[]).join()!==excluded||JSON.stringify(saved.notebook)!==strokes)return active
+      return item
+    },undefined)
+  })
+  let repository:Repository=localRepository
+  let tail=Promise.resolve()
+  let saveTimer:ReturnType<typeof setTimeout>|undefined
+  let saveRevision=0
+  let replacing=false
   const keys=Object.keys(ids) as (keyof Records)[]
-  async function start(repository:Repository=localRepository) {
+  async function start(adapter:Repository=localRepository) {
     if(ready.value) return
-    await Promise.all(keys.map(async kind=>{
+    repository=adapter
+    await Promise.all([...keys.map(async kind=>{
       try {
         const loaded=await repository.load(kind,ids[kind])
         if(kind==='document')delete state.document.handwritingPercent
@@ -29,29 +56,120 @@ export const useStudio = defineStore('studio',()=>{
       catch { saveError.value='Не удалось прочитать сохранение. Доступна работа в текущем сеансе.' }
       // Capture each snapshot before the request. Remote writes for one record
       // must reach the server in edit order, even on a slow connection.
-      let tail=Promise.resolve()
       watch(()=>state[kind],value=>{
-        const snapshot=JSON.parse(JSON.stringify(value))
-        tail=tail.then(()=>repository.save(kind,ids[kind],snapshot)).catch(()=>{
+        const saved=snapshot(value)
+        tail=tail.then(()=>repository.save(kind,ids[kind],saved)).catch(()=>{
           saveError.value='Изменения есть в этом сеансе. Сохранить их в хранилище не удалось.'
         })
       },{deep:true})
-    }))
+    }),loadLibrary()])
+    if(!state.document.id) {
+      const previous=library.documents.find(entry=>sameDocument(entry.records,state))
+      state.document.id=previous?.id??crypto.randomUUID()
+    }
+    await syncDocument().catch(()=>{})
+    watch([()=>state.document,()=>state.handwriting],()=>{
+      if(replacing)return
+      clearTimeout(saveTimer)
+      saveRevision++
+      documentSaving.value=true
+      saveTimer=setTimeout(()=>{
+        void syncDocument().catch(()=>{})
+      },250)
+    },{deep:true})
     ready.value=true
   }
-  function openDocument(records:Records) {
+  async function loadLibrary() {
+    try {
+      const [hands,documents,prints]=await Promise.all([repository.list('hands'),repository.list('documents'),repository.list('prints')])
+      Object.assign(library,{hands,documents,prints})
+    } catch {saveError.value='Не удалось прочитать библиотеку.'}
+  }
+  async function saveEntry<K extends keyof Library>(kind:K,value:Library[K]) {
+    const entry=snapshot(value)
+    await repository.put(kind,entry)
+    const items=[...library[kind]],at=items.findIndex(item=>item.id===entry.id)
+    if(at<0)items.push(entry)
+    else items.splice(at,1,entry)
+    Object.assign(library,{[kind]:items})
+  }
+  async function removeEntry<K extends keyof Library>(kind:K,id:string) {
+    await repository.remove(kind,id)
+    Object.assign(library,{[kind]:library[kind].filter(item=>item.id!==id)})
+  }
+  async function saveHand(name:string,author:string,handwriting:Records['handwriting']=state.handwriting) {
+    await saveEntry('hands',{id:crypto.randomUUID(),name:name.trim(),author:author.trim(),updatedAt:new Date().toISOString(),handwriting})
+  }
+  function activateHand(handwriting:Records['handwriting']) {
+    replaceRecord(state.handwriting,snapshot(handwriting))
+  }
+  function restoreWork(work:Pick<Records,'document'|'handwriting'>) {
+    replaceRecord(state.document,snapshot(work.document))
+    activateHand(work.handwriting)
+  }
+  function sameDocument(left:Records,right:Records) {
+    const {id:leftId,...leftDocument}=left.document
+    const {id:rightId,...rightDocument}=right.document
+    return sameValue(leftDocument,rightDocument)&&sameValue(left.handwriting,right.handwriting)
+  }
+  async function syncDocument() {
+    clearTimeout(saveTimer);saveTimer=undefined
+    const records=snapshot(state),id=records.document.id
+    if(!id)return
+    const revision=++saveRevision
+    documentSaving.value=true
+    const confirmed=tail.then(()=>persistDocument(id,records))
+    tail=confirmed.catch(()=>{})
+    try {
+      await confirmed
+      if(revision===saveRevision)documentSaveError.value=''
+    } catch(error) {
+      if(revision===saveRevision)documentSaveError.value='Не удалось сохранить изменения в «Моих документах».'
+      throw error
+    } finally {if(revision===saveRevision)documentSaving.value=false}
+  }
+  async function persistDocument(id:string,records:Records) {
+    const previous=library.documents.find(entry=>entry.id===id)
+    if(!previous||!sameDocument(previous.records,records)||previous.records.document.id!==id)
+      await saveEntry('documents',{id,updatedAt:new Date().toISOString(),records})
+  }
+  async function replaceWorking(next:Records) {
+    replacing=true
+    await nextTick()
+    try {
+      await syncDocument()
+      const confirmed=tail.then(async()=>{
+        if(next.document.id)await persistDocument(next.document.id,next)
+        await repository.replace(next)
+      })
+      tail=confirmed.catch(()=>{})
+      await confirmed
+      for(const kind of keys)replaceRecord(state[kind],next[kind])
+      await nextTick()
+      saveError.value=''
+    } finally {replacing=false}
+  }
+  function workingRecords(records:Records,fromLibrary:boolean) {
     const notebooks=new Map(state.user.notebooks?.map(p=>[p.id,p]))
-    for(const p of records.user.notebooks??[])notebooks.set(p.id,p)
-    const next={...records,user:{...records.user,notebooks:[...notebooks.values()]}}
-    installLocalDocument(next)
-    for(const kind of keys)replaceRecord(state[kind],next[kind])
-    saveError.value=''
+    for(const p of records.user.notebooks??[])if(!fromLibrary||!notebooks.has(p.id))notebooks.set(p.id,p)
+    return snapshot({...records,user:{...state.user,bed:fromLibrary?state.user.bed:records.user.bed??state.user.bed,notebooks:[...notebooks.values()]}})
   }
-  function newDocument() {
-    const document={...blankState().document,title:'',text:''}
-    installLocalDocument({...state,document})
-    replaceRecord(state.document,document)
-    saveError.value=''
+  async function openDocument(records:Records,fromLibrary=false) {
+    const next=workingRecords(records,fromLibrary)
+    next.document.id=crypto.randomUUID()
+    await replaceWorking(next)
   }
-  return {state,drawings,activeDrawings,saveError,ready,start,openDocument,newDocument}
+  async function openSavedDocument(id:string) {
+    const entry=library.documents.find(item=>item.id===id)
+    if(!entry)throw Error('Документ не найден.')
+    if(state.document.id===id)return
+    const next=workingRecords(entry.records,true)
+    next.document.id=id
+    await replaceWorking(next)
+  }
+  async function newDocument() {
+    const document={...blankState().document,id:crypto.randomUUID(),title:'',text:''}
+    await replaceWorking(snapshot({...state,document}))
+  }
+  return {state,drawings,activeDrawings,activeSavedHand,library,saveError,documentSaveError,documentSaving,ready,start,openDocument,openSavedDocument,newDocument,saveHand,activateHand,restoreWork,syncDocument,saveEntry,removeEntry}
 })

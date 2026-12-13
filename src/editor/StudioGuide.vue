@@ -2,10 +2,10 @@
 import {nextTick,onMounted,ref} from 'vue'
 import Icon from '../components/Icon.vue'
 
-defineProps<{readyToPrint:boolean}>()
-const emit=defineEmits<{close:[];paper:[];print:[]}>()
+defineProps<{readyToPrint:boolean;choosingHandwriting:boolean}>()
+const emit=defineEmits<{close:[];paper:[];print:[];handwriting:[]}>()
 const steps=[
-  {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Готовую работу можно открыть через «Документ».'},
+  {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Работа сохраняется автоматически и появится в «Моих документах».'},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
   {title:'Подключите плоттер',body:'Откройте «Печать на плоттере» и выберите USB-порт. Для первого отсчёта доведите каретку до упора вправо и вверх. Перо оставьте поднятым.',tip:'Для пробы без USB выберите «Симулятор».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
@@ -20,7 +20,7 @@ onMounted(()=>modal.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="modal" class="studio-guide" aria-labelledby="guide-title" @cancel.prevent="emit('close')">
+  <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting}" aria-labelledby="guide-title" @cancel.prevent="emit('close')">
     <div class="guide-top"><span id="guide-title">Первая печать</span><button class="dismiss" aria-label="Закрыть знакомство" @click="emit('close')">×</button></div>
     <div class="guide-illustration" aria-hidden="true">
       <svg viewBox="0 0 220 104" fill="none">
@@ -53,12 +53,13 @@ onMounted(()=>modal.value?.showModal())
     <h2 ref="heading" tabindex="-1">{{index===0&&readyToPrint?'Попробуйте первую печать':steps[index].title}}</h2>
     <p>{{index===0&&readyToPrint?'Текст уже на листе. Перейдите к печати, чтобы выбрать плоттер или попробовать симулятор без USB.':steps[index].body}}</p>
     <p v-if="index||!readyToPrint" class="guide-tip">{{steps[index].tip}}</p>
-    <footer><button v-if="index" class="quiet" @click="turn(index-1)"><Icon name="back"/>Назад</button>
+    <footer :class="{'first-actions':index===0}"><button v-if="index" class="quiet" @click="turn(index-1)"><Icon name="back"/>Назад</button>
       <button v-else-if="readyToPrint" class="link-btn" @click="turn(1)">Как настроить бумагу</button>
       <button v-else class="link-btn" @click="emit('close')">Пропустить</button>
       <button v-if="index===0&&readyToPrint" class="primary" @click="emit('print')">Перейти к печати<Icon name="next"/></button>
       <button v-else-if="index+1<steps.length" class="primary" @click="turn(index+1)">Дальше<Icon name="next"/></button>
       <button v-else class="primary" @click="emit('paper')">Выбрать бумагу<Icon name="next"/></button>
+      <button v-if="index===0" class="link-btn try-handwriting" @click="emit('handwriting')">Попробовать другой почерк</button>
     </footer>
   </dialog>
 </template>
@@ -66,6 +67,8 @@ onMounted(()=>modal.value?.showModal())
 <style scoped>
 .studio-guide {width:min(450px,calc(100vw - 28px));max-height:92dvh;overflow:auto;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text)}
 .studio-guide::backdrop {background:#10212da6}
+.studio-guide.covered {opacity:0}
+.studio-guide.covered::backdrop {background:transparent}
 .guide-top,.guide-progress,.studio-guide footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .guide-top {font-size:.92rem;font-weight:650}
 .guide-illustration {margin:16px 0 18px;background:var(--board);border:1px solid var(--line);border-radius:12px}
@@ -84,4 +87,11 @@ onMounted(()=>modal.value?.showModal())
 .studio-guide p {font-size:.97rem;line-height:1.5}
 .studio-guide .guide-tip {margin-top:12px;font-size:.87rem;color:var(--muted)}
 .studio-guide footer {margin-top:22px;padding-top:15px;border-top:1px solid var(--line)}
+.studio-guide .first-actions {display:grid;grid-template-columns:1fr auto}
+.try-handwriting {grid-column:1/-1;justify-self:start}
+@media(max-width:360px) {
+  .studio-guide .first-actions {grid-template-columns:1fr}
+  .first-actions .primary {grid-row:1}
+  .first-actions .link-btn {justify-self:start}
+}
 </style>

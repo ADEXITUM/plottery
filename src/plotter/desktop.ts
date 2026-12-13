@@ -24,6 +24,7 @@ interface Desktop {
   PrintPageAtSpeed(job:string,speed:'standard'|'fast'):Promise<void>
   Stop():Promise<void>
   SaveFile(name:string,base64:string):Promise<boolean>
+  ClipboardImage?():Promise<{name:string;type:string;data:string}|null>
 }
 export interface PlotterPort {name:string;usb:boolean;ch340:boolean}
 declare global {interface Window {
