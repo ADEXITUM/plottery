@@ -142,3 +142,60 @@ func (d *Service) StopMotion() {
 		d.cancel()
 	}
 }
+
+// interruptedResult runs with wire held and mu released. A stop must not
+// block status readers while the controller decelerates and resets.
+func (d *Service) interruptedResult(phase string, interrupted bool, err error) (string, string, error) {
+	motion := isMovement(phase)
+	cleanCancel := interrupted && (err == nil || errors.Is(err, context.Canceled))
+	if cleanCancel {
+		err = nil
+	}
+	var kept bool
+	if d.panel != nil && (motion || !interrupted) {
+		frozen, haltErr := d.halt()
+		if haltErr != nil {
+			err = fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr)
+		} else if cleanCancel && motion && phase != "lift" && frozen != nil && d.panel.bound {
+			kept = d.recoverStop(*frozen)
+			if kept {
+				err = d.rememberPosition()
+			}
+		}
+	}
+	d.checked = [32]byte{}
+	if !kept {
+		if motion && d.panel != nil && d.panel.bound && d.name != simulatorName {
+			err = errors.Join(err, clearRestingPosition())
+		}
+		d.release()
+	}
+
+	state, message := stoppedState(phase)
+	if cleanCancel && motion && err == nil {
+		if kept {
+			message += " Следующая печать начнётся через парковку."
+		} else {
+			message += " Контроллер потерял отсчёт. Автовозврат недоступен."
+		}
+	}
+
+	return state, message, err
+}
+
+func stoppedState(phase string) (string, string) {
+	switch phase {
+	case "print":
+		return "stopped", "Очередь печати очищена."
+	case "park":
+		return "parkStopped", "Возврат в парковку остановлен."
+	case "preview":
+		return "previewStopped", "Переезд к первому штриху остановлен."
+	case "lift":
+		return "liftStopped", "Проба подъёма остановлена. Проверьте высоту ручки перед новой привязкой."
+	case "contact":
+		return "contactStopped", "Проба касания остановлена."
+	default:
+		return "cancelled", "Подключение закрыто."
+	}
+}

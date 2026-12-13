@@ -32,8 +32,7 @@ func (d *Service) startPage(raw string, print bool, speed string) error {
 	if print {
 		phase = "print"
 	}
-	return d.start(phase, func(ctx context.Context) (string, error) {
-
+	return d.start(phase, func(context.Context) (string, error) {
 		return d.runPage(job, hash, print, speed)
 	})
 }

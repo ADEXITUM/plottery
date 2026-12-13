@@ -4,7 +4,6 @@ package plotter
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 	"sync"
@@ -61,7 +60,12 @@ type Service struct {
 func NewService(notifyPageTurn func()) *Service {
 	return &Service{open: openPlotter, identify: usbIdentity, notifyPageTurn: notifyPageTurn}
 }
-func (d *Service) Status() Status { d.mu.Lock(); defer d.mu.Unlock(); return d.state }
+
+func (d *Service) Status() Status {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.state
+}
 
 func (d *Service) release() {
 	if d.port != nil {
@@ -92,93 +96,60 @@ func (d *Service) start(phase string, work func(context.Context) (string, error)
 		return errors.New("плоттер уже выполняет команду")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	d.cancel, d.done = cancel, done
+	d.cancel, d.done = cancel, make(chan struct{})
 	d.state.Run++
 	d.state.Phase, d.state.Message, d.state.Busy = phase, "", true
 	d.state.Returning = false
 	d.state.TurnPage = false
-	go func() {
-		d.wire.Lock()
-		defer d.wire.Unlock()
-		if phase != "setup" {
-			d.liftTrial = 0
-		}
-		if d.panel != nil {
-			d.panel.s.ctx = ctx
-		}
-		message, err := work(ctx)
-		d.mu.Lock()
-		if ctx.Err() != nil || errors.Is(err, errPositionLost) {
-			d.mu.Unlock()
-			motion := isMovement(phase)
-			interrupted := ctx.Err() != nil
-			cleanCancel := interrupted && (err == nil || errors.Is(err, context.Canceled))
-			if cleanCancel {
-				err = nil
-			}
-			var kept bool
-			if d.panel != nil && (motion || !interrupted) {
-				frozen, haltErr := d.halt()
-				if haltErr != nil {
-					err = fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr)
-				} else if cleanCancel && motion && phase != "lift" && frozen != nil && d.panel.bound {
-					kept = d.recoverStop(*frozen)
-					if kept {
-						err = d.rememberPosition()
-					}
-				}
-			}
-			d.checked = [32]byte{}
-			if !kept {
-				if motion && d.panel != nil && d.panel.bound && d.name != simulatorName {
-					err = errors.Join(err, clearRestingPosition())
-				}
-				d.release()
-			}
-			d.mu.Lock()
-			switch phase {
-			case "print":
-				d.state.Phase, message = "stopped", "Очередь печати очищена."
-			case "park":
-				d.state.Phase, message = "parkStopped", "Возврат в парковку остановлен."
-			case "preview":
-				d.state.Phase, message = "previewStopped", "Переезд к первому штриху остановлен."
-			case "lift":
-				d.state.Phase, message = "liftStopped", "Проба подъёма остановлена. Проверьте высоту ручки перед новой привязкой."
-			case "contact":
-				d.state.Phase, message = "contactStopped", "Проба касания остановлена."
-			default:
-				d.state.Phase, message = "cancelled", "Подключение закрыто."
-			}
-			if cleanCancel && motion && err == nil {
-				if kept {
-					message += " Следующая печать начнётся через парковку."
-				} else {
-					message += " Контроллер потерял отсчёт. Автовозврат недоступен."
-				}
-			}
-		}
-		if err != nil {
-			d.state.Phase = "error"
-			message = err.Error()
-		}
-		if d.panel != nil {
-			d.panel.s.ctx = context.Background()
-		}
-		d.state.Busy, d.state.Returning, d.state.Message = false, false, message
-		d.state.TurnPage = d.state.Phase == "print" && d.panel != nil && d.panel.job.NeedsPageTurn()
-		d.logLocked(message)
-		d.publishPosition()
-		if d.state.TurnPage && d.notifyPageTurn != nil {
-			go d.notifyPageTurn()
-		}
-		d.cancel, d.done = nil, nil
-		cancel()
-		close(done)
-		d.mu.Unlock()
-	}()
+
+	go d.execute(ctx, phase, work)
 	return nil
+}
+
+func (d *Service) execute(ctx context.Context, phase string, work func(context.Context) (string, error)) {
+	d.wire.Lock()
+	defer d.wire.Unlock()
+	if phase != "setup" {
+		d.liftTrial = 0
+	}
+	if d.panel != nil {
+		d.panel.s.ctx = ctx
+	}
+	message, err := work(ctx)
+
+	// Decide between a successful completion and a concurrent Stop under mu.
+	d.mu.Lock()
+	if ctx.Err() != nil || errors.Is(err, errPositionLost) {
+		d.mu.Unlock()
+		var state string
+		state, message, err = d.interruptedResult(phase, ctx.Err() != nil, err)
+		d.mu.Lock()
+		d.state.Phase = state
+	}
+	d.finishLocked(message, err)
+	d.mu.Unlock()
+}
+
+// Publish one terminal snapshot before allowing the next operation to start.
+func (d *Service) finishLocked(message string, err error) {
+	if err != nil {
+		d.state.Phase = "error"
+		message = err.Error()
+	}
+	if d.panel != nil {
+		d.panel.s.ctx = context.Background()
+	}
+	d.state.Busy, d.state.Returning, d.state.Message = false, false, message
+	d.state.TurnPage = d.state.Phase == "print" && d.panel != nil && d.panel.job.NeedsPageTurn()
+	d.logLocked(message)
+	d.publishPosition()
+	if d.state.TurnPage && d.notifyPageTurn != nil {
+		go d.notifyPageTurn()
+	}
+
+	d.cancel()
+	close(d.done)
+	d.cancel, d.done = nil, nil
 }
 
 // Use a bounded, readable history of confirmed events; status snapshots may skip quick operations.
