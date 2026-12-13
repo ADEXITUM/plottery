@@ -20,13 +20,16 @@
 
 | Вопрос | Основной материал | Где начинается код |
 | --- | --- | --- |
-| Кто запускает окно, где граница Vue и Go, чем отличаются CLI, Vite и Wails | [Архитектура и карта модулей](technical/architecture.md) | [main.ts](../apps/vue/src/main.ts), [desktop_app.go](../apps/go/desktop_app.go), [cli.go](../apps/go/cli.go) |
+| Кто запускает окно, где граница Vue и Go, чем отличаются CLI, Vite и Wails | [Архитектура и карта модулей](technical/architecture.md) | [main.ts](../apps/vue/src/main.ts), [cmd/plottery/main.go](../apps/go/cmd/plottery/main.go), [main.go](../apps/go/main.go) |
 | Чем собирать, какие тесты запускать, как проверить новый путь | [Разработка и выпуск](technical/development.md) | [Makefile](../Makefile), [workflow](../.github/workflows/desktop-builds.yml) |
-| Где живут черновик, почерк, тетради, история, калибровки | [Данные и совместимость](technical/data.md) | [model.ts](../apps/vue/src/data/model.ts), [store.ts](../apps/vue/src/data/store.ts), [pen_setting.go](../apps/go/pen_setting.go) |
+| Где живут черновик, почерк, тетради, история, калибровки | [Данные и совместимость](technical/data.md) | [model.ts](../apps/vue/src/data/model.ts), [store.ts](../apps/vue/src/data/store.ts), [pen_setting.go](../apps/go/internal/plotter/pen_setting.go) |
 | Как текст и картинки становятся страницами, затем миллиметрами и точками | [Раскладка и рендеринг](technical/rendering.md) | [pages.ts](../apps/vue/src/rendering/pages.ts), [sheet-job.ts](../apps/vue/src/plotter/sheet-job.ts) |
-| Что передаётся между процессами, когда печать считается завершённой, откуда берётся сигнал | [Протокол печати](technical/printing.md) | [desktop.ts](../apps/vue/src/plotter/desktop.ts), [plotter_service.go](../apps/go/plotter_service.go) |
+| Что передаётся между процессами, когда печать считается завершённой, откуда берётся сигнал | [Протокол печати](technical/printing.md) | [desktop.ts](../apps/vue/src/plotter/desktop.ts), [plotter_service.go](../apps/go/internal/plotter/plotter_service.go) |
 
 ## Проверочные материалы и память проекта
+
+- [Проверка интерфейса](ux-review.md) описывает прохождение сценариев новичками, проблемы, исправления и запуск браузерного теста.
+- [Устройство Go](technical/go.md) показывает, как пройти от точки входа до движения, добавить команду, изменить расчёт и проверить границу Wails.
 
 - [Контрольный лист A4](../tests/plotter/a4/README.md) содержит пять меток и линию для сверки масштаба. [Пробы на развороте](../tests/plotter/README.md) содержат 14 файлов. Для проверки их геометрии без USB есть режим `-Check`.
 - [История решений](iterations.md) объясняет происхождение требований и ограничения ранних версий. [Первые испытания](../research/ux/paper-trials.md) фиксируют конкретные установки и числа. Для текущих настроек используйте мастер.

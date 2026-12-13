@@ -15,7 +15,7 @@ flowchart TB
     subgraph App["Plottery в режиме desktop"]
       W["Go запускает Wails"] -->|studio.zip| UI["Vue в WebView"]
       UI --> D["Хранилище WebView"]
-      UI -->|window.go.main.Desktop| G["Desktop и plotterService"]
+      UI -->|window.go.main.Desktop| G["Desktop и plotter.Service"]
       G -->|события Wails| UI
       G --> S["sheetSession"]
       G --> SIM["SIM"]
@@ -32,8 +32,8 @@ flowchart TB
 | Запуск | Управление |
 | --- | --- |
 | [index.html](../../apps/vue/index.html) → [main.ts](../../apps/vue/src/main.ts) → [App.vue](../../apps/vue/src/App.vue) | Vue создаёт Pinia, подключает SCSS, читает хранилище и подписывается на события при наличии Wails |
-| [cli.go](../../apps/go/cli.go) → [main.go](../../apps/go/main.go) | Без `plottery_desktop` функция `main` вызывает `run`. Здесь разбор команд диагностики, файлов листа, углов и ручного управления |
-| [desktop_app.go](../../apps/go/desktop_app.go) | Тег `plottery_desktop` на Windows и macOS выбирает альтернативный `main`. Через `go:embed` читается `studio.zip`, методы `Desktop` публикуются через `Bind`. При повторном запуске активируется первое окно |
+| [main.go](../../apps/go/main.go) → [cli.Run](../../apps/go/internal/cli/run.go) | Консоль разбирает аргументы, проверяет файлы до открытия порта и запускает выбранную команду |
+| [cmd/plottery/main.go](../../apps/go/cmd/plottery/main.go) | На Windows и macOS с тегом `desktop` запускается Wails. В релизе подключается `studio.zip`, при разработке работает Vite. `Bind` публикует методы `Desktop`. Повторный запуск активирует первое окно |
 | [desktop-dev.mjs](../../apps/vue/dev/desktop-dev.mjs) | Запускает Vite и отладочную программу Windows. Горячие изменения Vue проходят через Vite. Новый Go-код требует перезапуска |
 | [desktop-print.mjs](../../apps/vue/dev/desktop-print.mjs) | Плагин Vite для локального браузера. Передаёт документ настольному процессу. Статический хостинг этого обработчика не содержит |
 
@@ -46,7 +46,7 @@ flowchart TB
 | Состояние экрана | [App.vue](../../apps/vue/src/App.vue) | `selectPaper`, `changeText`, `turnPage`, `printCurrent`, `resumePrint`, `download`. Основные стили в [studio.scss](../../apps/vue/src/studio.scss) |
 | Модель и запись | [data](../../apps/vue/src/data/) | `model.ts` описывает форму, `store.ts` управляет жизненным циклом, `repository.ts` вводом-выводом, `document-file.ts` переносом |
 | Знакомство и библиотека | [editor](../../apps/vue/src/editor/) | `StudioGuide.vue`, `StudioLibrary.vue`, `DocumentFiles.vue` и обработчики открытия в `App.vue` |
-| Ввод и курсор | [SheetWriting.vue](../../apps/vue/src/editor/SheetWriting.vue), [SheetPreview.vue](../../apps/vue/src/editor/SheetPreview.vue) | `paragraphs.ts` меняет текст и привязки, `history.ts` хранит отмену, `document-layout.ts` возвращает координаты |
+| Ввод и курсор | [SheetWriting.vue](../../apps/vue/src/editor/SheetWriting.vue), [SheetPreview.vue](../../apps/vue/src/editor/SheetPreview.vue) | `paragraphs.ts` меняет текст и привязки, `history.ts` хранит отмену, `zoom.ts` выбирает экранный масштаб, `document-layout.ts` возвращает координаты |
 | Бумага | [notebook-paper.ts](../../apps/vue/src/data/notebook-paper.ts) | `NotebookProfiles`, `FirstNotebookPage`, `CellMeasurements`, `PaperMargins`, `PrintAlignment` → `notebook-layout.ts` |
 | Буквы | [handwriting](../../apps/vue/src/handwriting/) | `StylePicker` и `LetterChoices` редактируют выбор, `ProfilePanel` встраивает мастерскую, `engine.ts` подключает JS |
 | Объекты | [BlockEditor.vue](../../apps/vue/src/editor/BlockEditor.vue) | `ObjectSettings`, `ObjectHandles`, `PlacementOverlay`, `DiagramInspector`. Импорт в [image](../../apps/vue/src/editor/image/), Excalidraw в [sketch](../../apps/vue/src/editor/sketch/) |
@@ -55,20 +55,20 @@ flowchart TB
 
 ## Где менять Go
 
-Пути от [apps/go](../../apps/go/). Имя модуля `plottery.local/agent` сохранено. В корне модуля один пакет `main`. Подкаталог [cmd/app-icon](../../apps/go/cmd/app-icon/main.go) содержит отдельную программу сборки ресурса Windows.
+Один модуль `plottery.local/agent`, две точки входа приложения и две утилиты сборки. [Подробный путеводитель по Go](go.md) объясняет зависимости и изменения по шагам.
 
-| Ответственность | Файлы и функции |
+| Задача | Открыть |
 | --- | --- |
-| Окно, приём из браузера, сохранение файла, завершение | [desktop_app.go](../../apps/go/desktop_app.go) — `receivePrint`, `startup`, `beforeClose`, `shutdown` |
-| Владелец порта и операции | [plotter_service.go](../../apps/go/plotter_service.go) — `start`, `connectWithSettings`, `pageAtSpeed`, `monitor`, `halt` и `recoverStop` |
-| Положение и калибровка | [desktop_position.go](../../apps/go/desktop_position.go), [desktop_calibration.go](../../apps/go/desktop_calibration.go), `pen_setting.go`, `corners.go`, `manual.go` |
-| Движение | [sheet.go](../../apps/go/sheet.go) разбирает и проверяет файл, строит путь. [stroke.go](../../apps/go/stroke.go) передаёт его. [sheet_session.go](../../apps/go/sheet_session.go) содержит сеанс и интерактивный сценарий CLI |
-| Устройство и пробы | `main.go` читает контроллер, `trial.go`, `gap.go` и `hatch.go` обслуживают специальные пробы. [simulator.go](../../apps/go/simulator.go) даёт виртуальный транспорт |
-| ОС | `clipboard_image.go` и `clipboard_{windows,darwin}.go`, `page_turn_{windows,darwin}.go` и `turn-page.wav` |
+| Окно, файлы и контракт с Vue | [cmd/plottery](../../apps/go/cmd/plottery/), `main.go`, `bridge.go`, `lifecycle.go` и `browser_print.go` |
+| Флаги и предварительная проверка очереди | [cli](../../apps/go/internal/cli/), `run.go` и `sheet.go` |
+| Геометрия листа и разворот | [sheet](../../apps/go/internal/sheet/), `job.go` и `spread.go` |
+| Перемещения и вычислительная геометрия | [motion](../../apps/go/internal/motion/), `planner.go`, `path.go` и `status.go` |
+| Операции, положение, калибровка, захват порта и SIM | [plotter](../../apps/go/internal/plotter/), `plotter_service.go`, `page.go`, `connection.go`, `stroke.go` и `stop.go` |
+| Последовательный протокол | [grbl](../../apps/go/internal/grbl/), `probe.go` и `status.go` |
 
 ## Зависимости, которые легко пропустить
 
 - [internal/sheet/bed-model.json](../../apps/go/internal/sheet/bed-model.json) импортируется в Vue и встраивается в Go. [Иконка Vue](../../apps/vue/src/assets/plottery.png) используется генератором Windows. Полная сборка требует обеих папок.
 - `workshop.ts` собирает HTML из сырых файлов по порядку в `template.html`. Исследования читают часть тех же скриптов. React и ReactDOM загружаются для Excalidraw. Статический поиск обычных импортов не видит всех потребителей.
-- Имена методов и JSON-полей на границе Wails согласуются вручную. Проверьте `desktop.ts`, `Desktop`, `PlotterStatus` и вызывающий компонент вместе.
-- [Траектории проб](../../tests/plotter/jobs/) читают Go-тесты из рабочей директории модуля. [scenarios.js](../../tests/plotter/scenarios.js) и [эксперименты](../../research/handwriting/) загружаются через алиасы Vite. Перенос любой из этих папок проверяйте и в браузере.
+- Типы [bridge.d.ts](../../apps/vue/src/plotter/bridge.d.ts) сверяются с Go в настольном тесте. [Обновление контракта](development.md#изменение-моста-wails) требует просмотра изменений и проверки клиента.
+- [Траектории проб](../../tests/plotter/jobs/) читают Go-тесты из директории пакета `internal/plotter`. [scenarios.js](../../tests/plotter/scenarios.js) и [эксперименты](../../research/handwriting/) загружаются через алиасы Vite. Перенос любой из этих папок проверяйте и в браузере.

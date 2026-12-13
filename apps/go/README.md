@@ -2,7 +2,7 @@
 
 [Техническая карта](../../docs/technical/architecture.md) · [Печать в Wails](../../docs/flows/printing.md) · [Замеры на бумаге](../../research/ux/paper-trials.md)
 
-Команды запускают из корня репозитория с Go 1.26+. Без тега `plottery_desktop` программа открывает CLI. Для проверки задания без USB достаточно одной команды.
+Команды запускают из корня репозитория с Go 1.26+. `go -C apps/go run .` запускает CLI. Настольное приложение собирается отдельно из `cmd/plottery`. [Навигация по пакетам и тестам](../../docs/technical/go.md). Для проверки задания без USB достаточно одной команды.
 
 ```powershell
 go -C apps/go run . sheet "../../tests/plotter/jobs/text-lower.plottery.json"

@@ -8,7 +8,7 @@
 
 - [package.json](../../apps/vue/package.json) допускает Node.js `^22.12.0 || >=24`. Для повторения CI используйте 24. npm устанавливает зависимости по [package-lock.json](../../apps/vue/package-lock.json).
 - [go.mod](../../apps/go/go.mod) задаёт Go 1.26.0, workflow использует 1.27.4. Команды сборки вызывают Go напрямую. Отдельная установка CLI Wails для них не требуется.
-- Windows-скрипты проверяют PATH и локальные инструменты Plottery под `%LOCALAPPDATA%\Plottery\toolchain`. Для упаковки используется `tar.exe`. Для окна нужен WebView2.
+- Windows-скрипты проверяют PATH и локальные инструменты Plottery под `%LOCALAPPDATA%\Plottery\toolchain`. На обеих платформах [cmd/studio-assets](../../apps/go/cmd/studio-assets/main.go) упаковывает `dist` стандартной библиотекой Go. Для окна нужен WebView2.
 - На Mac нужны Xcode Command Line Tools, доступный SDK и системные инструменты упаковки. На Linux из предусмотренных целей сборки приложения доступна веб-версия.
 
 ## Обычный цикл
@@ -41,9 +41,10 @@ npm --prefix apps/vue run dev
 flowchart LR
     V["apps/vue"] --> T["vue-tsc и vite build"]
     T --> D["dist: index.html, assets, excalidraw"]
-    D --> Z["apps/go/studio.zip"]
+    D --> P["cmd/studio-assets"]
+    P --> Z["cmd/plottery/studio.zip"]
     Z --> E["go:embed"]
-    E --> G["go build с тегами desktop,production,plottery_desktop"]
+    E --> G["go build с тегами desktop,production"]
     I["cmd/app-icon"] -->|Windows| G
     G --> W["build/Plottery.exe"]
     G --> M["build/Plottery.app"]
@@ -54,7 +55,20 @@ flowchart LR
 
 **Если в окне старая версия интерфейса**, пересоберите приложение целиком. `test-desktop` на Windows создаёт архив, только если тот отсутствует. Простая веб-сборка обновляет `apps/vue/dist`. В собранном экземпляре Wails остаются байты архива на момент компиляции.
 
-Отладочное окно Windows использует Vite на `127.0.0.1:4180`, Wails на порту `4181`, `PLOTTERY_DESKTOP_DEV=1` и профиль `WebView-dev`. Скрипт [desktop-dev.mjs](../../apps/vue/dev/desktop-dev.mjs) закрывает сервер при выходе. Правки Go требуют перезапуска. Если запускаете сценарий передачи из браузера, [плагин печати](../../apps/vue/dev/desktop-print.mjs) ищет обычную сборку в `build/`.
+Отладочная сборка `build/Plottery-dev.exe` собирает `./cmd/plottery` с тегами `dev,desktop` без архива и предварительной сборки Vue. Окно Windows использует Vite на `127.0.0.1:4180`, Wails на порту `4181`, `PLOTTERY_DESKTOP_DEV=1` и профиль `WebView-dev`. Скрипт [desktop-dev.mjs](../../apps/vue/dev/desktop-dev.mjs) закрывает сервер при выходе. Правки Go требуют перезапуска. Если запускаете сценарий передачи из браузера, [плагин печати](../../apps/vue/dev/desktop-print.mjs) ищет обычную сборку в `build/`.
+
+## Изменение моста Wails
+
+Публичные методы [Desktop](../../apps/go/cmd/plottery/bridge.go) доступны через `window.go.main.Desktop`. События и упорядочивание снимков живут в [desktop.ts](../../apps/vue/src/plotter/desktop.ts). Проверка [TestBridgeContract](../../apps/go/cmd/plottery/bridge_test.go) сверяет методы, типы, имена аргументов и поля JSON с [bridge.d.ts](../../apps/vue/src/plotter/bridge.d.ts). После осознанного изменения Go API выполните из корня на Windows или macOS.
+
+```sh
+go -C apps/go test -tags dev,desktop ./cmd/plottery -run TestBridgeContract -update-bridge
+git diff -- apps/vue/src/plotter/bridge.d.ts
+npm --prefix apps/vue run build
+go -C apps/go test -tags dev,desktop ./cmd/plottery
+```
+
+Если добавили метод в новый файл, внесите этот файл в `argumentNames`. Для нового DTO добавьте модель в тест. Прочитайте изменения и проверьте вызовы, сигналы и обработку ошибок в обоих направлениях. Сборка релиза запускает проверку без перезаписи типов.
 
 ## Что проверять после изменения
 
@@ -63,7 +77,7 @@ flowchart LR
 | Текст, блоки, профили | `npm --prefix apps/vue test` | [document-layout](../../apps/vue/tests/document-layout.test.mjs), [placement](../../apps/vue/tests/placement.test.mjs), [editor-history](../../apps/vue/tests/editor-history.test.mjs). Проверить курсор в браузере |
 | Геометрия, контуры, экспорт | [bed](../../apps/vue/tests/bed.test.mjs), [sheet-job](../../apps/vue/tests/sheet-job.test.mjs), [image-trace](../../apps/vue/tests/image-trace.test.mjs) | Обе стороны и длинный текст, проверка SVG в реальном DOM, чтение файла Go |
 | Wails, статус, архив | [desktop.test.mjs](../../apps/vue/tests/desktop.test.mjs), `go -C apps/go test ./...` | Пересобрать приложение, запустить тесты с тегами, проверить в SIM |
-| Сеанс и калибровка | `go -C apps/go test -count=1 ./...`, `go -C apps/go vet ./...` | [plotter_service_test.go](../../apps/go/plotter_service_test.go), [sheet_test.go](../../apps/go/sheet_test.go), пробы без порта |
+| Сеанс и калибровка | `go -C apps/go test -count=1 ./...`, `go -C apps/go vet ./...` | [plotter_service_test.go](../../apps/go/internal/plotter/plotter_service_test.go), [sheet_test.go](../../apps/go/internal/plotter/sheet_test.go), пробы без порта |
 | Перенос документа | Импорт [контрольного A4](../../tests/plotter/a4/control.plottery-doc.json) в тестовый профиль | Изменить, перезагрузить, скачать копию, импортировать, проверить разные ID |
 | Пути и сборка | `npm --prefix apps/vue run build` и нативный скрипт | Проверить файлы в архиве, CI, загрузку `/research/handwriting/measure.js` и `/tests/plotter/scenarios.js` через Vite |
 
@@ -71,7 +85,7 @@ flowchart LR
 
 ```sh
 node --experimental-strip-types --test --test-name-pattern="routing" apps/vue/tests/image-trace.test.mjs
-go -C apps/go test -count=1 -run 'TestSpreadTurnAfterParking|TestFinishedStrokesDoNotConfirmFailedParking' .
+go -C apps/go test -count=1 -run 'TestSpreadTurnAfterParking|TestFinishedStrokesDoNotConfirmFailedParking' ./internal/plotter
 go -C apps/go run . sheet ../../tests/plotter/jobs/text-lower.plottery.json
 ```
 

@@ -15,9 +15,15 @@
 | Почерк, начертания, мастерская | `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
 | Фото, схема, SVG, PDF | `editor/image/trace.worker.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
 | Поля, A4, сгиб, смещение | `data/notebook-paper.ts` → `plotter/notebook-layout.ts` → `bed.ts` → `bed-export.ts` | [Бумага](docs/flows/paper.md) |
-| Печать, повтор, смена страницы | `plotter/BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `desktop_app.go` → `plotter_service.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
-| Обрыв USB, остановка, смена порта | `desktop_position.go`, `desktop_calibration.go`, `pen_setting.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
+| Печать, повтор, смена страницы | `plotter/BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `cmd/plottery/bridge.go` → `internal/plotter/page.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
+| Обрыв USB, остановка, смена порта | `internal/plotter/` → `stop.go`, `desktop_position.go`, `desktop_calibration.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
 | Сборка или перенос пути | `scripts/`, `Makefile`, `.github/workflows/desktop-builds.yml`, `apps/vue/dev/` | [Карта](docs/technical/architecture.md) и [команды](docs/technical/development.md) |
+
+## Работа с Go
+
+- [Карта Go](docs/technical/go.md) ведёт от `main.go` через `internal/cli` и от `cmd/plottery/main.go` через Wails. `internal/plotter` владеет сеансом. Формат листа в `internal/sheet`, расчёт траектории в `internal/motion`, протокол устройства в `internal/grbl`.
+- Точечный тест печати запускай в `./internal/plotter` относительно модуля. При изменении API [обнови и проверь типы](docs/technical/development.md#изменение-моста-wails). Методы для Vue принадлежат `Desktop`. Служебные методы `Service` напрямую не публикуются.
+- Для правок интерфейса воспроизведи нужную строку [проверки UX](docs/ux-review.md). Проверь новый и существующий профиль и переход с компактного экрана.
 
 ## Инварианты
 
