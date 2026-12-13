@@ -132,6 +132,7 @@ onMounted(()=>modal.value?.showModal())
       <section :key="step" class="picker-body" :aria-label="stages[step]">
         <template v-if="step===0">
           <h3 ref="stageHeading" tabindex="-1">Выберите основу почерка</h3>
+          <p class="meta">Почерк изменится во всём документе. Здесь можно сравнить варианты на одном фрагменте.</p>
           <fieldset><legend>{{sourceLabel}}</legend>
             <div class="style-options">
               <label v-for="card in cards" :key="card.family" class="style-option">

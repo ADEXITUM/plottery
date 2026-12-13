@@ -7,6 +7,7 @@ import {editText} from './data/paragraphs'
 import {asBlob,notebookSize,rulingStep,size,typeset} from './rendering/pages'
 import {basename,png,saveBlob,exportBook,vectorPage} from './rendering/exports'
 import SheetPreview from './editor/SheetPreview.vue'
+import {useSheetZoom} from './editor/zoom'
 import HandwritingSize from './editor/HandwritingSize.vue'
 import StudioGuide from './editor/StudioGuide.vue'
 import LetterChoices from './handwriting/LetterChoices.vue'
@@ -33,13 +34,27 @@ import {desktop,observePlotter,plotter} from './plotter/desktop'
 import {readDocumentFile} from './data/document-file'
 
 const store=useStudio(), doc=store.state.document, user=store.state.user, handwriting=store.state.handwriting
-const editing=ref(true), exportKind=ref<'scan'|'sheet'|'paths'>('scan'), travel=ref(true)
+const exportOptions=[
+  {id:'scan',name:'Скан бумаги',format:'PNG · PDF'},
+  {id:'sheet',name:'Штрихи на листе',format:'SVG'},
+  {id:'paths',name:'Траектории на столе',format:'SVG'},
+] as const
+const toolsExpanded=ref(false)
+const compactLayout=window.matchMedia('(max-width:780px)')
+const compact=ref(compactLayout.matches)
+function resizeLayout(){compact.value=compactLayout.matches}
+onMounted(()=>compactLayout.addEventListener('change',resizeLayout))
+onBeforeUnmount(()=>compactLayout.removeEventListener('change',resizeLayout))
+const toolsVisible=computed(()=>!compact.value||toolsExpanded.value)
+const editing=ref(true), exportKind=ref<typeof exportOptions[number]['id']>('scan'), travel=ref(true)
 const mode=computed<Mode>(()=>editing.value?'write':exportKind.value==='scan'?'scan':'plot')
 const exportMode=computed<Mode>(()=>exportKind.value==='sheet'?'write':mode.value)
+const firstVisit=ref(false)
 const profileView=ref<ProfileView|null>(null), current=ref(0), selected=ref(''), guideOpen=ref(false)
 const styleSource=ref<'editor'|'welcome'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
+const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
 const bedOpen=ref(false)
 const printing=ref(false)
 function showBed(print=false){printing.value=print;bedOpen.value=true}
@@ -66,7 +81,13 @@ function rememberPrint(source?:ReturnType<typeof readDocumentFile>){
   printedEditorRecords=source?'':requestedPrintRecords
   requestedPrintRecords=''
 }
+function showPrintHistory(){
+  bedOpen.value=false
+  browserPrint.value=undefined
+  openLibrary('prints')
+}
 function resumePrint(){
+  returnToEditor()
   const index=(plotter.value?.page??1)-1
   const saved=lastPrintSource.value??(printedEditorRecords&&printedEditorRecords!==JSON.stringify(store.state)
     ?reactive(JSON.parse(printedEditorRecords) as ReturnType<typeof readDocumentFile>):undefined)
@@ -140,10 +161,10 @@ watch([()=>store.ready,()=>doc,()=>handwriting],()=>{
   else history.push(point,historyGroup)
   historyId=doc.id;historyState=state;historyGroup=''
 },{deep:true,flush:'post',immediate:true})
-function changeText(text:string,inputType:string) {
-  if(printLocked.value)return
+function changeText(text:string,inputType:string,afterFigures:boolean) {
+  if(printLocked.value||text===doc.text)return
   historyGroup=['insertText','deleteContentBackward','deleteContentForward'].includes(inputType)?inputType:''
-  editText(doc,text);selected.value='';pasteHint.value=''
+  editText(doc,text,afterFigures);selected.value='';pasteHint.value=''
 }
 async function navigateHistory(redo=false) {
   if(printLocked.value)return
@@ -318,18 +339,25 @@ onMounted(()=>{
     const target=event.target
     return !(target instanceof Element)||target.id==='phrase'||!target.closest('input,textarea,[contenteditable=true]')
   },file=>{
-    tool.value='blocks';pastedImage.value=file
+    tool.value='blocks';toolsExpanded.value=true;pastedImage.value=file
   },message=>{pasteHint.value=message})
 })
 onBeforeUnmount(()=>stopImagePaste?.())
 onMounted(()=>document.addEventListener('keydown',editorShortcut))
 onBeforeUnmount(()=>document.removeEventListener('keydown',editorShortcut))
-watch(()=>store.ready,ready=>{if(ready&&!user.onboarded&&!browserPrint.value)guideOpen.value=true})
+watch(()=>store.ready,ready=>{if(ready&&!user.onboarded&&!browserPrint.value){
+  firstVisit.value=true
+  guideOpen.value=true
+}})
 watch(()=>user.theme,theme=>{
   document.documentElement.dataset.theme=theme
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='tide'?'#10212d':'#fafbf9')
 },{immediate:true})
-function showExport() {editing.value=false;selected.value='';error.value=''}
+function showExport() {
+  editing.value=false;selected.value='';error.value='';progress.value=''
+  if(compact.value)void nextTick(()=>document.querySelector('.export-panel')?.scrollIntoView())
+}
+watch([exportKind,pageIndex],()=>{if(!exporting.value)progress.value=''})
 function pick(i:number|'own') {
   const c=selected.value, skipped=new Set(handwriting.libraryOnly)
   if(i==='own') skipped.delete(c)
@@ -348,12 +376,23 @@ function selectBlock(id:string,part='') {
   const block=doc.blocks.find(b=>b.id===id)
   if(!block) return
   if(part || blockId.value!==id) partId.value=part || (block.kind==='diagram'?block.nodes[0].id:'')
-  blockId.value=id;tool.value='blocks';selected.value=''
+  blockId.value=id;tool.value='blocks';toolsExpanded.value=true;selected.value=''
 }
 function chooseTool(id:typeof tool.value) {
+  if(compact.value&&tool.value===id&&toolsExpanded.value){toolsExpanded.value=false;return}
   tool.value=id
+  toolsExpanded.value=true
   if(id==='blocks' && !blockId.value && doc.blocks.length) {
     selectBlock(doc.blocks[0].id);locateBlock(doc.blocks[0].id)
+  }
+}
+async function selectLetter(){
+  tool.value='text'
+  toolsExpanded.value=true
+  selected.value=selected.value===caretLetter.value?'':caretLetter.value
+  if(compact.value){
+    await nextTick()
+    document.getElementById('editor-tools')?.scrollIntoView()
   }
 }
 function moveNode(id:string,part:string,x:number,y:number) {
@@ -366,7 +405,7 @@ function placeBlock(id:string,after:number|null) {
   if(block) {block.after=after;locateBlock(id)}
 }
 function closeGuide() {
-  guideOpen.value=false;user.onboarded=true
+  guideOpen.value=false;firstVisit.value=false;user.onboarded=true
 }
 function applyStyle(value:Records['handwriting']) {
   if(printLocked.value)return
@@ -375,7 +414,7 @@ function applyStyle(value:Records['handwriting']) {
 }
 function openLibrary(view:LibraryView) {
   profileView.value=null;libraryView.value=view
-  if(view==='documents')void store.syncDocument().catch(()=>{})
+  if(view!=='hands')void store.syncDocument().catch(()=>{})
 }
 function returnToEditor() {
   libraryView.value=null;editing.value=true
@@ -384,47 +423,67 @@ function chooseHandwriting() {
   if(printLocked.value)return
   profileView.value=null;styleSource.value='editor'
 }
+async function startBlank() {
+  closeGuide()
+  try {
+    await store.newDocument()
+    await onDocumentCreated()
+  } catch { error.value='Не удалось создать документ. Попробуйте ещё раз в разделе «Мои документы».' }
+}
 async function startWithPaper() {
   closeGuide();await openPaper()
 }
 async function openPaper() {
   if(printLocked.value)return
-  returnToEditor();tool.value='paper'
+  returnToEditor();tool.value='paper';toolsExpanded.value=true
   await nextTick()
   document.querySelector<HTMLButtonElement>('#paper-types [aria-pressed="true"]')?.focus()
+  document.getElementById('editor-tools')?.scrollIntoView({block:'nearest'})
 }
 function onDocumentOpened() {
   returnToEditor()
-  paperDrafts.clear()
+  paperDrafts.clear();toolsExpanded.value=false
+  printNotice.value='';printProblem.value='';error.value='';pasteHint.value=''
+  hasCaret.value=false;range.value={start:0,end:0,head:0}
   measurementError.value=''
   editing.value=true;tool.value='text';current.value=0;blockId.value='';partId.value='';selected.value=''
 }
 async function onDocumentCreated() {
   onDocumentOpened()
   await nextTick()
-  document.querySelector<HTMLInputElement>('.work-title')?.focus()
+  preview.value?.focusWriting()
 }
 function openLibraryCopy(index:number) {
   onDocumentOpened()
   turnPage(index)
 }
 function turnPage(value:number) {if(Number.isFinite(value)) current.value=Math.min(pages.value.count-1,Math.max(0,Math.floor(value)))}
+async function navigatePage(value:number){
+  turnPage(value)
+  await nextTick()
+  const view=document.getElementById('sheet-view')
+  const board=view?.querySelector('.board')
+  if(board)board.scrollLeft=0
+  if(view&&view.getBoundingClientRect().top<0)view.scrollIntoView({block:'start'})
+}
 async function download(all=false) {
   if(!canSave.value) return
-  exporting.value=true; error.value=''
+  exporting.value=true; error.value='';progress.value=''
+  let saved=false
   try {
     if(all) {
       const snapshot=JSON.parse(JSON.stringify(doc)), hand=JSON.parse(JSON.stringify(renderHand.value))
       const layout=typeset(snapshot,hand,user.bed)
-      await exportBook(layout,snapshot,exportMode.value,user.theme,n=>{progress.value='Подготовка '+n+' из '+layout.count},user.bed&&JSON.parse(JSON.stringify(user.bed)))
+      saved=await exportBook(layout,snapshot,exportMode.value,user.theme,n=>{progress.value='Подготовка '+n+' из '+layout.count},user.bed&&JSON.parse(JSON.stringify(user.bed)))
     } else {
       const isScan=mode.value==='scan', index=pageIndex.value
       const filename=basename(doc)+'-'+String(index+1).padStart(3,'0')+(isScan?'.png':'.svg')
       const blob=isScan?await png(scan.value!):asBlob(vectorPage(pages.value,index,pageDoc.value,exportMode.value,user.theme,user.bed))
-      await saveBlob(blob,filename)
+      saved=await saveBlob(blob,filename)
     }
-  } catch (e) { error.value=e instanceof Error?e.message:'Экспорт не завершился. Попробуйте сохранить лист отдельно.' }
-  finally {exporting.value=false;progress.value=''}
+    progress.value=saved?(desktop?'Файл сохранён.':'Файл передан браузеру для скачивания.'):'Сохранение отменено.'
+  } catch (e) { progress.value='';error.value=e instanceof Error?e.message:'Экспорт не завершился. Попробуйте сохранить лист отдельно.' }
+  finally {exporting.value=false}
 }
 </script>
 <template>
@@ -437,6 +496,9 @@ async function download(all=false) {
     <button class="user-button" aria-label="Профиль" @click="profileView='profile'"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
   </div>
 </div></header>
+<div v-if="desktop&&!bedOpen&&!browserPrint" class="status-strip">
+  <PrintStatus compact @resume="resumePrint"/>
+</div>
 <main v-if="store.ready&&!libraryView">
   <header class="work-head">
     <div class="work-heading">
@@ -453,14 +515,14 @@ async function download(all=false) {
       <button class="quiet" :disabled="printLocked" @click="showExport"><Icon name="download"/>Экспорт</button>
       <button class="primary" :disabled="sendingPrint||(!desktop&&!canOutput)" @click="printCurrent"><Icon name="plot"/>{{plotter?.busy?'Ход печати':pages.count>1?'Печать страницы '+(pageIndex+1):'Печать на плоттере'}}</button>
     </div>
-    <button v-else class="quiet" @click="editing=true"><Icon name="back"/>К редактору</button>
+    <button v-else class="quiet" :disabled="exporting" @click="editing=true"><Icon name="back"/>К редактору</button>
   </header>
-  <PrintStatus v-if="desktop&&!bedOpen&&!browserPrint" compact @resume="resumePrint"/>
+
   <p v-if="printLocked" class="meta" role="status">Печатается страница {{localPrinting?.page}}. Редактирование будет доступно после завершения или остановки.</p>
   <p v-if="printProblem" role="alert" class="warning">{{printProblem}}</p>
   <p v-else-if="printNotice||sendingPrint" role="status" class="meta">{{sendingPrint?'Открываем страницу в Plottery…':printNotice}}</p>
   <div class="workspace">
-    <section id="sheet-view" class="preview">
+    <section id="sheet-view" class="preview" :class="{zoomed}">
       <div v-if="editing&&!printLocked" class="writing-toolbar">
         <div class="alignment-buttons history-buttons" role="group" aria-label="История правок">
           <button :disabled="!canUndo" aria-label="Отменить правку" title="Отменить · Ctrl+Z" aria-keyshortcuts="Control+Z Meta+Z" @mousedown.prevent @click="navigateHistory()"><Icon name="undo"/></button>
@@ -468,29 +530,38 @@ async function download(all=false) {
         </div>
         <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
         <button class="glyph-action" @mousedown.prevent @click="clipboardPaste">Вставить текст</button>
-        <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="tool='text';selected=selected===caretLetter?'':caretLetter">Начертание «{{caretLetter}}»</button>
-        <a class="mobile-jump" href="#editor-tools">К инструментам</a>
+        <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
+        <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>
         <span v-if="pasteHint" class="meta" role="status">{{pasteHint}}</span>
       </div>
+      <div class="sheet-navigation">
+        <div v-if="pages.count>1" class="pager" aria-label="Навигация по страницам">
+          <button :disabled="!pageIndex" aria-label="Предыдущая страница" @click="navigatePage(pageIndex-1)"><Icon name="back"/></button>
+          <label>Стр. <input aria-label="Номер страницы" type="number" :value="pageIndex+1" min="1" :max="pages.count" @change="navigatePage(Number(($event.target as HTMLInputElement).value)-1); ($event.target as HTMLInputElement).value=String(pageIndex+1)"> из {{pages.count}}</label>
+          <button :disabled="pageIndex>=pages.count-1" aria-label="Следующая страница" @click="navigatePage(pageIndex+1)"><Icon name="next"/></button>
+        </div>
+        <span class="sheet-description">{{doc.format==='notebook'?(notebookSide(doc,pageIndex)==='left'?'Левая страница · ':'Правая страница · '):''}}{{sheetSize.w}} × {{sheetSize.h}} мм</span>
+        <button class="zoom-control" :aria-pressed="zoomed" @click="toggleZoom">{{zoomed?'Лист целиком':compact?'Увеличить':'По ширине окна'}}</button>
+        <a v-if="!editing" class="mobile-jump" href="#export-tools">К экспорту</a>
+      </div>
       <SheetPreview ref="preview" :pages="pages" :index="pageIndex" :doc="pageDoc" :mode="mode" :theme="user.theme" :read-only="printLocked" :printable="editing&&tool==='paper'?sheetReach:undefined" :artwork="!editing&&exportKind==='sheet'" :travel="travel&&exportKind==='paths'" :selection="tool==='blocks'&&!printLocked?blockId:''" :part="partId" @select="selectBlock" @move="moveNode" @place="placeBlock" @turn="turnPage" @edit="changeText" @activate="startWriting" @range="(start,end,head)=>{range={start,end,head}}" @scan="scan=$event"/>
-      <div class="sheet-footer"><span>{{doc.format==='notebook'?(notebookSide(doc,pageIndex)==='left'?'Левая страница · ':'Правая страница · '):''}}{{sheetSize.w}} × {{sheetSize.h}} мм</span><div class="pager" aria-label="Навигация по листам"><button :disabled="!pageIndex" aria-label="Предыдущий лист" @click="turnPage(pageIndex-1)"><Icon name="back"/></button>
-        <label>Лист <input aria-label="Номер листа" type="number" :value="pageIndex+1" min="1" :max="pages.count" @change="turnPage(Number(($event.target as HTMLInputElement).value)-1); ($event.target as HTMLInputElement).value=String(pageIndex+1)"> из {{pages.count}}</label>
-        <button :disabled="pageIndex>=pages.count-1" aria-label="Следующий лист" @click="turnPage(pageIndex+1)"><Icon name="next"/></button></div></div>
     </section>
     <aside>
-      <section class="panel editor-panel" v-if="editing&&!printLocked" id="editor-tools" aria-label="Инструменты редактора">
-        <div class="section-switch editor-tabs" role="group" aria-label="Инструменты"><button v-for="t in tools" :id="t.id+'-tool'" :key="t.id" :aria-pressed="tool===t.id" @click="chooseTool(t.id)"><Icon :name="t.icon"/>{{t.name}}</button></div>
+      <section class="panel editor-panel" :class="{collapsed:!toolsVisible}" v-if="editing&&!printLocked" id="editor-tools" aria-label="Инструменты редактора">
+        <div class="section-switch editor-tabs" role="group" aria-label="Инструменты"><button v-for="t in tools" :id="t.id+'-tool'" :key="t.id" :aria-pressed="toolsVisible&&tool===t.id" :aria-expanded="compact?toolsVisible&&tool===t.id:undefined" @click="chooseTool(t.id)"><Icon :name="t.icon"/>{{t.name}}</button></div>
+        <div v-show="toolsVisible">
         <section v-if="tool==='text'" class="text-settings">
           <fieldset>
-            <legend>Почерк</legend>
+            <legend>Почерк всего документа</legend>
             <div class="handwriting-choice">
               <span>{{handName}}</span>
               <button class="quiet" @click="chooseHandwriting">Подобрать почерк</button>
             </div>
             <button class="link-btn saved-hands" @click="openLibrary('hands')">Мой почерк</button>
+            <p class="meta">Сохраните стиль или нарисуйте свои буквы.</p>
           </fieldset>
           <HandwritingSize :doc="doc"/>
-          <fieldset><legend>Чернила</legend><div class="ink-bar"><button v-for="(label,key) in inks" :key="key" :data-ink="key" :aria-pressed="doc.ink===key" @click="doc.ink=key"><i></i>{{label}}</button></div></fieldset>
+          <fieldset><legend>Цвет в файле</legend><div class="ink-bar"><button v-for="(label,key) in inks" :key="key" :data-ink="key" :aria-pressed="doc.ink===key" @click="doc.ink=key"><i></i>{{label}}</button></div></fieldset>
           <LetterChoices v-if="selected" :letter="selected" :hand="renderHand" :own="store.drawings[selected]" @choose="pick"/>
         </section>
         <BlockEditor v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
@@ -503,14 +574,6 @@ async function download(all=false) {
               </button>
             </div>
           </fieldset>
-          <section class="paper-reach" aria-label="Рабочая область плоттера">
-            <p class="paper-reach-heading"><strong>Рабочая область</strong><span>{{reachSize}} мм</span></p>
-            <p v-if="pageDoc.placementIssue" class="warning">{{pageDoc.placementIssue}}</p>
-            <p v-else-if="outsideReach" class="meta">Вне хода пера {{outsideReach}}. Серые зоны показаны на листе. Строки подстраиваются автоматически.</p>
-            <p v-else class="meta">Лист в пределах рабочего хода пера.</p>
-            <p class="meta">Пунктир на листе показывает поля текста.</p>
-            <button class="link-btn" @click="showBed()">Размещение на столе</button>
-          </section>
           <NotebookProfiles v-if="doc.format==='notebook'" :key="activePaper" :doc="doc" :user="user" @new="selectPaper(activePaper,true)" @change="turnPage(0)">
             <p v-if="doc.notebookLayout==='upright'" class="paper-purpose">Активная страница лежит на сетке, вторая — на опоре вровень со столом.</p>
             <FirstNotebookPage :doc="doc" :bed="user.bed" @change="turnPage(0)"/>
@@ -561,29 +624,42 @@ async function download(all=false) {
             </select></label>
             <label v-if="doc.ruling==='ruled'" class="field">Шаг линейки, мм<input type="number" min="3" max="20" step=".1" :value="rulingStep(doc)" @change="setMeasurement('pitch',$event)"></label>
           </template>
+          <section class="paper-reach" aria-label="Рабочая область плоттера">
+            <p class="paper-reach-heading"><strong>Рабочая область</strong><span>{{reachSize}} мм</span></p>
+            <p v-if="pageDoc.placementIssue" class="warning">{{pageDoc.placementIssue}}</p>
+            <p v-else-if="outsideReach" class="meta">Перо не дойдёт до серых зон ({{outsideReach}}). Строки подстроятся автоматически.</p>
+            <p v-else class="meta">Лист в пределах рабочего хода пера.</p>
+
+            <button class="link-btn" @click="showBed()">Размещение на столе</button>
+          </section>
           <p v-if="measurementError" role="alert" class="warning">{{measurementError}}</p>
           <PaperMargins v-if="!pageGrid(pageDoc)" :key="activePaper" :doc="doc" :bed="user.bed" :effective="pageDoc.margins" :open="doc.format!=='notebook'"/>
           <PrintAlignment v-if="doc.format==='notebook'" :doc="doc" :side="notebookSide(doc,pageIndex)" :profile="paperProfile"/>
         </div>
-        <a class="mobile-jump back-to-sheet" href="#sheet-view">К листу</a>
+        <button class="mobile-jump back-to-sheet" @click="toolsExpanded=false">Свернуть инструменты</button>
+        </div>
       </section>
-      <section v-else-if="!editing" class="panel export-panel">
-        <label class="field">Что сохранить<select v-model="exportKind" :disabled="exporting">
-          <option value="scan">Скан страницы</option><option value="sheet">Штрихи на листе</option><option value="paths">Траектории для плоттера</option>
-        </select></label>
+      <section v-else-if="!editing" id="export-tools" class="panel export-panel">
+        <fieldset class="export-options">
+          <legend>Что сохранить</legend>
+          <button v-for="option of exportOptions" :key="option.id" :disabled="exporting" :aria-pressed="exportKind===option.id" @click="exportKind=option.id">
+            <span>{{option.name}}</span><small>{{option.format}}</small>
+          </button>
+        </fieldset>
         <template v-if="exportKind==='scan'">
-          <label class="range-label" for="strength">Дефекты скана <output>{{doc.strength}}%</output></label>
+          <label class="range-label" for="strength">Эффект сканирования <output>{{doc.strength}}%</output></label>
           <input id="strength" v-model.number="doc.strength" type="range" min="0" max="100" step="1">
           <div class="range-ends"><span>Чистый</span><span>Потёртый</span></div>
-          <button class="link-btn" @click="doc.scanSeed=randomSeed()">Переложить лист</button>
+          <button class="link-btn" @click="doc.scanSeed=randomSeed()">Другой вариант скана</button>
         </template>
         <template v-else-if="exportKind==='paths'">
           <label class="check"><input v-model="travel" type="checkbox">Показать холостой ход пера</label>
           <button class="link-btn" @click="showBed()">Настроить размещение на столе</button>
         </template>
         <div class="export-actions"><button class="primary" :disabled="!canSave" @click="download()"><Icon name="download"/>Лист {{pageIndex+1}} · {{mode==='scan'?'PNG':'SVG'}}</button>
-          <button v-if="pages.count>1" class="quiet" :disabled="!canSave" @click="download(true)">Все листы · {{mode==='scan'?'PDF':'ZIP с SVG'}}</button></div>
+          <button v-if="mode==='scan'||pages.count>1" class="quiet" :disabled="!canSave" @click="download(true)">{{pages.count>1?'Все страницы':'Документ'}} · {{mode==='scan'?'PDF':'ZIP с SVG'}}</button></div>
         <p role="status" class="meta">{{progress || (exportKind==='scan'?'300 пикселей на дюйм в размере листа.':exportKind==='sheet'?'SVG в размере страницы, в миллиметрах.':'SVG в координатах стола, от угла каретки.')}}</p>
+        <a class="mobile-jump back-to-sheet" href="#sheet-view">К листу</a>
         <p v-if="!doc.text.trim()&&!doc.blocks.length" class="meta">Для экспорта добавьте на лист текст или рисунок.</p>
       </section>
       <p v-if="pages.absent.length" class="warning" role="status">Нет начертаний для {{pages.absent.join(' ')}}.</p>
@@ -592,9 +668,9 @@ async function download(all=false) {
     </aside>
   </div>
 </main>
-<BedDialog v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
-<BedDialog v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
-<StudioGuide v-if="guideOpen&&store.ready" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<BedDialog @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
+<BedDialog @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
+<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>
 <ProfilePanel v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>

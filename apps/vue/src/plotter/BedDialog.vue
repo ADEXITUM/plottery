@@ -12,14 +12,15 @@ import RulerCalibration from './RulerCalibration.vue'
 import {isA4BodyPlacement,notebookRedLineX,paperTopReach,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
 import {notebookRedField,notebookSide,pageGrid,printOffset,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
+import PrintAlignment from '../editor/PrintAlignment.vue'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
 import PrintStatus from './PrintStatus.vue'
-import {desktop,plotter,jobDigest} from './desktop'
+import {desktop,plotter,jobDigest,dismissedPlotterRun} from './desktop'
 import NotebookPlacementGuide from './NotebookPlacementGuide.vue'
 
 const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean}>()
-const emit=defineEmits<{close:[];turn:[index:number];started:[];rejected:[];requested:[job:string,speed:'standard'|'fast']}>()
+const emit=defineEmits<{close:[];history:[];turn:[index:number];started:[];rejected:[];requested:[job:string,speed:'standard'|'fast']}>()
 const modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>(),backToPrint=ref<HTMLButtonElement>(),ink=ref<SVGGElement>(),bounds=shallowRef<Rect>()
 const tab=ref<'sheet'|'trial'|'ruler'|'manual'|'guide'>(props.printing?'manual':'sheet')
 const showSheet=computed(()=>tab.value==='sheet'||tab.value==='guide'||(tab.value==='manual'&&!!desktop&&!calibratingPen.value))
@@ -121,6 +122,11 @@ const placementSteps=computed(()=>{
 const placementKey=computed(()=>JSON.stringify([props.index,placement.value,paperRect.value,pageDoc.value.spread,
   props.doc.notebookLayout,profile.value.edge,profile.value.depth]))
 const confirmedPlacement=ref('')
+const hasOffset=computed(()=>{
+  if(!pageSide.value)return false
+  const {x,y}=printOffset(props.doc,pageSide.value)
+  return x!==0||y!==0
+})
 const paperReady=computed(()=>confirmedPlacement.value===placementKey.value)
 const printHeld=ref(false)
 let releasePrint:ReturnType<typeof setTimeout>
@@ -131,6 +137,7 @@ function holdPrint(){
   releasePrint=setTimeout(()=>{printHeld.value=false},800)
 }
 function confirmPaper() {
+  if(plotter.value?.phase==='stopped')dismissedPlotterRun.value=plotter.value.run
   holdPrint()
   confirmedPlacement.value=placementKey.value
   selectedPrintStep.value='print'
@@ -321,7 +328,14 @@ const printStep=computed(()=>{
 })
 const showPaperTop=computed(()=>tab.value==='guide'||(printWizard.value&&tab.value==='manual'&&printStep.value==='paper'))
 const focusedStepHeading=ref<HTMLElement>()
+watch(()=>plotter.value?.phase,phase=>{
+  if(phase==='stopped'||phase==='error'){
+    confirmedPlacement.value=''
+    selectedPrintStep.value=undefined
+  }
+})
 watch(deviceReady,ready=>{
+  if(!ready)confirmedPlacement.value=''
   if(ready&&selectedPrintStep.value==='device')selectedPrintStep.value=undefined
 })
 async function selectPrintStep(step:PrintStep,focusPanel=false){
@@ -447,8 +461,16 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
 </script>
 <template><dialog ref="modal" class="bed-dialog" :class="{'print-wizard':printWizard}" aria-labelledby="bed-title" @cancel.prevent="emit('close')">
   <header class="welcome-head"><div><h2 ref="heading" id="bed-title" tabindex="-1">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2>
-    <p v-if="printing" class="print-document">{{doc.title||'Без названия'}} · Страница {{index+1}} из {{pages.count}}<template v-if="printWizard&&pageSide"> · {{pageHeading.toLowerCase()}}</template></p>
+    <p v-if="printing" class="print-document">{{doc.title||'Без названия'}}<template v-if="tab!=='manual'||pages.count===1"> · Страница {{index+1}} из {{pages.count}}<template v-if="printWizard&&pageSide"> · {{pageHeading.toLowerCase()}}</template></template></p>
   </div><button class="dismiss" :aria-label="printing?'Вернуться в редактор':'Закрыть схему стола'" @click="emit('close')">×</button></header>
+  <div v-if="printing&&tab==='manual'&&pages.count>1" class="print-page">
+    <label class="page-picker">Страница для печати
+      <select :value="index" :disabled="plotterBusy" @change="emit('turn',Number(($event.target as HTMLSelectElement).value))">
+        <option v-for="n in pages.count" :key="n" :value="n-1">{{n}} из {{pages.count}}{{pageSide?(notebookSide(doc,n-1)==='left'?' · левая':' · правая'):''}}</option>
+      </select>
+    </label>
+    <button v-if="index>0&&!plotterBusy" class="quiet" @click="emit('turn',0)">К первой странице</button>
+  </div>
   <ol v-if="printWizard&&(tab==='manual'||tab==='guide')" class="print-steps" aria-label="Этапы печати">
     <li v-for="step in printSteps" :key="step.id">
       <button type="button" :aria-current="step.id===printStep?'step':undefined" :disabled="plotterBusy" @click="selectPrintStep(step.id)">{{step.label}}</button>
@@ -552,10 +574,6 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <li v-if="showSheet&&contactOpen&&contactTarget"><i class="key-contact" aria-hidden="true"/>Пробный кружок</li>
         <li><svg viewBox="-19 -29 24 33" aria-hidden="true"><use href="#bed-pen-shape"/></svg>Ручка</li>
       </ul></section>
-      <template v-if="printing&&tab==='manual'">
-        <label v-if="pages.count>1" class="page-picker">Страница для печати<select :value="index" :disabled="plotterBusy" @change="emit('turn',Number(($event.target as HTMLSelectElement).value))"><option v-for="n in pages.count" :key="n" :value="n-1">{{n}} из {{pages.count}}</option></select></label>
-        <button v-if="index>0&&!plotterBusy" class="link-btn" @click="emit('turn',0)">К первой странице</button>
-      </template>
     </div>
     <section ref="focusedStepHeading" class="bed-controls">
       <template v-if="tab==='guide'">
@@ -568,8 +586,13 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
           :pages="pages" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :placement-guide="hasPlacementGuide"
-          @next="nextPrintPage" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed)=>emit('requested',job,speed)" @started="emit('started')" @rejected="emit('rejected')"
-          @confirm-paper="confirmPaper" @guide="tab='guide'" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event"/>
+          @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed)=>emit('requested',job,speed)" @started="emit('started')" @rejected="emit('rejected')"
+          @confirm-paper="confirmPaper" @guide="tab='guide'" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event">
+          <template v-if="pageSide&&hasOffset&&problem">
+            <p>Проверьте поправку печати для этой стороны.</p>
+            <PrintAlignment :doc="doc" :side="pageSide" :profile="paperProfile" expanded/>
+          </template>
+        </DesktopControls>
       </template>
       <template v-if="tab==='trial'||tab==='sheet'">
       <div class="dimension-pair"><label class="field">Зажим<select :value="profile.edge" @change="setEdge"><option v-for="(label,k) of edges" :key="k" :value="k">{{label}}</option></select></label>
@@ -584,7 +607,8 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <button class="quiet" :disabled="index===0" @click="jobNotice='';emit('turn',index-1)">Предыдущая страница</button>
           <button class="quiet" :disabled="index+1>=pages.count" @click="jobNotice='';emit('turn',index+1)">Следующая страница</button>
         </div>
-        <p v-if="paperProfile" class="meta">Замеры из профиля «{{paperProfile.name}}». Свои можно ввести через «Бумага → Не выбрано».</p>
+        <PrintAlignment v-if="pageSide" :doc="doc" :side="pageSide" :profile="paperProfile" :expanded="hasOffset&&!!problem"/>
+        <p v-if="paperProfile" class="meta">Замеры из профиля «{{paperProfile.name}}». Свои можно ввести через «Бумага → Без профиля».</p>
         <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="quiet" :disabled="!!paperProfile" @click="placeNotebook">Уложить тетрадь вертикально</button>
         <div v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>
         <template v-if="pageDoc.spread&&placement.rotated&&placement.turn==='left'">
@@ -664,8 +688,11 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
 .print-layout .bed-map{height:clamp(220px,42dvh,400px);background:var(--board)}
 .guide-steps{display:grid;gap:.65rem;margin:.65rem 0 1.1rem;padding-left:1.3rem}
 .guide-steps li::marker{color:var(--accent);font-weight:650}
-.print-layout figure figcaption{font-weight:600;color:var(--text);margin:.65rem 0;text-align:left}.page-picker{font-size:.84rem;color:var(--muted);margin:.7rem 0}
-.page-picker{display:flex;align-items:center;justify-content:space-between;gap:.5rem}.page-picker select{font:inherit;padding:.2rem .4rem;border-radius:.4rem;background:var(--surface);border:1px solid var(--line);color:var(--text)}
+.print-layout figure figcaption{font-weight:600;color:var(--text);margin:.65rem 0;text-align:left}
+.print-page,.page-picker{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap}
+.print-page{margin:0 0 .8rem}
+.page-picker{font-size:.9rem;font-weight:600}
+.page-picker select{width:auto;min-height:2.35rem;color:var(--accent);border-color:var(--accent)}
 .paper-tools,.map-legend{width:100%;color:var(--muted);font-size:.85rem}.paper-tools>summary{cursor:pointer;padding:.3rem 0;width:fit-content}
 .map-legend{padding:.6rem .75rem;border:1px solid var(--line);border-radius:.65rem;background:var(--board)}
 .map-legend h3{font-size:.82rem;color:var(--text);margin-bottom:.4rem}

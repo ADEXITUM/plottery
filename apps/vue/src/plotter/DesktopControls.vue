@@ -8,12 +8,13 @@ import Icon from '../components/Icon.vue'
 const props=defineProps<{makeJob:()=>string;contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];placementGuide:boolean}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
+const simulate=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
 const speedKey='plottery.print-speed'
 const printSpeed=ref<'standard'|'fast'>(localStorage.getItem(speedKey)==='standard'?'standard':'fast')
 watch(printSpeed,value=>localStorage.setItem(speedKey,value))
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
-const emit=defineEmits<{next:[];done:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
+const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
@@ -105,7 +106,7 @@ async function run(fn:()=>Promise<unknown>){
 async function refresh(){
   const [available,saved]=await Promise.all([api.Ports(),api.SavedPlotterPorts()])
   ports.value=available??[];savedPorts.value=saved??[]
-  if(selected.value!=='SIM'&&!ports.value.some(p=>p.name===selected.value))selected.value=(ports.value.find(p=>p.ch340)??ports.value.find(p=>p.usb)??ports.value[0])?.name??''
+  if(!ports.value.some(p=>p.name===selected.value))selected.value=(ports.value.find(p=>p.ch340)??ports.value.find(p=>p.usb)??ports.value[0])?.name??''
 }
 onMounted(()=>{void refresh().catch(e=>{error.value=String(e)})})
 function manual(action:'bind'|'close'|'forget'){
@@ -134,25 +135,34 @@ function preventHeldActivation(event:KeyboardEvent){
     <PrintStatus :hide-finished="!finished||step!=='print'"/>
     <div v-if="!plotter?.busy" ref="workflow" class="workflow-main">
       <template v-if="step==='device'&&!plotter?.port">
-        <h3 tabindex="-1">Подключите плоттер</h3>
-        <div class="input-row">
-          <label class="field" for="print-port">Устройство</label>
-          <select id="print-port" v-model="selected" @change="settingsPort=''" :disabled="busy">
-            <option v-if="!ports.length" value="" disabled>USB-порт не найден</option>
-            <option v-for="p in ports" :key="p.name" :value="p.name">{{p.name}}{{p.ch340?' · USB CH340':p.usb?' · USB':''}}</option>
-            <option value="SIM">Симулятор · без USB</option>
-          </select>
-          <button class="refresh-port" :disabled="busy" aria-label="Обновить порты" title="Обновить порты" @click="run(refresh)"><Icon name="refresh"/></button>
+        <h3 tabindex="-1">Как печатать?</h3>
+        <div class="section-switch" role="group" aria-label="Способ печати">
+          <button :aria-pressed="!simulate" :disabled="busy" @click="simulate=false">Плоттер USB</button>
+          <button :aria-pressed="simulate" :disabled="busy" @click="simulate=true">Симулятор</button>
         </div>
-        <p v-if="selected==='SIM'" class="hint">Проверьте печать и парковку без USB.</p>
-        <details v-if="selected&&selected!=='SIM'&&otherPorts.length" class="transfer-port">
-          <summary>Плоттер раньше был на другом порту</summary>
-          <label class="field">Настройки плоттера<select v-model="settingsPort" :disabled="busy">
-            <option value="">Для текущего порта {{selected}}</option>
-            <option v-for="p in otherPorts" :key="p" :value="p">Использовать настройки {{p}}</option>
-          </select></label>
-        </details>
-        <button class="primary" :disabled="busy||!selected" @click="run(()=>api.Connect(selected,selected!=='SIM'&&otherPorts.includes(settingsPort)?settingsPort:''))">{{selected==='SIM'?'Подключить симулятор':'Проверить и подключить'}}</button>
+        <template v-if="simulate">
+          <p class="hint">Проверьте укладку, печать и парковку без подключения плоттера. Результат появится в истории с пометкой «Симуляция».</p>
+          <button class="primary" :disabled="busy" @click="run(()=>api.Connect('SIM',''))">Подключить симулятор</button>
+        </template>
+        <template v-else>
+          <div class="input-row">
+            <label class="field" for="print-port">Порт плоттера</label>
+            <select id="print-port" v-model="selected" @change="settingsPort=''" :disabled="busy">
+              <option v-if="!ports.length" value="" disabled>USB-порт не найден</option>
+              <option v-for="p in ports" :key="p.name" :value="p.name">{{p.name}}{{p.ch340?' · USB CH340':p.usb?' · USB':''}}</option>
+            </select>
+            <button class="refresh-port" :disabled="busy" aria-label="Обновить порты" title="Обновить порты" @click="run(refresh)"><Icon name="refresh"/></button>
+          </div>
+          <p v-if="!ports.length" class="hint">Подключите кабель USB и обновите список портов.</p>
+          <details v-if="selected&&otherPorts.length" class="transfer-port">
+            <summary>Плоттер раньше был на другом порту</summary>
+            <label class="field">Настройки плоттера<select v-model="settingsPort" :disabled="busy">
+              <option value="">Для текущего порта {{selected}}</option>
+              <option v-for="p in otherPorts" :key="p" :value="p">Использовать настройки {{p}}</option>
+            </select></label>
+          </details>
+          <button class="primary" :disabled="busy||!selected" @click="run(()=>api.Connect(selected,otherPorts.includes(settingsPort)?settingsPort:''))">Проверить и подключить</button>
+        </template>
       </template>
       <template v-else-if="step==='device'&&!plotter?.bound">
         <h3 tabindex="-1">Исходное положение ручки</h3>
@@ -185,8 +195,9 @@ function preventHeldActivation(event:KeyboardEvent){
         <p v-if="placementSteps.length===1">{{placementSteps[0]}}</p>
         <ol v-else class="placement-steps"><li v-for="instruction in placementSteps" :key="instruction">{{instruction}}</li></ol>
         <div class="print-actions">
-          <button :class="paperReady?'text-action':'primary'" :disabled="busy" @click="emit('guide')">Показать на схеме</button>
-          <button :class="placementGuide&&!paperReady?'text-action':'primary'" :disabled="busy" @click="emit('confirmPaper')">{{paperReady?'К печати':placementGuide?'Тетрадь уложена':'Бумага уложена · к печати'}}</button>
+          <button class="text-action" :disabled="busy" @click="emit('guide')">Показать укладку по шагам</button>
+          <button class="primary" :disabled="busy" @click="emit('confirmPaper')">{{paperReady?'К печати':placementGuide?'Тетрадь уложена':'Бумага уложена · к печати'}}</button>
+          <template v-if="!ready"><p role="alert">{{problem}}</p><slot/></template>
           <button v-if="!ready" class="text-action" @click="emit('settings')">Настройки стола</button>
         </div>
       </template>
@@ -203,9 +214,11 @@ function preventHeldActivation(event:KeyboardEvent){
         <button v-if="page<pages.count" class="primary" @click="nextPage">{{nextLabel}}</button>
         <button v-else class="primary" @click="emit('done')">Готово</button>
         <button class="text-action" @click="emit('holdPrint');repeat=true">Напечатать ещё раз</button>
+        <button class="text-action" @click="emit('history')">История печати</button>
       </template>
       <template v-else-if="!ready">
-        <h3 tabindex="-1">Проверьте размещение</h3><p>{{problem}}</p>
+        <h3 tabindex="-1">Проверьте размещение</h3><p role="alert">{{problem}}</p>
+        <slot/>
         <button class="primary" @click="emit('settings')">Открыть настройки стола</button>
       </template>
       <template v-else-if="!paperReady">

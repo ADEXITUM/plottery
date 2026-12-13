@@ -66,8 +66,8 @@ function loaded() {
 onMounted(()=>modal.value?.showModal())
 </script>
 <template>
-  <dialog ref="modal" class="profile-modal" :class="{wide:view!=='profile'}" @cancel.prevent="emit('close')">
-    <header class="modal-head"><h2>{{labels[view]}}</h2><button class="icon-button" aria-label="Закрыть профиль" @click="emit('close')">×</button></header>
+  <dialog ref="modal" class="profile-modal" :aria-label="labels[view]" :class="{wide:view!=='profile',notebook:view==='notebook'&&!loading&&!failure}" @cancel.prevent="emit('close')">
+    <header class="modal-head"><h2>{{labels[view]}}</h2><button class="icon-button" :aria-label="view==='profile'?'Закрыть профиль':'Закрыть мастерскую'" @click="emit('close')">×</button></header>
     <template v-if="view==='profile'">
       <label class="field">Имя<input v-model="user.name" maxlength="80" placeholder="Как к вам обращаться"></label>
       <button class="profile-destination" @click="modal?.close();emit('handwriting')">
@@ -91,9 +91,15 @@ onMounted(()=>modal.value?.showModal())
 </template>
 
 <style scoped>
+.profile-modal.notebook {padding:0}
+.profile-modal.notebook .modal-head,.profile-modal.notebook .link-btn {display:none}
+.profile-modal.notebook iframe {display:block;width:100%;height:88dvh;margin:0;border:0}
 .profile-destination {display:grid;grid-template-columns:auto 1fr auto;align-items:center;text-align:left;gap:12px;width:100%;margin-top:18px;padding:12px;border:1px solid var(--line);border-radius:12px}
 .profile-destination:hover {border-color:var(--accent)}
-.profile-destination+.profile-destination {margin-top:8px}
+.profile-destination+.profile-modal.notebook {padding:0}
+.profile-modal.notebook .modal-head,.profile-modal.notebook .link-btn {display:none}
+.profile-modal.notebook iframe {display:block;width:100%;height:88dvh;margin:0;border:0}
+.profile-destination {margin-top:8px}
 .profile-destination span {display:grid;gap:2px}
 .profile-destination small {color:var(--muted)}
 .profile-destination .icon {color:var(--accent)}

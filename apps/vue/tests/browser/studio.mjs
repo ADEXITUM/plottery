@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict'
+import {readFile} from 'node:fs/promises'
+import {createRequire} from 'node:module'
+
+const {chromium}=createRequire(import.meta.url)('playwright-core')
+const url=new URL(process.argv[2]??'http://localhost:5173/')
+assert.ok(['localhost','127.0.0.1','[::1]'].includes(url.hostname))
+
+// The stub stays busy until the test explicitly confirms parking.
+function stubDesktop(){
+  const listeners=new Map()
+  let status={run:0,phase:'',port:'',busy:false,bound:false,liftReady:false,jobDigest:''}
+  function publish(change) {
+    status={...status,...change}
+    listeners.get('plotter:status')?.({...status})
+  }
+  window.runtime={EventsOn(name,fn){listeners.set(name,fn);return ()=>listeners.delete(name)}}
+  window.pagesSent=[]
+  window.finishParking=()=>publish({
+    busy:false,returning:false,turnPage:status.face==='upper'&&status.page<status.pages,
+  })
+  window.go={main:{Desktop:{
+    Ports:async()=>[],SavedPlotterPorts:async()=>[],TakeBrowserPrint:async()=>'',
+    Status:async()=>({...status}),
+    async Connect(port){
+      if(port!=='SIM')throw Error('Only SIM is available')
+      publish({run:1,phase:'connect',port,bound:true,simulated:true,liftReady:true})
+    },
+    async PrintPageAtSpeed(job){
+      const {face,page,strokes}=JSON.parse(job)
+      const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(job))
+      const jobDigest=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
+      window.pagesSent.push([page.number,face])
+      publish({run:status.run+1,phase:'print',busy:true,returning:true,face,page:page.number,
+        pages:page.total,strokes:strokes.length,sent:strokes.length,turnPage:false,jobDigest})
+    },
+    async Stop(){publish({phase:'stopped',busy:false,returning:false,message:'Очередь печати очищена.'})},
+  }}}
+}
+
+const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL??'chrome',headless:true})
+const errors=[]
+async function createPage(bridge){
+  const page=await browser.newPage({viewport:{width:1280,height:860}})
+  page.setDefaultTimeout(10000)
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.route('**/api/desktop-print',route=>route.abort())
+  if(bridge)await page.addInitScript(stubDesktop)
+  await page.goto(url.href)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  return {page,button,click:name=>button(name).click()}
+}
+async function editor(){
+  const {page,click}=await createPage(false)
+  await click('Открыть пример')
+  // Clicking below the last inline object must not edit the line above it.
+  await click('Вставки')
+  await click('Добавить дробь')
+  const phrase=page.locator('#phrase')
+  const before=await phrase.inputValue()
+  const figure=await page.locator('.block-hit').first().boundingBox()
+  await page.mouse.click(figure.x+8,figure.y+figure.height+15)
+  assert.equal(await phrase.inputValue(),before)
+  await page.keyboard.insertText('Подпись')
+  assert.equal(await phrase.inputValue(),before.trimEnd()+'\nПодпись')
+  const caret=await page.locator('.writing-caret').boundingBox()
+  assert.ok(caret.y>figure.y+figure.height)
+  await click('Отменить правку')
+  assert.equal(await phrase.inputValue(),before)
+  assert.equal(await page.locator('.block-hit').count(),1)
+  await click('Экспорт')
+  const [download]=await Promise.all([page.waitForEvent('download'),click('Документ · PDF')])
+  assert.match(download.suggestedFilename(),/\.pdf$/)
+  const pdf=await readFile(await download.path())
+  assert.equal(pdf.subarray(0,5).toString(),'%PDF-')
+  await click('К редактору')
+  await page.setViewportSize({width:360,height:760})
+  const sheet=page.locator('.sheet-frame')
+  const initial=await sheet.boundingBox()
+  await click('Увеличить')
+  assert.ok((await sheet.boundingBox()).width>initial.width)
+  await click('Лист целиком')
+  await click('Тёмная тема Прилив')
+  for(const tab of ['Текст','Бумага','Вставки']){
+    await click(tab)
+    await page.locator('#editor-tools button[aria-expanded="true"]').waitFor()
+    assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tab)
+  }
+  await click('Свернуть инструменты')
+  await click('Увеличить')
+  await page.reload()
+  await page.getByRole('button',{name:'Лист целиком',exact:true}).waitFor()
+  assert.ok((await sheet.boundingBox()).width>initial.width)
+  await click('Бумага')
+  await page.getByRole('button',{name:'Увеличить',exact:true}).waitFor()
+  await click('Текст')
+  await page.getByRole('button',{name:'Лист целиком',exact:true}).waitFor()
+  await page.getByRole('button',{name:'Мои документы'}).waitFor()
+  assert.equal(await page.locator('dialog[open]').count(),0)
+  await page.close()
+}
+async function printing(){
+  const {page,button,click}=await createPage(true)
+  await page.setViewportSize({width:1024,height:640})
+  await click('Начать с чистого листа')
+  await page.locator('#phrase:focus').waitFor()
+  await page.keyboard.insertText(Array.from({length:62},(_,i)=>'Строка '+(i+1)).join('\n'))
+  await click('Бумага')
+  await page.getByRole('button',{name:/^Обычная тетрадь/}).click()
+  await click('По ширине окна')
+  await page.evaluate(()=>window.scrollTo(0,document.body.scrollHeight))
+  await click('Следующая страница')
+  await page.waitForFunction(()=>document.querySelector('.sheet-frame').getBoundingClientRect().top>=0)
+  await click('Лист целиком')
+  await click('Печать страницы 2')
+  const firstPage=await button('К первой странице').boundingBox()
+  assert.ok(firstPage.y>=0&&firstPage.y+firstPage.height<640)
+  await click('К первой странице')
+  await page.keyboard.press('Escape')
+  await page.getByText('Поправка печати',{exact:true}).click()
+  const offset=page.locator('.paper-settings').getByLabel('Вверх по странице, мм')
+  await offset.fill('20')
+  await click('Сохранить поправку')
+  const preview=await page.locator('.sheet-frame').boundingBox()
+  assert.ok(preview.y<640&&preview.y+preview.height>0)
+  await click('Печать страницы 1')
+  await click('Симулятор')
+  await click('Подключить симулятор')
+  await click('Тетрадь уложена')
+  const wizard=page.locator('.device-workflow')
+  await wizard.getByText('Обнулить значения').click()
+  await wizard.getByText('Сохранить поправку').click()
+  const sent=()=>page.evaluate(()=>window.pagesSent)
+  for(const number of [1,2]){
+    const start=button('Напечатать страницу '+number)
+    await start.waitFor()
+    assert.equal((await sent()).length,number-1)
+    await start.click()
+    await page.getByText('Возврат в парковку',{exact:true}).waitFor()
+    assert.equal(await button('Напечатать ещё раз').count(),0)
+    await page.evaluate(()=>window.finishParking())
+    if(number===1)await click('К правой странице 2')
+  }
+  await page.getByText('Переверните лист',{exact:true}).waitFor()
+  assert.deepEqual(await sent(),[[1,'lower'],[2,'upper']])
+  await click('История печати')
+  await button('Открыть копию').nth(1).waitFor()
+  await button('Открыть копию').first().click()
+  await page.getByLabel('Номер страницы').waitFor()
+  assert.equal(await page.getByLabel('Номер страницы').inputValue(),'2')
+  assert.equal((await sent()).length,2)
+  assert.match(await page.getByLabel('Название документа').inputValue(),/^Копия · /)
+  await page.close()
+}
+async function stopping(){
+  const {page,button,click}=await createPage(true)
+  await click('К печати примера')
+  await click('Симулятор')
+  await click('Подключить симулятор')
+  await click('Бумага уложена · к печати')
+  await click('Напечатать страницу 1')
+  await button('Остановить').waitFor()
+  await page.keyboard.press('Escape')
+  await click('Мои документы')
+  await click('Остановить')
+  await page.getByText('Печать остановлена').waitFor()
+  await click('История печати')
+  assert.equal(await button('Открыть копию').count(),0)
+  await click('К редактору')
+  await click('Печать на плоттере')
+  await button('Бумага уложена · к печати').waitFor()
+  assert.equal(await button('Напечатать страницу 1').count(),0)
+  await click('Бумага уложена · к печати')
+  await click('Напечатать страницу 1')
+  await click('Остановить')
+  await page.getByText('Печать остановлена').waitFor()
+  await click('Бумага уложена · к печати')
+  await button('Напечатать страницу 1').waitFor()
+  assert.equal(await page.getByText('Печать остановлена').count(),0)
+  await page.close()
+}
+try{
+  await editor()
+  await printing()
+  await stopping()
+  assert.deepEqual(errors,[])
+  console.log('Plottery browser smoke passed')
+}finally{await browser.close()}

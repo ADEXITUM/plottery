@@ -7,7 +7,15 @@ export function paragraphs(text:string) {
     return line.trim()?[{content:line,label:line.trim().slice(0,32),end:end-1}]:[]
   })
 }
-export function editText(doc:LetterDocument,text:string) {
+export function editText(doc:LetterDocument,text:string,afterFigures=false) {
+  // A caption follows the current figures. Pin end-of-text figures to the
+  // previous paragraph before the caption becomes the new last paragraph.
+  if(afterFigures){
+    const last=paragraphs(doc.text).length
+    for(const block of doc.blocks){
+      if((!block.mode||block.mode==='flow')&&(block.after===null||block.after>last))block.after=last
+    }
+  }
   if(doc.alignments?.length) {
     const before=doc.text.split('\n'),after=text.split('\n'),styles=doc.alignments
     let start=0,tail=0

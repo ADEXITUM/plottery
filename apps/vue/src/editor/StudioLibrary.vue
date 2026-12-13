@@ -3,6 +3,7 @@ import {computed,nextTick,onMounted,ref,watch} from 'vue'
 import {useStudio} from '../data/store'
 import {engine} from '../handwriting/engine'
 import Icon from '../components/Icon.vue'
+import DocumentFiles from './DocumentFiles.vue'
 import type {DocumentCopy,Library,PrintCopy} from '../data/model'
 
 export type LibraryView=keyof Library
@@ -11,7 +12,7 @@ const emit=defineEmits<{close:[];opened:[page:number];created:[];handwriting:[];
 const store=useStudio()
 const heading=ref<HTMLElement>(),view=ref(props.initial),query=ref(''),busy=ref(false),message=ref(''),error=ref(''),removeId=ref('')
 const name=ref(''),author=ref(store.state.user.name),showName=ref(false)
-const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short'})
+const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'medium'})
 const title=(item:DocumentCopy)=>item.records.document.title.trim()||'Без названия'
 const handLabel=(key?:string)=>engine.families[key??'round']?.name??'Пользовательский'
 const handName=computed(()=>store.activeSavedHand?.name??handLabel(store.state.handwriting.hand.family))
@@ -68,7 +69,11 @@ function openDocument(item:DocumentCopy){
   void run(async()=>{await store.openSavedDocument(item.id);emit('opened',0)},'Не удалось открыть документ.')
 }
 function openPrint(item:PrintCopy){
-  void run(async()=>{await store.openDocument(item.records,true);emit('opened',item.page-1)},'Не удалось создать документ из истории печати.')
+  void run(async()=>{
+    const document={...item.records.document,title:('Копия · '+title(item)).slice(0,100)}
+    await store.openDocument({...item.records,document},true)
+    emit('opened',item.page-1)
+  },'Не удалось создать документ из истории печати.')
 }
 function remove(id:string){
   void run(async()=>{await store.removeEntry('hands',id);removeId.value='';message.value='Почерк удалён из сохранённых.'},'Не удалось удалить почерк.')
@@ -85,7 +90,10 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
         <h1 v-else id="documents-title" ref="heading" tabindex="-1">Мои документы</h1>
       </header>
       <button v-if="view==='hands'" class="primary" :disabled="readOnly" @click="emit('handwriting')">Подобрать почерк</button>
-      <button v-else class="primary" :disabled="busy" @click="create"><Icon name="page"/>Новый документ</button>
+      <div v-else class="collection-actions">
+        <DocumentFiles import-only :disabled="busy" @opened="emit('opened',0)"/>
+        <button class="primary" :disabled="busy" @click="create"><Icon name="page"/>Новый документ</button>
+      </div>
     </div>
 
     <template v-if="view==='hands'">
@@ -124,6 +132,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
         <input v-model="query" type="search" aria-label="Поиск по документам" placeholder="Поиск по документам">
       </div>
     </template>
+    <p v-if="view==='prints'&&!empty" class="meta">«Открыть копию» создаст отдельный документ и откроет нужную страницу. Печать запускается вручную.</p>
     <p v-if="message" class="meta" role="status">{{message}}</p>
     <p v-if="error||store.documentSaveError||store.saveError" class="warning" role="alert">{{error||store.documentSaveError||store.saveError}}</p>
     <p v-if="empty" class="collection-empty">{{query.trim()?'По этому запросу ничего нет.':emptyText[view]}}</p>

@@ -46,7 +46,7 @@ export async function exportBook(pages:DocumentPages,doc:LetterDocument,mode:Mod
       canvas.width=0
       await new Promise(resolve=>setTimeout(resolve,0))
     }
-    await saveBlob(pdf.output('blob'),name+'.pdf')
+    return saveBlob(pdf.output('blob'),name+'.pdf')
   } else {
     const {zipSync,strToU8}=await import('fflate'), files:Record<string,Uint8Array>={}
     for(let i=0;i<pages.count;i++) {
@@ -54,6 +54,6 @@ export async function exportBook(pages:DocumentPages,doc:LetterDocument,mode:Mod
       files['page-'+String(i+1).padStart(3,'0')+'.svg']=strToU8(await asBlob(vectorPage(pages,i,pages.paper(i),mode,theme,profile)).text())
       await new Promise(resolve=>setTimeout(resolve,0))
     }
-    await saveBlob(new Blob([new Uint8Array(zipSync(files))],{type:'application/zip'}),name+'.zip')
+    return saveBlob(new Blob([new Uint8Array(zipSync(files))],{type:'application/zip'}),name+'.zip')
   }
 }

@@ -11,7 +11,7 @@ import {size,makePage,drawTravel,scanned} from '../rendering/pages'
 import {paperMargins} from '../rendering/margins'
 import type {Rect} from '../plotter/bed'
 const props=defineProps<{pages:DocumentPages;index:number;doc:LetterDocument;mode:Mode;theme:Theme;travel:boolean;printable?:Rect;artwork?:boolean;readOnly?:boolean;selection:string;part:string}>()
-const emit=defineEmits<{edit:[text:string,inputType:string];range:[start:number,end:number,head:number];activate:[];scan:[HTMLCanvasElement|null];select:[id:string,part:string];move:[id:string,node:string,x:number,y:number];place:[id:string,after:number|null];turn:[index:number]}>()
+const emit=defineEmits<{edit:[text:string,inputType:string,afterFigures:boolean];range:[start:number,end:number,head:number];activate:[];scan:[HTMLCanvasElement|null];select:[id:string,part:string];move:[id:string,node:string,x:number,y:number];place:[id:string,after:number|null];turn:[index:number]}>()
 const host=ref<HTMLDivElement>(), busy=ref(false), error=ref('')
 const writer=ref<InstanceType<typeof SheetWriting>>()
 defineExpose({focusWriting:()=>writer.value?.focus(),insertText:(value:string)=>writer.value?.insertText(value),
@@ -115,7 +115,7 @@ function finish(e:PointerEvent,cancelled=false) {
 }
 </script>
 <template><div class="board"><div class="sheet-frame" :style="{'--sw':size(doc).w,'--page-ratio':size(doc).w/size(doc).h,'aspect-ratio':size(doc).w+'/'+size(doc).h}"><div ref="host" class="sheet" :aria-busy="busy" @click="click" @dblclick="!($event.target as Element).closest('[data-block-id]') && writer?.word($event)" @pointerdown="begin" @touchstart="touchStart" @pointermove="moving" @pointerup="finish($event)" @pointercancel="finish($event,true)" @lostpointercapture="finish($event,true)"></div>
-  <SheetWriting v-if="mode==='write'&&!readOnly" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="(value,inputType)=>emit('edit',value,inputType)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
+  <SheetWriting v-if="mode==='write'&&!readOnly" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="(value,inputType,afterFigures)=>emit('edit',value,inputType,afterFigures)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
   <ObjectHandles v-if="mode==='write'&&!readOnly&&active&&box?.page===index" :block="active" :box="box" :paper="size(doc)" :flow-size="flowSize" @resize="resize" @move="moveFigure"/>
   <PlacementOverlay v-if="mode==='write'&&!readOnly&&selection&&(!active?.mode||active.mode==='flow')" :id="selection" :pages="pages" :index="index" :doc="doc" @place="(id,after)=>emit('place',id,after)" @turn="emit('turn',$event)"/>
 </div><span v-if="busy" class="render-status">Проявляем скан…</span></div><p v-if="error" role="alert">{{error}}</p></template>

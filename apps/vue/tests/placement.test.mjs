@@ -20,3 +20,11 @@ test('paragraph alignment follows a split and keeps following paragraphs intact'
   editText(doc,'Основной\nтекст\nПодпись')
   assert.deepEqual(doc.alignments,['left','left','right'])
 })
+
+test('captions pin trailing flow figures to the last nonempty paragraph without moving floating figures',()=>{
+  const doc={text:'Первая\n\nВторая',blocks:[{after:1},{after:2},{after:null},{after:null,mode:'behind'}]}
+  editText(doc,doc.text+'\nПодпись',true)
+  assert.deepEqual(doc.blocks.map(b=>b.after),[1,2,2,null])
+  editText(doc,doc.text+'!')
+  assert.deepEqual(doc.blocks.map(b=>b.after),[1,2,2,null])
+})

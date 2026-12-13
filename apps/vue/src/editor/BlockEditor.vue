@@ -75,11 +75,12 @@ function place(block:DocumentBlock,value:string) {
 }
 </script>
 <template>
-  <h2 class="inspector-title">Вставить в письмо</h2>
+  <h2 class="inspector-title">Добавить на лист</h2>
   <div class="insert-palette">
     <button v-for="kind of (['diagram','sketch','fraction','graph'] as const)" :key="kind" :aria-label="'Добавить '+({diagram:'схему',sketch:'рисунок',fraction:'дробь',graph:'график'}[kind])" @click="add(kind)"><Icon :name="kind==='sketch'?'pen':kind"/>{{names[kind]}}</button>
   </div>
-  <button class="quiet image-import-action" @click="openImport('')"><Icon name="image"/>Рисунок из файла</button>
+  <button class="quiet image-import-action" @click="openImport('')"><Icon name="image"/>Контуры по фото или рисунку</button>
+  <p class="meta insert-position">Новая вставка появится {{insertAfter===null?'в конце текста':insertAfter===0?'в начале текста':'после абзаца '+insertAfter}}. Чтобы выбрать другое место, поставьте курсор в нужном абзаце.</p>
   <section v-if="blocks.length" class="object-inspector">
     <label class="field">Вставка в документе<select :value="selection" @change="select(($event.target as HTMLSelectElement).value)">
       <option disabled value="">Выберите вставку</option>

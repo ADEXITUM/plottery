@@ -1,16 +1,17 @@
 <script setup lang="ts">
 import {nextTick,onMounted,ref} from 'vue'
 import Icon from '../components/Icon.vue'
+import DocumentFiles from './DocumentFiles.vue'
 
-defineProps<{readyToPrint:boolean;choosingHandwriting:boolean}>()
-const emit=defineEmits<{close:[];paper:[];print:[];handwriting:[]}>()
+const props=defineProps<{firstVisit:boolean;readyToPrint:boolean;choosingHandwriting:boolean}>()
+const emit=defineEmits<{close:[];create:[];opened:[];paper:[];print:[];handwriting:[]}>()
 const steps=[
   {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Работа сохраняется автоматически и появится в «Моих документах».'},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
-  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере» и выберите USB-порт. Для первого отсчёта доведите каретку до упора вправо и вверх. Перо оставьте поднятым.',tip:'Для пробы без USB выберите «Симулятор».'},
+  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». В настольной Plottery выберите USB-порт. Для первого отсчёта доведите каретку до упора вправо и вверх. Перо оставьте поднятым.',tip:'Для пробы без USB выберите «Симулятор». Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
 ]
-const index=ref(0),modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>()
+const index=ref(props.firstVisit?-1:0),modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>()
 async function turn(n:number) {
   index.value=n
   await nextTick()
@@ -21,10 +22,10 @@ onMounted(()=>modal.value?.showModal())
 
 <template>
   <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting}" aria-labelledby="guide-title" @cancel.prevent="emit('close')">
-    <div class="guide-top"><span id="guide-title">Первая печать</span><button class="dismiss" aria-label="Закрыть знакомство" @click="emit('close')">×</button></div>
+    <div class="guide-top"><span id="guide-title">{{index<0?'Добро пожаловать в Plottery':'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" @click="emit('close')">×</button></div>
     <div class="guide-illustration" aria-hidden="true">
       <svg viewBox="0 0 220 104" fill="none">
-        <g v-if="index===0" stroke-linecap="round" stroke-linejoin="round">
+        <g v-if="index<=0" stroke-linecap="round" stroke-linejoin="round">
           <rect x="42" y="11" width="133" height="83" rx="4" class="guide-paper"/>
           <path d="M53 38h111M53 58h111M53 78h111" class="guide-rule"/>
           <path d="M64 58Q77 38 83 24Q85 22 82 35L77 58Q84 43 89 40Q92 40 88 54Q87 58 91 53Q101 38 106 37Q108 39 104 53Q103 58 108 54Q117 42 120 47Q122 52 114 56Q111 57 113 51Q119 42 122 46L120 55Q121 58 126 53Q132 47 133 46L130 55Q137 44 140 46Q143 47 138 54Q138 58 144 53" class="guide-ink"/>
@@ -49,18 +50,34 @@ onMounted(()=>modal.value?.showModal())
         </g>
       </svg>
     </div>
+    <template v-if="index<0">
+      <h2 ref="heading" tabindex="-1">Превратите текст в рукопись</h2>
+      <p>Наберите текст прямо на листе. Выберите почерк и сохраните результат в PDF или напечатайте на плоттере.</p>
+      <div class="start-options">
+        <button class="primary" autofocus @click="emit('create')"><Icon name="page"/>Начать с чистого листа</button>
+        <button class="quiet" @click="emit('close')">Открыть пример</button>
+        <DocumentFiles import-only @opened="emit('opened')"/>
+      </div>
+      <p class="guide-tip">Работы сохраняются автоматически в разделе «Мои документы» на этом устройстве.</p>
+      <footer>
+        <button class="link-btn" @click="turn(0)">Как это работает</button>
+        <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
+      </footer>
+    </template>
+    <template v-else>
     <div class="guide-progress"><span>Шаг {{index+1}} из {{steps.length}}</span><progress aria-label="Шаги знакомства" :value="index+1" :max="steps.length"/></div>
-    <h2 ref="heading" tabindex="-1">{{index===0&&readyToPrint?'Попробуйте первую печать':steps[index].title}}</h2>
-    <p>{{index===0&&readyToPrint?'Текст уже на листе. Перейдите к печати, чтобы выбрать плоттер или попробовать симулятор без USB.':steps[index].body}}</p>
-    <p v-if="index||!readyToPrint" class="guide-tip">{{steps[index].tip}}</p>
-    <footer :class="{'first-actions':index===0}"><button v-if="index" class="quiet" @click="turn(index-1)"><Icon name="back"/>Назад</button>
-      <button v-else-if="readyToPrint" class="link-btn" @click="turn(1)">Как настроить бумагу</button>
-      <button v-else class="link-btn" @click="emit('close')">Пропустить</button>
-      <button v-if="index===0&&readyToPrint" class="primary" @click="emit('print')">Перейти к печати<Icon name="next"/></button>
-      <button v-else-if="index+1<steps.length" class="primary" @click="turn(index+1)">Дальше<Icon name="next"/></button>
+    <h2 ref="heading" tabindex="-1">{{steps[index].title}}</h2>
+    <p>{{steps[index].body}}</p>
+    <p class="guide-tip">{{steps[index].tip}}</p>
+    <button v-if="index===0" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
+    <footer>
+      <button v-if="index||firstVisit" class="quiet" @click="turn(index-1)"><Icon name="back"/>Назад</button>
+      <button v-else class="link-btn" @click="emit('close')">К редактору</button>
+      <button v-if="index+1<steps.length" class="primary" @click="turn(index+1)">Дальше<Icon name="next"/></button>
+      <button v-else-if="readyToPrint" class="primary" @click="emit('print')">Перейти к печати<Icon name="next"/></button>
       <button v-else class="primary" @click="emit('paper')">Выбрать бумагу<Icon name="next"/></button>
-      <button v-if="index===0" class="link-btn try-handwriting" @click="emit('handwriting')">Попробовать другой почерк</button>
     </footer>
+    </template>
   </dialog>
 </template>
 
@@ -69,7 +86,7 @@ onMounted(()=>modal.value?.showModal())
 .studio-guide::backdrop {background:#10212da6}
 .studio-guide.covered {opacity:0}
 .studio-guide.covered::backdrop {background:transparent}
-.guide-top,.guide-progress,.studio-guide footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
+.guide-top,.guide-progress,.studio-guide>footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .guide-top {font-size:.92rem;font-weight:650}
 .guide-illustration {margin:16px 0 18px;background:var(--board);border:1px solid var(--line);border-radius:12px}
 .guide-illustration svg {display:block;width:100%;height:clamp(90px,15dvh,132px)}
@@ -84,14 +101,10 @@ onMounted(()=>modal.value?.showModal())
 .guide-progress progress {width:66px;height:4px;accent-color:var(--accent)}
 .studio-guide h2 {margin:7px 0;font-size:1.42rem;line-height:1.2}
 .studio-guide h2:focus {outline:0}
-.studio-guide p {font-size:.97rem;line-height:1.5}
+.studio-guide>p {font-size:.97rem;line-height:1.5}
 .studio-guide .guide-tip {margin-top:12px;font-size:.87rem;color:var(--muted)}
-.studio-guide footer {margin-top:22px;padding-top:15px;border-top:1px solid var(--line)}
-.studio-guide .first-actions {display:grid;grid-template-columns:1fr auto}
-.try-handwriting {grid-column:1/-1;justify-self:start}
-@media(max-width:360px) {
-  .studio-guide .first-actions {grid-template-columns:1fr}
-  .first-actions .primary {grid-row:1}
-  .first-actions .link-btn {justify-self:start}
-}
+.studio-guide>footer {margin-top:22px;padding-top:15px;border-top:1px solid var(--line)}
+.start-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr));gap:8px;margin-top:20px}
+.start-options .primary {grid-column:1/-1}
+.studio-guide>footer {flex-wrap:wrap}
 </style>
