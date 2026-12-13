@@ -48,7 +48,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="Directory containing the three .lff files")
     directory = parser.parse_args().directory
-    passages = Path(__file__).resolve().parents[2] / "src/handwriting/runtime/passages.js"
+    passages = Path(__file__).resolve().parents[2] / "apps/vue/src/handwriting/runtime/passages.js"
     bank = passages.read_text(encoding="utf-8").split("ru:[", 1)[1].split("en:[", 1)[0]
     paragraphs = re.findall(r"^\s*'([^']+)',$", bank, re.M)
     assert len(paragraphs) == 12

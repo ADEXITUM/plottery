@@ -3,9 +3,8 @@ dist/
 .env
 .env.*
 !.env.example
-/agent/*.exe
-/agent/studio.zip
-/agent/icon_windows_*.syso
-/build/Plottery.exe
-/build/Plottery.exe~
-/build/Plottery.app/
+/apps/go/*.exe
+/apps/go/studio.zip
+/apps/go/icon_windows_*.syso
+/build/
+/local/

@@ -1,11 +1,11 @@
 // Browser-side experiment. Run on the repository's Vite origin; no Wails or USB calls.
-import {blankState} from '../../src/data/model.ts'
-import {typeset} from '../../src/rendering/pages.ts'
-import {setPlotterInk} from '../../src/plotter/bed-export.ts'
-import {onBed,sheetTransform,placementProblem,inkBounds} from '../../src/plotter/bed.ts'
-import {size} from '../../src/data/notebook-paper.ts'
-import {sheetJob} from '../../src/plotter/sheet-job.ts'
-import passageSource from '../../src/handwriting/runtime/passages.js?raw'
+import {blankState} from '../../apps/vue/src/data/model.ts'
+import {typeset} from '../../apps/vue/src/rendering/pages.ts'
+import {setPlotterInk} from '../../apps/vue/src/plotter/bed-export.ts'
+import {onBed,sheetTransform,placementProblem,inkBounds} from '../../apps/vue/src/plotter/bed.ts'
+import {size} from '../../apps/vue/src/data/notebook-paper.ts'
+import {sheetJob} from '../../apps/vue/src/plotter/sheet-job.ts'
+import passageSource from '../../apps/vue/src/handwriting/runtime/passages.js?raw'
 
 const bed={edge:'none',depth:0}, park=[200,30]
 export const notebook={format:'notebook',orientation:'portrait',ruling:'grid',notebookSize:{w:163,h:201},

@@ -1,0 +1,44 @@
+# Plottery — рабочий контекст Codex
+
+Репозиторий содержит Vue-студию и один Go-модуль с двумя точками входа. В desktop-режиме Go создаёт окно Wails, встраивает собранную Vue-студию и владеет портом. В CLI тот же модуль проверяет файлы и управляет сеансом из консоли. Слова «агент плоттера» в старых материалах относятся к Go-программе.
+
+Начни с [указателя проекта](docs/README.md) и открой только разделы по задаче. Для сквозной диагностики есть проектный навык [$plottery-trace](.agents/skills/plottery-trace/SKILL.md). Источники текущего поведения — исполняемый код, тесты и наблюдение в нужном режиме. [Итерации](docs/iterations.md) и `research/` описывают условия конкретных опытов.
+
+## Маршруты изменений
+
+Пути Vue ниже относительно `apps/vue/src/`, Go относительно `apps/go/`.
+
+| Запрос | Ищи в коде | Сначала прочитай |
+| --- | --- | --- |
+| Первый вход, профиль, документ исчез, импорт | `App.vue` → `data/store.ts` → `repository.ts` или `document-file.ts` | [Данные](docs/technical/data.md) |
+| Курсор, перенос, вставки, отмена | `editor/SheetWriting.vue` → `data/paragraphs.ts` → `rendering/document-layout.ts`, `editor/history.ts` | [Раскладка](docs/technical/rendering.md) |
+| Почерк, начертания, мастерская | `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
+| Фото, схема, SVG, PDF | `editor/image/trace.worker.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
+| Поля, A4, сгиб, смещение | `data/notebook-paper.ts` → `plotter/notebook-layout.ts` → `bed.ts` → `bed-export.ts` | [Бумага](docs/flows/paper.md) |
+| Печать, повтор, смена страницы | `plotter/BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `desktop_app.go` → `plotter_service.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
+| Обрыв USB, остановка, смена порта | `desktop_position.go`, `desktop_calibration.go`, `pen_setting.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
+| Сборка или перенос пути | `scripts/`, `Makefile`, `.github/workflows/desktop-builds.yml`, `apps/vue/dev/` | [Карта](docs/technical/architecture.md) и [команды](docs/technical/development.md) |
+
+## Инварианты
+
+- `.plottery-doc.json` переносит редактируемые `Records`. `.plottery.json` описывает физические штрихи одной страницы. У браузерного сообщения поле `page` с нуля, у задания `page.number` и истории номер с единицы.
+- Разворот определяется первой стороной и индексом. Слева `lower`, справа `upper`. Для прямой тетради `upright-left/right`. Поправка задаётся в координатах читаемой страницы до поворота. Модель стола одна — [bed-model.json](apps/go/bed-model.json).
+- Предпросмотр и печать используют общую раскладку. Проверяй реальную SVG-геометрию в DOM. Ввод хранит позиции UTF-16, перо обрабатывает NFC. Не теряй исходные позиции при изменении нормализации.
+- Один запуск печатает одну страницу. Подтверждение укладки, проверка старта и запуск различаются. Прогресс `sent === strokes` ещё допускает движение. Успех требует подтверждённой парковки. Сигнал перелистывания возможен после правой при наличии следующей страницы.
+- Для сопоставления статуса и архива используется SHA-256 точных байтов задания. Сверяй `run`, `phase`, `busy` и `jobDigest`. При смене Wails API обновляй TypeScript и Go совместно.
+- Загруженные через `import.meta.glob` скрипты, `go:embed`, файлы с тегами сборки и суффиксами ОС, данные CLI и исследовательские импорты проверяй до удаления. Не редактируй сгенерированные `dist/`, `studio.zip` и `build/` вручную.
+- Для проверки кода используй временный профиль, SIM или файлы без порта. `scripts/plottery-sheet.cmd` по умолчанию открывает COM3. Физические пробы выполняются по отдельному запросу с оператором. Не удаляй пользовательские работы, калибровки и личные файлы из `local/`.
+
+## Проверки из корня
+
+```sh
+npm --prefix apps/vue test
+npm --prefix apps/vue run build
+go -C apps/go test ./...
+go -C apps/go vet ./...
+node scripts/check-docs.mjs
+```
+
+`npm --prefix apps/vue ci` нужен при первом развёртывании. В Windows без инструментов в PATH используй `.\scripts\studio.cmd test`, `.\scripts\studio.cmd build` и `.\scripts\build-desktop.cmd test`. Для изменения настольного пути пересобери `.\scripts\build-desktop.cmd`, затем запусти `.\scripts\build-desktop.cmd test-desktop`. Файлы заданий проверяет `.\tests\plotter\run.cmd -Check` без подключения.
+
+При пользовательском изменении обнови соответствующий сценарий и проверку. При изменении формата или границы процессов обнови техническую страницу. При новой теме добавь вход в [индекс](docs/README.md). В результате различай проверки браузера, имитацию моста, настоящий Go SIM, сборку и наблюдение на бумаге.

@@ -6,10 +6,10 @@ ifeq ($(OS),Windows_NT)
 SHELL := cmd.exe
 .SHELLFLAGS := /d /s /c
 PLATFORM := Windows
-WEB := call studio.cmd
+WEB := call scripts\studio.cmd
 else
 PLATFORM := $(shell uname -s)
-WEB := npm run
+WEB := npm --prefix apps/vue run
 endif
 
 help:
@@ -21,7 +21,7 @@ help:
 	@echo make test          Run web and Go tests
 	@echo make test-desktop  Run Go tests with desktop build tags
 	@echo make build         Build for the current platform
-	@echo make build-web     Build the browser studio in dist
+	@echo make build-web     Build the browser studio in apps/vue/dist
 	@echo make build-desktop Build the native desktop app
 	@echo make build-windows Build build/Plottery.exe on Windows
 	@echo make build-macos   Build build/Plottery.app on macOS
@@ -46,22 +46,22 @@ build-web:
 
 ifeq ($(PLATFORM),Windows)
 install:
-	call studio.cmd install
+	call scripts\studio.cmd install
 
 test-go:
-	call build-desktop.cmd test
+	call scripts\build-desktop.cmd test
 
 test-desktop:
-	call build-desktop.cmd test-desktop
+	call scripts\build-desktop.cmd test-desktop
 
 build: build-desktop
 build-desktop: build-windows
 
 build-windows:
-	call build-desktop.cmd
+	call scripts\build-desktop.cmd
 
 dev-desktop:
-	call build-desktop.cmd dev
+	call scripts\build-desktop.cmd dev
 
 run:
 	@start "" "build\Plottery.exe"
@@ -71,17 +71,17 @@ build-macos:
 	@exit 1
 else
 install:
-	npm ci
+	npm --prefix apps/vue ci
 
 test-go:
-	go -C agent test ./...
+	go -C apps/go test ./...
 
 build-windows dev-desktop:
 	@echo This target requires Windows.
 	@exit 1
 
 build-macos:
-	sh ./build-macos.sh
+	sh scripts/build-macos.sh
 
 ifeq ($(PLATFORM),Darwin)
 build: build-desktop

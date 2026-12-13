@@ -22,16 +22,18 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: apps/vue/package-lock.json
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
-          cache-dependency-path: agent/go.sum
-      - run: npm ci
-      - run: npm test
+          cache-dependency-path: apps/go/go.sum
+      - run: node scripts/check-docs.mjs
+      - run: npm --prefix apps/vue ci
+      - run: npm --prefix apps/vue test
       - name: Build Plottery.exe
         shell: cmd
-        run: call build-desktop.cmd
-      - run: go -C agent test -count=1 -tags desktop,production,plottery_desktop ./...
+        run: call scripts\build-desktop.cmd
+      - run: go -C apps/go test -count=1 -tags desktop,production,plottery_desktop ./...
         shell: cmd
       - uses: actions/upload-artifact@v7
         with:
@@ -58,13 +60,14 @@ jobs:
         with:
           node-version: '24'
           cache: npm
+          cache-dependency-path: apps/vue/package-lock.json
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.4'
-          cache-dependency-path: agent/go.sum
+          cache-dependency-path: apps/go/go.sum
       - name: Build Plottery.app
-        run: sh build-macos.sh
-      - run: npm test
+        run: sh scripts/build-macos.sh
+      - run: npm --prefix apps/vue test
       - name: Archive the app bundle
         run: ditto -c -k --sequesterRsrc --keepParent build/Plottery.app build/Plottery-macos-${{ matrix.arch }}.zip
       - uses: actions/upload-artifact@v7

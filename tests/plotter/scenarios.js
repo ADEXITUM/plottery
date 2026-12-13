@@ -1,7 +1,7 @@
 // Browser-side source for the ready-to-run millimetre trajectories in jobs/.
-import {engine} from '../../src/handwriting/engine.ts'
-import {sheetJob} from '../../src/plotter/sheet-job.ts'
-import {freeArea, onBed, sheetTransform} from '../../src/plotter/bed.ts'
+import {engine} from '../../apps/vue/src/handwriting/engine.ts'
+import {sheetJob} from '../../apps/vue/src/plotter/sheet-job.ts'
+import {freeArea, onBed, sheetTransform} from '../../apps/vue/src/plotter/bed.ts'
 
 export const scenarios = ['contact', 'text', 'rosette', 'lighthouse', 'rows', 'gap', 'hatch']
 const grid = 5

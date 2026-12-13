@@ -13,10 +13,10 @@ if (!(Test-Path -LiteralPath $go)) {
 }
 if (Test-Path -LiteralPath $go) {
     [IO.Directory]::CreateDirectory((Split-Path -Parent $agent)) | Out-Null
-    & $go -C (Join-Path $PSScriptRoot '../../agent') build -o $agent .
+    & $go -C (Join-Path $PSScriptRoot '../../apps/go') build -o $agent .
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 } elseif (!(Test-Path -LiteralPath $agent)) {
-    throw 'Установите Go 1.25 или новее для первой сборки агента.'
+    throw 'Установите Go 1.26 или новее для первой сборки агента.'
 }
 $cases = [ordered]@{
     contact = 'Проба пера — два слова и короткий ломаный штрих'

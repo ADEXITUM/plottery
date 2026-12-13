@@ -1,0 +1,86 @@
+# Разработка, сборка и проверка
+
+[Справочник](../README.md) · [Архитектура](architecture.md) · [Приёмка печати](printing.md#проверка-изменений)
+
+Все команды приведены для **корня репозитория**. Если уже находитесь в `apps/vue`, опустите `--prefix apps/vue`. В `apps/go` опустите `-C apps/go`. Для Windows PowerShell при запрете запуска `npm.ps1` используйте `npm.cmd`.
+
+## Инструменты
+
+- [package.json](../../apps/vue/package.json) допускает Node.js `^22.12.0 || >=24`. Для повторения CI используйте 24. npm устанавливает зависимости по [package-lock.json](../../apps/vue/package-lock.json).
+- [go.mod](../../apps/go/go.mod) задаёт Go 1.26.0, workflow использует 1.27.4. Команды сборки вызывают Go напрямую. Отдельная установка CLI Wails для них не требуется.
+- Windows-скрипты проверяют PATH и локальные инструменты Plottery под `%LOCALAPPDATA%\Plottery\toolchain`. Для упаковки используется `tar.exe`. Для окна нужен WebView2.
+- На Mac нужны Xcode Command Line Tools, доступный SDK и системные инструменты упаковки. На Linux из предусмотренных целей сборки приложения доступна веб-версия.
+
+## Обычный цикл
+
+```sh
+npm --prefix apps/vue ci
+npm --prefix apps/vue run dev
+```
+
+Откройте адрес Vite. Процесс остаётся запущенным до Ctrl+C. Для проверки собранной версии выполните `npm --prefix apps/vue run build`, затем `npm --prefix apps/vue run preview`. И dev, и preview подключают локальный обработчик передачи в приложение.
+
+| Из корня с GNU Make | Windows без Make | Остальные системы |
+| --- | --- | --- |
+| `make install` | `.\scripts\studio.cmd install` | `npm --prefix apps/vue ci` |
+| `make dev` | `.\scripts\studio.cmd dev` | `npm --prefix apps/vue run dev` |
+| `make check` | `.\scripts\studio.cmd check` | `npm --prefix apps/vue run check` |
+| `make test-web` | `.\scripts\studio.cmd test` | `npm --prefix apps/vue test` |
+| `make test-go` | `.\scripts\build-desktop.cmd test` | `go -C apps/go test ./...` |
+| `make test-desktop` | `.\scripts\build-desktop.cmd test-desktop` | На Mac выполняется полная сборка с тестами |
+| `make build-web`, `make preview` | `.\scripts\studio.cmd build`, `.\scripts\studio.cmd preview` | `npm --prefix apps/vue run build`, `npm --prefix apps/vue run preview` |
+| `make dev-desktop` | `.\scripts\build-desktop.cmd dev` | Только Windows |
+| `make build-desktop` | `.\scripts\build-desktop.cmd` | На Mac `sh scripts/build-macos.sh` |
+| `make run` | `.\build\Plottery.exe` | На Mac `open build/Plottery.app` |
+
+`make test` объединяет веб-тесты и обычные Go-тесты. `make build` выбирает нативную сборку на Windows и Mac, на остальных системах — веб-сборку. Полный список в [Makefile](../../Makefile).
+
+## Что попадает в приложение
+
+```mermaid
+flowchart LR
+    V["apps/vue"] --> T["vue-tsc и vite build"]
+    T --> D["dist: index.html, assets, excalidraw"]
+    D --> Z["apps/go/studio.zip"]
+    Z --> E["go:embed"]
+    E --> G["go build с тегами desktop,production,plottery_desktop"]
+    I["cmd/app-icon"] -->|Windows| G
+    G --> W["build/Plottery.exe"]
+    G --> M["build/Plottery.app"]
+    S["turn-page.wav"] --> M
+```
+
+[Конфигурация Vite](../../apps/vue/vite.config.ts) задаёт относительный `base` и копирует шрифты Excalidraw. Скрипт [Windows](../../scripts/build-desktop.cmd) генерирует `icon_windows_*.syso` из PNG студии. Скрипт [macOS](../../scripts/build-macos.sh) устанавливает npm-зависимости, проверяет теги, собирает bundle, копирует звук, создаёт Info.plist и проверяет локальную подпись. Для публичного распространения на Mac остаются подпись Developer ID, нотарификация и проверка на устройстве.
+
+**Если в окне старая версия интерфейса**, пересоберите приложение целиком. `test-desktop` на Windows создаёт архив, только если тот отсутствует. Простая веб-сборка обновляет `apps/vue/dist`. В собранном экземпляре Wails остаются байты архива на момент компиляции.
+
+Отладочное окно Windows использует Vite на `127.0.0.1:4180`, Wails на порту `4181`, `PLOTTERY_DESKTOP_DEV=1` и профиль `WebView-dev`. Скрипт [desktop-dev.mjs](../../apps/vue/dev/desktop-dev.mjs) закрывает сервер при выходе. Правки Go требуют перезапуска. Если запускаете сценарий передачи из браузера, [плагин печати](../../apps/vue/dev/desktop-print.mjs) ищет обычную сборку в `build/`.
+
+## Что проверять после изменения
+
+| Область | Быстрая проверка | Чем дополнить |
+| --- | --- | --- |
+| Текст, блоки, профили | `npm --prefix apps/vue test` | [document-layout](../../apps/vue/tests/document-layout.test.mjs), [placement](../../apps/vue/tests/placement.test.mjs), [editor-history](../../apps/vue/tests/editor-history.test.mjs). Проверить курсор в браузере |
+| Геометрия, контуры, экспорт | [bed](../../apps/vue/tests/bed.test.mjs), [sheet-job](../../apps/vue/tests/sheet-job.test.mjs), [image-trace](../../apps/vue/tests/image-trace.test.mjs) | Обе стороны и длинный текст, проверка SVG в реальном DOM, чтение файла Go |
+| Wails, статус, архив | [desktop.test.mjs](../../apps/vue/tests/desktop.test.mjs), `go -C apps/go test ./...` | Пересобрать приложение, запустить тесты с тегами, проверить в SIM |
+| Сеанс и калибровка | `go -C apps/go test -count=1 ./...`, `go -C apps/go vet ./...` | [plotter_service_test.go](../../apps/go/plotter_service_test.go), [sheet_test.go](../../apps/go/sheet_test.go), пробы без порта |
+| Перенос документа | Импорт [контрольного A4](../../tests/plotter/a4/control.plottery-doc.json) в тестовый профиль | Изменить, перезагрузить, скачать копию, импортировать, проверить разные ID |
+| Пути и сборка | `npm --prefix apps/vue run build` и нативный скрипт | Проверить файлы в архиве, CI, загрузку `/research/handwriting/measure.js` и `/tests/plotter/scenarios.js` через Vite |
+
+Прямой запуск одного набора из корня и офлайн-проверка задания выглядят так.
+
+```sh
+node --experimental-strip-types --test --test-name-pattern="routing" apps/vue/tests/image-trace.test.mjs
+go -C apps/go test -count=1 -run 'TestSpreadTurnAfterParking|TestFinishedStrokesDoNotConfirmFailedParking' .
+go -C apps/go run . sheet ../../tests/plotter/jobs/text-lower.plottery.json
+```
+
+Для тестов, которые создают сервер Vite и используют `/src/...`, запускайте Node из `apps/vue`. В Windows `.\tests\plotter\run.cmd -Check` проверяет все 14 файлов без USB. Без `-Check` скрипт открывает интерактивный сценарий устройства. Для обычной программной проверки достаточно автономных команд.
+
+## CI и выходные файлы
+
+Для проверки документации выполните `node scripts/check-docs.mjs`. Скрипт использует Git и Node без npm-зависимостей. Он проверяет относительные Markdown-ссылки, регистр путей и простые якоря заголовков. Внешние адреса и содержимое диаграмм проверяются отдельно.
+
+[Desktop builds](../../.github/workflows/desktop-builds.yml) запускается на push в `main`, теги `v*`, pull request и вручную. Ключи кэшей привязаны к `apps/vue/package-lock.json` и `apps/go/go.sum`. Результаты в Artifacts соответствующего запуска — Windows x64 `Plottery.exe` и два архива `Plottery-macos-arm64.zip`, `Plottery-macos-amd64.zip`.
+
+`node_modules/`, `dist/`, `build/`, встроенный ZIP, нативные ресурсы сборки и бинарники тестов генерируются заново. Личные материалы храните в отдельном игнорируемом `local/` или за пределами репозитория.
