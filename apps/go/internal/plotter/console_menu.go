@@ -113,7 +113,7 @@ func (c *console) menu() (string, error) {
 			message += "; + или - — сильнее или слабее на 0,3 мм"
 		}
 	}
-	if c.origin.grid != sheet.NotebookPark && c.job.Clip.Allows(sheet.NotebookPark) {
+	if c.origin.Grid != sheet.NotebookPark && c.job.Clip.Allows(sheet.NotebookPark) {
 		message += "; 8 — припарковать поднятую ручку на X30 Y30"
 	}
 	if !c.fromCorner && c.job.Clip.Allows(sheet.NotebookTop) {

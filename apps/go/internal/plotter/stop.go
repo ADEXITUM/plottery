@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -97,7 +98,7 @@ func (d *Service) recoverStop(frozen grbl.Position) bool {
 	moves := s.cancelledMoves
 	s.cancelledMoves = nil
 	if len(moves) > 0 {
-		_, err := checkSheetStatus(grbl.Status{State: "Idle", Frame: "WPos", Pos: frozen}, s.current, moves, 0)
+		_, err := motion.CheckStatus(grbl.Status{State: "Idle", Frame: "WPos", Pos: frozen}, s.current, moves, 0)
 		if err != nil {
 			return false
 		}
@@ -115,8 +116,8 @@ func (d *Service) recoverStop(frozen grbl.Position) bool {
 
 func (p *manualPanel) adoptPosition(pos grbl.Position) {
 	p.s.current = pos
-	p.at = sheet.Point{X: p.origin.grid.X + pos[0] - p.origin.work[0], Y: p.origin.grid.Y + pos[1] - p.origin.work[1]}
-	p.down = (pos[2]-p.origin.work[2])*p.s.lift < 0
+	p.at = sheet.Point{X: p.origin.Grid.X + pos[0] - p.origin.Work[0], Y: p.origin.Grid.Y + pos[1] - p.origin.Work[1]}
+	p.down = (pos[2]-p.origin.Work[2])*p.s.lift < 0
 }
 
 func (d *Service) stop() <-chan struct{} {

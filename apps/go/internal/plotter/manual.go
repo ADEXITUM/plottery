@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -27,7 +28,7 @@ type manualReply struct {
 }
 type manualPanel struct {
 	s           *sheetSession
-	origin      sheetOrigin
+	origin      motion.Origin
 	at          sheet.Point
 	bound, down bool
 	fromCorner  bool
@@ -38,7 +39,7 @@ func (p *manualPanel) raise() error {
 	if !p.down {
 		return nil
 	}
-	if err := p.s.move(p.origin.target(p.at, 0), touchFeed); err != nil {
+	if err := p.s.move(p.origin.Target(p.at, 0), touchFeed); err != nil {
 		return err
 	}
 	p.down = false
@@ -46,7 +47,7 @@ func (p *manualPanel) raise() error {
 }
 
 func (p *manualPanel) bindAt(point sheet.Point, fromCorner bool) {
-	p.origin = sheetOrigin{grid: point, work: p.s.current}
+	p.origin = motion.Origin{Grid: point, Work: p.s.current}
 	p.at, p.bound, p.down = point, true, false
 	p.fromCorner = fromCorner
 }
@@ -113,7 +114,7 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 			p.bound = false
 			return err
 		}
-		p.origin = sheetOrigin{grid: pt, work: p.s.current}
+		p.origin = motion.Origin{Grid: pt, Work: p.s.current}
 		p.at = pt
 		return nil
 	}
@@ -151,9 +152,9 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 	case "move", "park":
 		if err = p.raise(); err == nil {
 			if rightPark {
-				err = p.s.travelTo(p.origin.target(pt, 0))
+				err = p.s.travelTo(p.origin.Target(pt, 0))
 			} else {
-				err = p.s.move(p.origin.target(pt, 0), r.Feed)
+				err = p.s.move(p.origin.Target(pt, 0), r.Feed)
 			}
 		}
 		if err == nil {
@@ -162,7 +163,7 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 	case "up", "close":
 		err = p.raise()
 	case "down":
-		err = p.s.move(p.origin.target(p.at, r.Depth), touchFeed)
+		err = p.s.move(p.origin.Target(p.at, r.Depth), touchFeed)
 		if err == nil {
 			p.down = true
 		}

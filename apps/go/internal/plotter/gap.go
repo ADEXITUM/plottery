@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -60,14 +61,14 @@ func gapConsole(s *sheetSession, job *sheet.Job, in io.Reader, out io.Writer) er
 	} else {
 		return fmt.Errorf("неизвестное положение ручки")
 	}
-	origin := sheetOrigin{grid: point, work: s.current}
+	origin := motion.Origin{Grid: point, Work: s.current}
 	move := func(target grbl.Position, feed int) error {
 		if e := s.checkPosition(); e != nil {
 			return e
 		}
 		return s.move(target, feed)
 	}
-	if err = move(origin.target(point, s.lift), touchFeed); err != nil {
+	if err = move(origin.Target(point, s.lift), touchFeed); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "Ручка поднялась. Если ход был свободным и путь к первой точке открыт, введите 1. Другой ввод завершает пробу на месте.")
@@ -78,7 +79,7 @@ func gapConsole(s *sheetSession, job *sheet.Job, in io.Reader, out io.Writer) er
 	for i, stroke := range job.Strokes {
 		p := stroke[0]
 		fmt.Fprintf(out, "Точка %d/%d · X %.1f Y %.1f\n", i+1, len(job.Strokes), p.X, p.Y)
-		if err = move(origin.target(p, s.lift), s.travelFeed); err != nil {
+		if err = move(origin.Target(p, s.lift), s.travelFeed); err != nil {
 			return err
 		}
 		fmt.Fprintln(out, "Оцените зазор сбоку. Уберите руки с пути. Число в мм или + (просвет виден) продолжает пробу. 0, Enter или описание зацепа завершает её на месте.")
@@ -95,10 +96,10 @@ func gapConsole(s *sheetSession, job *sheet.Job, in io.Reader, out io.Writer) er
 			}
 		}
 	}
-	if err = move(origin.target(sheet.NotebookPark, s.lift), s.travelFeed); err != nil {
+	if err = move(origin.Target(sheet.NotebookPark, s.lift), s.travelFeed); err != nil {
 		return err
 	}
-	if err = move(origin.target(sheet.NotebookPark, 0), touchFeed); err != nil {
+	if err = move(origin.Target(sheet.NotebookPark, 0), touchFeed); err != nil {
 		return err
 	}
 	fmt.Fprintln(out, "Проверка пройдена, ручка в парковке X30 Y30 на исходной поднятой высоте.")

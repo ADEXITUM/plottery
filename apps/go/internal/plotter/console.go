@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -18,7 +19,7 @@ type console struct {
 	job                   *sheet.Job
 	following             []*sheet.Job
 	point                 sheet.Point
-	origin                sheetOrigin
+	origin                motion.Origin
 	fromCorner, paired    bool
 	currentPage, total    int
 	baseSetting           penSetting
@@ -26,7 +27,7 @@ type console struct {
 	finishedCurrent, done bool
 }
 
-func (c *console) atCorner() bool { return c.fromCorner && c.origin.grid == c.point }
+func (c *console) atCorner() bool { return c.fromCorner && c.origin.Grid == c.point }
 
 func sheetConsole(s *sheetSession, job *sheet.Job, input io.Reader, out io.Writer, following ...*sheet.Job) error {
 	ctx, done := context.WithCancel(s.ctx)
@@ -68,7 +69,7 @@ func sheetConsole(s *sheetSession, job *sheet.Job, input io.Reader, out io.Write
 		}
 		point = sheet.Point{X: xy[0], Y: xy[1]}
 	}
-	origin := sheetOrigin{grid: point, work: s.current}
+	origin := motion.Origin{Grid: point, Work: s.current}
 	fromCorner = fromCorner || point == sheet.UpperRightStop
 	paired := s.scenario && len(following) == 1
 	if fromCorner {
@@ -88,7 +89,11 @@ func sheetConsole(s *sheetSession, job *sheet.Job, input io.Reader, out io.Write
 	}
 	fmt.Fprintf(out, "Привязано: сетка %.1f, %.1f мм. Ctrl+C останавливает задание.\n", point.X, point.Y)
 
-	c := console{s: s, ask: ask, out: out, job: job, following: following, point: point, origin: origin, fromCorner: fromCorner, paired: paired, currentPage: 1, total: len(following) + 1, baseSetting: s.penSetting}
+	c := console{s: s, ask: ask, out: out,
+		job: job, following: following, currentPage: 1, total: len(following) + 1,
+		point: point, origin: origin, fromCorner: fromCorner, paired: paired,
+		baseSetting: s.penSetting,
+	}
 	c.depth = s.loadPageCalibration(c.baseSetting, job.Face, out)
 	return c.run()
 }

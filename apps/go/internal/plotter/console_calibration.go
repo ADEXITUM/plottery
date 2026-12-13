@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -30,10 +31,10 @@ func (c *console) setHeight() error {
 		return e
 	}
 	c.depth, c.s.lift = 0, 0
-	if e = c.s.move(c.origin.target(c.origin.grid, shift), touchFeed); e != nil {
+	if e = c.s.move(c.origin.Target(c.origin.Grid, shift), touchFeed); e != nil {
 		return e
 	}
-	c.origin.work = c.s.current
+	c.origin.Work = c.s.current
 	c.referenceShift = shift
 	fmt.Fprintf(c.out, "Обычная высота WPos Z %.3f. Проверьте ход H и касание.\n", c.s.current[2])
 	return nil
@@ -72,7 +73,7 @@ func (c *console) tryLift() error {
 		return e
 	}
 	c.s.lift = 0
-	if e = c.s.move(c.origin.target(c.origin.grid, lift), touchFeed); e != nil {
+	if e = c.s.move(c.origin.Target(c.origin.Grid, lift), touchFeed); e != nil {
 		return e
 	}
 	ok, answerErr := c.ask("Ручка поднялась свободно? 1 — сохранить и вернуть на обычную высоту. Enter — вернуть без сохранения. При стуке введите ! для выхода на месте.")
@@ -82,7 +83,7 @@ func (c *console) tryLift() error {
 	if ok == "!" {
 		return errors.New("проба прервана на месте. Проверьте фактическую высоту перед новой привязкой")
 	}
-	if e = c.s.move(c.origin.work, touchFeed); e != nil {
+	if e = c.s.move(c.origin.Work, touchFeed); e != nil {
 		return e
 	}
 	if ok == "1" {
@@ -151,13 +152,13 @@ func (c *console) probe(action string) error {
 	if c.s.scenario {
 		startKey = "K"
 	}
-	lineEnd := sheet.Point{X: c.origin.grid.X + 10, Y: c.origin.grid.Y}
+	lineEnd := sheet.Point{X: c.origin.Grid.X + 10, Y: c.origin.Grid.Y}
 	direction := "вправо"
 	if (c.job.Face == "upper" || c.job.Face == "lower") && !c.job.UprightHatch {
-		lineEnd = sheet.Point{X: c.origin.grid.X, Y: c.origin.grid.Y - 10}
+		lineEnd = sheet.Point{X: c.origin.Grid.X, Y: c.origin.Grid.Y - 10}
 		direction = "к меньшему Y вдоль строки"
 	}
-	if !c.job.OnPaper(c.origin.grid) {
+	if !c.job.OnPaper(c.origin.Grid) {
 		fmt.Fprintf(c.out, "Точка касания вне листа. Подведите ручку к первому штриху командой %s.\n", startKey)
 		return nil
 	}
@@ -200,15 +201,15 @@ func (c *console) probe(action string) error {
 	}
 	confirmation := "Касание лёгкое, после возврата кончик над бумагой? 1 — да, Enter — повторить настройку."
 	if action == "4" {
-		line := sheet.Job{Clip: c.job.Clip, Strokes: [][]sheet.Point{{c.origin.grid, lineEnd}}}
+		line := sheet.Job{Clip: c.job.Clip, Strokes: [][]sheet.Point{{c.origin.Grid, lineEnd}}}
 		if err := c.s.follow(&line, c.origin, d, func(int) {}); err != nil {
 			return err
 		}
 		confirmation = "На бумаге сплошная линия 10 мм без продавливания, ручка поднялась один раз и вернулась без стука? 1 — да, Enter — повторить настройку."
 	} else {
-		path := sheetPath{last: c.s.current}
-		path.move(c.origin.target(c.origin.grid, d), touchFeed)
-		path.move(c.origin.work, touchFeed)
+		path := motion.Path{Last: c.s.current}
+		path.Move(c.origin.Target(c.origin.Grid, d), touchFeed)
+		path.Move(c.origin.Work, touchFeed)
 		if err = c.s.stream(path, nil); err != nil {
 			return err
 		}

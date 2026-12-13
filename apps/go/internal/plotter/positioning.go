@@ -8,6 +8,7 @@ import (
 	"math"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -68,7 +69,7 @@ func (p *manualPanel) departure(clip sheet.Clip) error {
 	if clip.Allows(p.at) {
 		return nil
 	}
-	if p.fromCorner && p.at == p.origin.grid {
+	if p.fromCorner && p.at == p.origin.Grid {
 		return cornerEntry(clip, p.at)
 	}
 	return errors.New("текущее положение перекрывает зажим")
@@ -87,10 +88,10 @@ func (d *Service) prepareMove() error {
 // Its only possible segments are a vertical lift followed by an XY traverse.
 func (p *manualPanel) moveRaised(at sheet.Point) error {
 	s := p.s
-	target := p.origin.target(at, s.lift)
-	path := sheetPath{last: s.current}
-	path.move(grbl.Position{s.current[0], s.current[1], target[2]}, s.zFeed)
-	path.move(target, s.travelFeed)
+	target := p.origin.Target(at, s.lift)
+	path := motion.Path{Last: s.current}
+	path.Move(grbl.Position{s.current[0], s.current[1], target[2]}, s.zFeed)
+	path.Move(target, s.travelFeed)
 	return s.stream(path, nil)
 }
 

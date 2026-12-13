@@ -10,13 +10,14 @@ import (
 	"time"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 )
 
 type sheetSession struct {
 	powerOn bool
 	*controller
 	current        grbl.Position
-	cancelledMoves []sheetBlock // transmitted path remaining at a controlled interruption
+	cancelledMoves []motion.Block // transmitted path remaining at a controlled interruption
 	travelFeed     int
 	writeFeed      int
 	zFeed          int
@@ -94,8 +95,8 @@ func (s *sheetSession) checkPosition() error {
 }
 
 func (s *sheetSession) move(target grbl.Position, speed int) error {
-	path := sheetPath{last: s.current}
-	path.move(target, speed)
+	path := motion.Path{Last: s.current}
+	path.Move(target, speed)
 	return s.stream(path, nil)
 }
 

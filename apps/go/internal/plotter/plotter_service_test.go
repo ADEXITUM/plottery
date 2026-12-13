@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -561,10 +562,10 @@ func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
 	start := d.panel.origin
 	status := settle(t, d, d.ProbePaperContact(probe, 1.4))
 	if status.Phase != "contact" || !status.Bound || status.Down || status.TurnPage ||
-		status.X != sheet.DesktopPark.X || status.Y != sheet.DesktopPark.Y || port.pos != start.target(sheet.DesktopPark, 0) {
+		status.X != sheet.DesktopPark.X || status.Y != sheet.DesktopPark.Y || port.pos != start.Target(sheet.DesktopPark, 0) {
 		t.Fatal(status, port.pos)
 	}
-	center := start.target(sheet.Point{X: 13, Y: 295}, 1.4)
+	center := start.Target(sheet.Point{X: 13, Y: 295}, 1.4)
 	var ink []grbl.Position
 	for _, move := range port.moves {
 		if move[2] != center[2] {
@@ -744,7 +745,7 @@ func TestRestartLiftsBeforeHorizontalTravelAfterStoppedInkStroke(t *testing.T) {
 	p.s.lift = -1
 	port.pos = grbl.Position{-155, 20, 2}
 	p.s.current = grbl.Position{-155, 20, 0}
-	p.s.cancelledMoves = []sheetBlock{{target: port.pos}}
+	p.s.cancelledMoves = []motion.Block{{Target: port.pos}}
 	if !d.recoverStop(port.pos) || !p.down {
 		t.Fatal("could not establish the stopped pen height")
 	}

@@ -5,12 +5,13 @@ import (
 	"io"
 	"strings"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
 // One binding and one open spread. Visit the right page twice consecutively
 // so both writing areas can be inspected before any stroke enters a margin.
-func (s *sheetSession) runUprightHatch(left, right *sheet.Job, park sheetOrigin, leftDepth, rightDepth float64, ask func(string) (string, error), out io.Writer) error {
+func (s *sheetSession) runUprightHatch(left, right *sheet.Job, park motion.Origin, leftDepth, rightDepth float64, ask func(string) (string, error), out io.Writer) error {
 	steps := []struct {
 		job         *sheet.Job
 		index       int
@@ -37,14 +38,14 @@ func (s *sheetSession) runUprightHatch(left, right *sheet.Job, park sheetOrigin,
 				}
 				switch strings.ToUpper(answer) {
 				case "", "0", "1":
-					if err = s.travelTo(park.work); err != nil {
+					if err = s.travelTo(park.Work); err != nil {
 						return err
 					}
 					if answer != "1" {
 						return nil
 					}
 				case "K", "К":
-					if err = s.travelTo(park.target(stroke[0], 0)); err != nil {
+					if err = s.travelTo(park.Target(stroke[0], 0)); err != nil {
 						return err
 					}
 					fmt.Fprintln(out, "Кончик у начала следующего штриха.")

@@ -12,6 +12,7 @@ import (
 	"go.bug.st/serial"
 	"go.bug.st/serial/enumerator"
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -76,7 +77,7 @@ func (d *Service) rememberPosition() error {
 		return nil
 	}
 	work := p.s.current
-	pos := restingPosition{2, d.name, d.usbID, []float64{p.at.X, p.at.Y, work[2] - p.origin.work[2]}, work[:]}
+	pos := restingPosition{2, d.name, d.usbID, []float64{p.at.X, p.at.Y, work[2] - p.origin.Work[2]}, work[:]}
 	file, err := restingFile()
 	if err != nil {
 		return err
@@ -144,7 +145,7 @@ func (d *Service) restorePosition() (bool, error) {
 	}
 	raised := work
 	raised[2] -= z
-	p.origin = sheetOrigin{grid: at, work: raised}
+	p.origin = motion.Origin{Grid: at, Work: raised}
 	p.bound, p.at, p.fromCorner = true, at, at == sheet.UpperRightStop
 	p.down = !raisedHeight
 	return true, d.rememberPosition()

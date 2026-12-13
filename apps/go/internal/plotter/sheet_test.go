@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -99,21 +100,21 @@ func (c *sheetController) Write(p []byte) (int, error) {
 }
 
 func TestSegmentedStrokeUsesPlannerThroughRaisedReturn(t *testing.T) {
-	origin := sheetOrigin{grid: sheet.Point{X: 100, Y: 150}, work: grbl.Position{74, -79, 0}}
+	origin := motion.Origin{Grid: sheet.Point{X: 100, Y: 150}, Work: grbl.Position{74, -79, 0}}
 	points := make([]sheet.Point, 25)
 	for i := range points {
 		points[i] = sheet.Point{X: 100 + float64(i+1)*.5, Y: 150}
 	}
-	points[len(points)-1] = origin.grid // closed stroke also requires a drain
+	points[len(points)-1] = origin.Grid // closed stroke also requires a drain
 	for _, fault := range []string{"", "<Run|WPos:74,-79,5|Pn:X>", "<Run|WPos:74,-79,1|Pn:XY>", "ALARM:1"} {
 		c := &sheetController{build: "1.3a.20221114:", pos: grbl.Position{74, -79, 5}, pins: "|Pn:XY", fault: fault, planner: true, draining: 2}
 		s, err := bindSheet(context.Background(), c)
 		if err != nil {
 			t.Fatal(err)
 		}
-		path := sheetPath{last: s.current}
+		path := motion.Path{Last: s.current}
 		for _, point := range points {
-			path.move(origin.target(point, 5), 600)
+			path.Move(origin.Target(point, 5), 600)
 		}
 		err = s.stream(path, nil)
 		if fault != "" {
@@ -191,7 +192,7 @@ func TestTransportLiftBeforeLongXYAndAnyReturn(t *testing.T) {
 		}
 		s.lift = -math.Copysign(1, down)
 		s.writeFeed, s.travelFeed, s.zFeed = 5000, 5000, 8000
-		o := sheetOrigin{grid: sheet.Point{X: 30, Y: 24}}
+		o := motion.Origin{Grid: sheet.Point{X: 30, Y: 24}}
 		j := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 23}, Strokes: [][]sheet.Point{{{X: 60, Y: 24}, {X: 61, Y: 24}}, {{X: 62, Y: 24}, {X: 31, Y: 24}}}}
 		if err = s.follow(&j, o, down, nil); err != nil {
 			t.Fatal(err)
@@ -267,9 +268,9 @@ func TestNotebookWord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := sheetOrigin{grid: sheet.Point{X: 30, Y: 30}, work: grbl.Position{-108.296, -71.398, 0}}
+	origin := motion.Origin{Grid: sheet.Point{X: 30, Y: 30}, Work: grbl.Position{-108.296, -71.398, 0}}
 	for _, depth := range []float64{0, 4.6, -2} {
-		c := &sheetController{pos: origin.work, build: "1.3a.20221114:"}
+		c := &sheetController{pos: origin.Work, build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
 		if err != nil {
 			t.Fatal(err)
@@ -279,18 +280,18 @@ func TestNotebookWord(t *testing.T) {
 		}
 		want := []grbl.Position{}
 		for _, line := range job.Strokes {
-			want = append(want, origin.target(line[0], 0))
+			want = append(want, origin.Target(line[0], 0))
 			if depth != 0 {
-				want = append(want, origin.target(line[0], depth))
+				want = append(want, origin.Target(line[0], depth))
 			}
 			for _, p := range line[1:] {
-				want = append(want, origin.target(p, depth))
+				want = append(want, origin.Target(p, depth))
 			}
 			if depth != 0 {
-				want = append(want, origin.target(line[len(line)-1], 0))
+				want = append(want, origin.Target(line[len(line)-1], 0))
 			}
 		}
-		want = append(want, origin.work)
+		want = append(want, origin.Work)
 		if len(want) != len(c.moves) || strings.Count(strings.Join(c.writes, "\n"), "G4 P0") != 1 {
 			t.Fatalf("depth %g: %d moves, expected %d and one final barrier", depth, len(c.moves), len(want))
 		}
@@ -353,15 +354,15 @@ func TestRefillOnAckAndRequireFreshFinalStatus(t *testing.T) {
 	for _, stale := range []bool{false, true} {
 		p := &measuredRX{sheetController: &sheetController{}, staleAtReturn: stale}
 		s := &sheetSession{controller: &controller{port: p, reader: grbl.Reader{Port: p}, ctx: context.Background()}}
-		path := sheetPath{last: s.current}
-		path.move(grbl.Position{0, 0, 2}, penFeed)
+		path := motion.Path{Last: s.current}
+		path.Move(grbl.Position{0, 0, 2}, penFeed)
 		if !stale {
 			for i := 1; i <= 100; i++ {
-				path.move(grbl.Position{float64(i), 0, 2}, 1800)
+				path.Move(grbl.Position{float64(i), 0, 2}, 1800)
 			}
-			path.move(grbl.Position{100, 0, 0}, penFeed)
+			path.Move(grbl.Position{100, 0, 0}, penFeed)
 		}
-		path.move(grbl.Position{}, penFeed)
+		path.Move(grbl.Position{}, penFeed)
 		err := s.stream(path, nil)
 		if stale {
 			if err == nil || p.polls != 2 || p.writes[len(p.writes)-1] != "!" {
@@ -378,29 +379,6 @@ func TestSheetRejectsChangedZSteps(t *testing.T) {
 		c := &sheetController{build: "1.3a.20221114:", settings: setting}
 		if _, err := bindSheet(context.Background(), c); err == nil || len(c.moves) > 0 {
 			t.Fatal("unverified Z scale", setting, err)
-		}
-	}
-}
-
-func TestStatusMustLieOnAnAlreadySentSegment(t *testing.T) {
-	start := grbl.Position{1, 1, 0}
-	sent := []sheetBlock{{target: grbl.Position{1, 1, 4.5}}, {target: grbl.Position{8, 8, 4.5}}, {target: grbl.Position{8, 8, 0}}}
-	for _, sample := range []struct {
-		pos         grbl.Position
-		sent, first int
-		valid       bool
-	}{
-		{grbl.Position{4, 4.03, 4.49}, 2, 0, true},
-		{grbl.Position{4, 6, 4.5}, 2, 0, false}, // inside rectangle but off the writing line
-		{grbl.Position{4, 4, 3}, 3, 0, false},   // Z changed while writing
-		{grbl.Position{8, 8, 2}, 2, 0, false},   // lift has not been sent yet
-		{grbl.Position{8, 8, 2}, 3, 0, true},
-		{grbl.Position{1, 1, 2}, 3, 2, false}, // earlier touchdown already passed
-	} {
-		st := grbl.Status{State: "Run", Frame: "WPos", Pos: sample.pos}
-		_, err := checkSheetStatus(st, start, sent[:sample.sent], sample.first)
-		if (err == nil) != sample.valid {
-			t.Fatal(sample, err)
 		}
 	}
 }
@@ -610,9 +588,9 @@ func TestNotebookParkAndRaisedFrame(t *testing.T) {
 			park = grbl.Position{-178, 16, 1}
 			want = append(want, park)
 		}
-		origin := sheetOrigin{grid: sheet.NotebookPark, work: park}
+		origin := motion.Origin{Grid: sheet.NotebookPark, Work: park}
 		for _, p := range []sheet.Point{{X: 40, Y: 75}, {X: 60, Y: 75}, {X: 60, Y: 100}, {X: 40, Y: 100}, {X: 40, Y: 75}, sheet.NotebookPark} {
-			want = append(want, origin.target(p, 0))
+			want = append(want, origin.Target(p, 0))
 		}
 		if !reflect.DeepEqual(c.moves, want) {
 			t.Fatal(c.moves, want)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -39,7 +40,7 @@ func TestNotebookTrialsReturnToPark(t *testing.T) {
 					}
 				} else {
 					last := 0
-					err = s.follow(job, sheetOrigin{grid: sheet.NotebookPark, work: s.current}, 1, func(i int) { last = i })
+					err = s.follow(job, motion.Origin{Grid: sheet.NotebookPark, Work: s.current}, 1, func(i int) { last = i })
 					if last != len(job.Strokes) {
 						t.Fatalf("transmitted %d of %d strokes", last, len(job.Strokes))
 					}
@@ -128,7 +129,7 @@ func TestScenarioActions(t *testing.T) {
 			}
 			var end grbl.Position
 			if tc.name == "start" {
-				end = (sheetOrigin{grid: sheet.NotebookPark}).target(job.Strokes[0][0], 0)
+				end = (motion.Origin{Grid: sheet.NotebookPark}).Target(job.Strokes[0][0], 0)
 			}
 			if !near(c.pos, end) {
 				t.Fatal("wrong final position", c.pos, end)

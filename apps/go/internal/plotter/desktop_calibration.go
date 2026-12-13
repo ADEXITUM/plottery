@@ -66,12 +66,12 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 		p.at, p.down = line[0], false
 		writeFeed, zFeed := s.writeFeed, s.zFeed
 		s.writeFeed, s.zFeed = touchFeed, touchFeed
-		err = s.stream(s.writingPath(&job, p.origin, depth), nil)
+		err = s.stream(s.planner().WritingPath(&job, p.origin, depth), nil)
 		s.writeFeed, s.zFeed = writeFeed, zFeed
 		if err != nil {
 			return "", motionError(err)
 		}
-		if err := s.travelTo(p.origin.target(sheet.DesktopPark, 0)); err != nil {
+		if err := s.travelTo(p.origin.Target(sheet.DesktopPark, 0)); err != nil {
 			return "", motionError(err)
 		}
 		p.at, p.down = sheet.DesktopPark, false
@@ -92,7 +92,7 @@ func (d *Service) ProbePenLift(lift float64) error {
 		}
 		s := p.s
 		start := s.current
-		if p.down || math.Abs(start[2]-p.origin.work[2]) > .001 {
+		if p.down || math.Abs(start[2]-p.origin.Work[2]) > .001 {
 			return "", errors.New("для пробы нужна обычная поднятая высота. Проверьте ручку и заново запомните положение у упора")
 		}
 		d.checked = [32]byte{}

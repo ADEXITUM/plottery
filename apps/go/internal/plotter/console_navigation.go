@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -27,7 +28,7 @@ func (c *console) openFile() error {
 		fmt.Fprintf(c.out, "Остаётся прежнее задание. Новый лист не открыт: %v\n", err)
 		return nil
 	}
-	fmt.Fprintf(c.out, "Открыт лист %s. Привязка X %.1f Y %.1f.\n", path, c.origin.grid.X, c.origin.grid.Y)
+	fmt.Fprintf(c.out, "Открыт лист %s. Привязка X %.1f Y %.1f.\n", path, c.origin.Grid.X, c.origin.Grid.Y)
 	return nil
 }
 
@@ -44,10 +45,10 @@ func (c *console) park(action string) error {
 		fmt.Fprintln(c.out, "Точка парковки перекрыта зажимом.")
 		return nil
 	}
-	if err := c.s.travelTo(c.origin.target(park, 0)); err != nil {
+	if err := c.s.travelTo(c.origin.Target(park, 0)); err != nil {
 		return err
 	}
-	c.origin = sheetOrigin{grid: park, work: c.s.current}
+	c.origin = motion.Origin{Grid: park, Work: c.s.current}
 	fmt.Fprintf(c.out, "Парковка X%g Y%g. Каретка вернётся сюда после письма.\n", park.X, park.Y)
 	return nil
 }
@@ -81,10 +82,10 @@ func (c *console) speeds() error {
 
 func (c *console) firstStroke() error {
 	start := c.job.Strokes[0][0] // sheet.Read validated every point and the pen-up travel area.
-	if err := c.s.travelTo(c.origin.target(start, 0)); err != nil {
+	if err := c.s.travelTo(c.origin.Target(start, 0)); err != nil {
 		return err
 	}
-	c.origin = sheetOrigin{grid: start, work: c.s.current}
+	c.origin = motion.Origin{Grid: start, Work: c.s.current}
 	fmt.Fprintf(c.out, "У первого штриха. Точка привязки теперь X %.2f, Y %.2f мм по сетке.\n", start.X, start.Y)
 	return nil
 }

@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -128,7 +129,7 @@ func (d *Service) approachStart(first sheet.Point, print bool) (string, error) {
 	p := d.panel
 	s := p.s
 	if print {
-		park := p.origin.target(sheet.DesktopPark, 0)
+		park := p.origin.Target(sheet.DesktopPark, 0)
 		if !near(s.current, park) {
 			if err := s.travelTo(park); err != nil {
 				return "", motionError(err)
@@ -160,8 +161,8 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 	s := p.s
 	// Separate the last pen lift from the return. Each stream waits for
 	// both planner synchronization and an Idle report at the target.
-	park := sheetOrigin{grid: *job.Home, work: p.origin.target(*job.Home, 0)}
-	err := s.stream(s.writingPath(job, park, depth), func(i int) {
+	park := motion.Origin{Grid: *job.Home, Work: p.origin.Target(*job.Home, 0)}
+	err := s.stream(s.planner().WritingPath(job, park, depth), func(i int) {
 		d.mu.Lock()
 		d.state.Sent = i
 		d.mu.Unlock()
@@ -176,9 +177,9 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 	d.publishPosition()
 	d.logLocked(fmt.Sprintf("Последний штрих X%.2f Y%.2f. Контроллер подтвердил подъём. Возврат в парковку.", p.at.X, p.at.Y))
 	d.mu.Unlock()
-	if err = s.travelTo(park.work); err != nil {
+	if err = s.travelTo(park.Work); err != nil {
 		return "", motionError(fmt.Errorf("возврат в парковку не подтверждён: %w", err))
 	}
-	p.at, p.down = park.grid, false
+	p.at, p.down = park.Grid, false
 	return fmt.Sprintf("Печать завершена. Штрихов %d из %d. Ручка поднята, парковка X200 Y30 подтверждена контроллером.", len(job.Strokes), len(job.Strokes)), d.rememberPosition()
 }

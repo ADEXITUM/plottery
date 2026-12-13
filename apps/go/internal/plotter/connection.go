@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -51,7 +52,7 @@ func (d *Service) Connect(name, settingsPort string) error {
 			// The simulated machine has a defined absolute frame, independent of its starting position.
 			d.liftReady = true
 			d.panel.bound = true
-			d.panel.origin = sheetOrigin{grid: sheet.DesktopPark}
+			d.panel.origin = motion.Origin{Grid: sheet.DesktopPark}
 			d.panel.adoptPosition(s.current)
 			return fmt.Sprintf("Виртуальный контроллер ответил. Положение X%g Y%g.", d.panel.at.X, d.panel.at.Y), nil
 		}

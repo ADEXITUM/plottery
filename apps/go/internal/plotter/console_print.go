@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -34,11 +35,11 @@ func (c *console) print(action string) error {
 			}
 		}
 	}
-	if (action == "3" || c.atCorner() || c.paired) && c.job.Home != nil && c.origin.grid != *c.job.Home {
-		if err := c.s.travelTo(c.origin.target(*c.job.Home, 0)); err != nil {
+	if (action == "3" || c.atCorner() || c.paired) && c.job.Home != nil && c.origin.Grid != *c.job.Home {
+		if err := c.s.travelTo(c.origin.Target(*c.job.Home, 0)); err != nil {
 			return err
 		}
-		c.origin = sheetOrigin{grid: *c.job.Home, work: c.s.current}
+		c.origin = motion.Origin{Grid: *c.job.Home, Work: c.s.current}
 	}
 	started := time.Now()
 	if c.paired && c.job.UprightHatch {
@@ -60,10 +61,10 @@ func (c *console) print(action string) error {
 	}
 	if c.s.scenario {
 		if down == 0 {
-			fmt.Fprintf(c.out, "Прогон в воздухе завершён. Ручка поднята на X%.1f Y%.1f.\n", c.origin.grid.X, c.origin.grid.Y)
+			fmt.Fprintf(c.out, "Прогон в воздухе завершён. Ручка поднята на X%.1f Y%.1f.\n", c.origin.Grid.X, c.origin.Grid.Y)
 			return nil
 		}
-		fmt.Fprintf(c.out, "Письмо завершено. Ручка поднята на X%.1f Y%.1f.\n", c.origin.grid.X, c.origin.grid.Y)
+		fmt.Fprintf(c.out, "Письмо завершено. Ручка поднята на X%.1f Y%.1f.\n", c.origin.Grid.X, c.origin.Grid.Y)
 		c.done = true
 		return nil
 	}
@@ -103,7 +104,7 @@ func (c *console) loadNext(next *sheet.Job) error {
 		if err := cornerEntry(next.Clip, c.point); err != nil {
 			return err
 		}
-	case !next.Clip.Allows(c.origin.grid):
+	case !next.Clip.Allows(c.origin.Grid):
 		return errors.New("текущая точка привязки перекрыта новым зажимом")
 	}
 	if c.fromCorner {
