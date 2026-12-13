@@ -8,14 +8,12 @@ if /i "%~1"=="test" goto tests
 if /i "%~1"=="test-desktop" goto desktopTests
 call scripts\studio.cmd build
 if errorlevel 1 exit /b 1
-pushd apps\vue\dist || exit /b 1
-tar.exe -a -cf "..\..\go\studio.zip" index.html assets excalidraw
+go -C apps\go run ./cmd/studio-assets
 if errorlevel 1 exit /b 1
-popd
 if not exist build mkdir build
 go -C apps\go run ./cmd/app-icon
 if errorlevel 1 exit /b 1
-go -C apps\go build -trimpath -tags "desktop,production,plottery_desktop" -ldflags="-H windowsgui -s -w" -o "..\..\build\Plottery.exe" .
+go -C apps\go build -trimpath -tags "desktop,production" -ldflags="-H windowsgui -s -w" -o "..\..\build\Plottery.exe" ./cmd/plottery
 if errorlevel 1 exit /b 1
 echo %CD%\build\Plottery.exe
 exit /b 0
@@ -23,15 +21,12 @@ exit /b 0
 :development
 where node.exe >nul 2>nul
 if errorlevel 1 set "PATH=%LOCALAPPDATA%\Plottery\toolchain\node-v24.14.0-win-x64;%PATH%"
-if not exist "apps\go\studio.zip" (
-  call "%~f0"
-  if errorlevel 1 exit /b 1
-)
 if not exist "apps\vue\node_modules\vite\package.json" (
   call scripts\studio.cmd install
   if errorlevel 1 exit /b 1
 )
-go -C apps\go build -tags "dev,desktop,plottery_desktop" -o "Plottery-dev.exe" .
+if not exist build mkdir build
+go -C apps\go build -tags "dev,desktop" -o "..\..\build\Plottery-dev.exe" ./cmd/plottery
 if errorlevel 1 exit /b 1
 cd /d apps\vue || exit /b 1
 node dev\desktop-dev.mjs
@@ -42,9 +37,9 @@ go -C apps\go test ./...
 exit /b %errorlevel%
 
 :desktopTests
-if not exist "apps\go\studio.zip" (
+if not exist "apps\go\cmd\plottery\studio.zip" (
   call "%~f0"
   if errorlevel 1 exit /b 1
 )
-go -C apps\go test -count=1 -tags "desktop,production,plottery_desktop" ./...
+go -C apps\go test -count=1 -tags "desktop,production" ./...
 exit /b %errorlevel%

@@ -12,7 +12,7 @@ const server=await createServer({
 })
 await server.listen()
 try {
-  const executable=fileURLToPath(new URL('../../go/Plottery-dev.exe',import.meta.url))
+  const executable=fileURLToPath(new URL('../../../build/Plottery-dev.exe',import.meta.url))
   const child=spawn(executable,[],{
     stdio:'inherit',
     env:{...process.env,PLOTTERY_DESKTOP_DEV:'1',devserver:`${host}:${desktopPort}`,frontenddevserverurl:`http://${host}:${vitePort}`},

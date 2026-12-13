@@ -33,7 +33,7 @@ jobs:
       - name: Build Plottery.exe
         shell: cmd
         run: call scripts\build-desktop.cmd
-      - run: go -C apps/go test -count=1 -tags desktop,production,plottery_desktop ./...
+      - run: go -C apps/go test -count=1 -tags desktop,production ./...
         shell: cmd
       - uses: actions/upload-artifact@v7
         with:

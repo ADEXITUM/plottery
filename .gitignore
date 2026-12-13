@@ -4,7 +4,7 @@ dist/
 .env.*
 !.env.example
 /apps/go/*.exe
-/apps/go/studio.zip
-/apps/go/icon_windows_*.syso
+/apps/go/cmd/plottery/studio.zip
+/apps/go/cmd/plottery/icon_windows_*.syso
 /build/
 /local/

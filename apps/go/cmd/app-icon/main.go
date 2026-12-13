@@ -34,7 +34,7 @@ func main() {
 	if err := resources.WriteObject(&object, winres.Arch(runtime.GOARCH)); err != nil {
 		log.Fatal(err)
 	}
-	if err := os.WriteFile("icon_windows_"+runtime.GOARCH+".syso", object.Bytes(), 0644); err != nil {
+	if err := os.WriteFile("cmd/plottery/icon_windows_"+runtime.GOARCH+".syso", object.Bytes(), 0644); err != nil {
 		log.Fatal(err)
 	}
 }
