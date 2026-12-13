@@ -1,14 +1,13 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"context"
 	"io"
 	"strings"
 	"testing"
+
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 func TestSavedCornersInPanelAndSheet(t *testing.T) {

@@ -1,16 +1,15 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"context"
 	"fmt"
 	"io"
 	"math"
 	"strconv"
 	"strings"
+
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 // Every move is completed before asking for the next observation. Stopping at

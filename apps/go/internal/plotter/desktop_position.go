@@ -1,10 +1,6 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +11,8 @@ import (
 
 	"go.bug.st/serial"
 	"go.bug.st/serial/enumerator"
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 // Only the most recently positioned USB plotter owns this record. The serial

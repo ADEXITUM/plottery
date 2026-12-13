@@ -1,10 +1,6 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"bytes"
 	"context"
 	"fmt"
@@ -16,6 +12,9 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 // This port applies only the three-axis absolute G1 subset used by sheet mode.

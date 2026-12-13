@@ -1,14 +1,14 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
 	"bytes"
 	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
+
+	"plottery.local/agent/internal/grbl"
 )
 
 // In-memory serial endpoint. It uses the same handshake, command stream,

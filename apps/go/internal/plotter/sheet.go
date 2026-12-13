@@ -1,14 +1,13 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"errors"
 	"fmt"
 	"io"
 	"math"
+
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 type sheetOrigin struct {

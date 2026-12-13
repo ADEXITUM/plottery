@@ -1,10 +1,6 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"errors"
 	"fmt"
 	"math"
@@ -12,6 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 // Speeds of the BtWriter Z axis in Pero's SheetJob and touch test.

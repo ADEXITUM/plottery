@@ -1,13 +1,13 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/sheet"
-
 	"context"
 	"encoding/json"
 	"errors"
 	"math"
 	"time"
+
+	"plottery.local/agent/internal/sheet"
 )
 
 // A contact trial draws one fixed 2 mm circle with the candidate depth.

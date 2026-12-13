@@ -1,15 +1,14 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
-	"plottery.local/agent/internal/sheet"
-
 	"context"
 	"io"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"plottery.local/agent/internal/grbl"
+	"plottery.local/agent/internal/sheet"
 )
 
 func TestNotebookTrialsReturnToPark(t *testing.T) {

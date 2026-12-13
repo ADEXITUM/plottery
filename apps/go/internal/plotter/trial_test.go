@@ -1,8 +1,6 @@
 package plotter
 
 import (
-	"plottery.local/agent/internal/grbl"
-
 	"bytes"
 	"context"
 	"fmt"
@@ -10,6 +8,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"plottery.local/agent/internal/grbl"
 )
 
 type trialReply struct{ command, reply string }
