@@ -1,7 +1,7 @@
 import {shallowRef} from 'vue'
 
 import type {Desktop,PlotterStatus} from './bridge'
-import {webPlotter} from './web'
+import {webPlotter,previousInterruption} from './web'
 import {desktop,observeDesktopStatus} from './shell'
 export type {PlotterPort} from './bridge'
 
@@ -36,7 +36,7 @@ export function acceptStatus(next:PlotterStatus) {
   plotter.value=next
 }
 export function observePlotter() {
-  if(!desktop)return ()=>{}
+  if(!desktop){bridgeError.value=previousInterruption();return ()=>{}}
   const off=observeDesktopStatus(s=>{acceptStatus(s);bridgeError.value=''})
   void commands.Status().then(acceptStatus).catch(e=>{bridgeError.value=String(e)})
   return off

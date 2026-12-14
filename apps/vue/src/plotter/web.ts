@@ -9,6 +9,8 @@ interface SerialSession {
   release:()=>void
   closed:boolean
   moving:boolean
+  lastActivity:number
+  opening?:Promise<void>
 }
 type SerialNavigator=Navigator & {serial?:{requestPort():Promise<unknown>}}
 const serial=()=> (navigator as SerialNavigator).serial
@@ -26,6 +28,24 @@ async function claimPort(){
       return new Promise<void>(release=>resolve({port,release}))
     }).catch(reject)
   })
+}
+
+const interrupted='plottery.usb-interrupted'
+const unsafe='Остановка не подтверждена. Проверьте плоттер и заново подключите его.'
+function markMotion(active:boolean){
+  try{
+    if(active)sessionStorage.setItem(interrupted,'1')
+    else sessionStorage.removeItem(interrupted)
+  }catch{ /* Storage failure must never prevent Stop. */ }
+}
+export function previousInterruption(){
+  try{
+    if(sessionStorage.getItem(interrupted)){
+      markMotion(false)
+      return 'Предыдущая передача была прервана. '+unsafe
+    }
+  }catch{ /* No reload marker in this profile. */ }
+  return ''
 }
 
 let audio:AudioContext|undefined
@@ -46,12 +66,13 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     if(usb?.moving){e.preventDefault();e.returnValue=true}
   }
   function leave(){
-    if(usb)fail('Вкладка закрыта. Проверьте остановку и подключитесь заново.')
+    if(usb)fail('Вкладка закрыта или приостановлена. '+unsafe)
   }
   const requests=new Map<number,{resolve:(value:any)=>void;reject:(e:Error)=>void}>()
   function close(reason:string){
     window.removeEventListener('beforeunload',beforeUnload)
     window.removeEventListener('pagehide',leave)
+    document.removeEventListener('freeze',leave)
     if(usb){
       const session=usb
       usb=undefined
@@ -88,9 +109,10 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     try{worker=new Engine()}catch(e){claimed?.release();throw e}
     const current=worker
     if(claimed){
-      usb={...claimed,worker:current,closed:false,moving:false}
+      usb={...claimed,worker:current,closed:false,moving:false,lastActivity:Date.now()}
       window.addEventListener('beforeunload',beforeUnload)
       window.addEventListener('pagehide',leave)
+      document.addEventListener('freeze',leave)
     }
     offset=last?.run??0
     const ready=new Promise<void>((resolve,reject)=>{
@@ -98,6 +120,12 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
       current.onerror=()=>{if(current===worker)fail('Сбой модуля печати. Проверьте положение ручки и подключитесь заново.')}
       current.onmessage=({data:m})=>{
         if(current!==worker)return
+        if(usb){
+          // Check before handling a queued write or terminal status after sleep.
+          const now=Date.now()
+          if(usb.moving&&now-usb.lastActivity>12000)return fail('Прервалась передача USB. '+unsafe)
+          usb.lastActivity=now
+        }
         if(m.fatal)return fail(m.fatal)
         if(usb&&typeof m.write==='string'){
           const session=usb
@@ -109,7 +137,11 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
         if(m.state){
           const status:PlotterStatus=JSON.parse(m.state)
           status.run+=offset
-          if(usb)usb.moving=status.busy&&['lift','park','preview','print','contact','stopping'].includes(status.phase)
+          if(usb){
+            const moving=status.busy&&['lift','park','preview','print','contact','stopping'].includes(status.phase)
+            if(usb.moving!==moving)markMotion(moving)
+            usb.moving=moving
+          }
           last=status
           publish(status)
         }
@@ -126,7 +158,9 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     try{await ready}finally{clearTimeout(timer)}
     if(usb){
       const session=usb
-      try{await openSerial(session)}catch(e){
+      session.opening=openSerial(session)
+      try{await session.opening}catch(e){
+        if(session!==usb)return
         close('USB недоступен')
         throw Error('Не удалось открыть порт. Проверьте кабель и закройте другие программы. '+String(e))
       }
@@ -138,7 +172,11 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
   function call<T>(method:keyof PlotterCommands,...args:unknown[]){
     return new Promise<T>((resolve,reject)=>{
       if(!worker)return reject(Error('Подключите плоттер'))
-      if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed'].includes(method))usb.moving=true
+      if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed'].includes(method)){
+        usb.moving=true
+        usb.lastActivity=Date.now()
+        markMotion(true)
+      }
       requests.set(++id,{resolve,reject})
       worker.postMessage({method,args,id})
     })

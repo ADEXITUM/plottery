@@ -108,7 +108,40 @@ async function printing(test){
   await p.context().close()
   return lines
 }
+async function interrupt(kind){
+  const p=await calibrated()
+  await mode(p,{slow:true})
+  const start=(await writes(p)).length
+  await click(p,'Напечатать страницу 1')
+  await p.waitForFunction(start=>window.trial.writes.length>start+2,start)
+  if(kind==='reload'){
+    p.once('dialog',dialog=>dialog.accept())
+    await p.reload()
+    await p.getByText(/Предыдущая передача была прервана/).waitFor()
+    assert.deepEqual(await writes(p),[])
+    assert.equal(await p.evaluate(()=>window.trial.baud),undefined)
+  }else{
+    await p.evaluate(kind=>{
+      if(kind==='freeze')document.dispatchEvent(new Event('freeze'))
+      else{
+        const now=Date.now
+        Date.now=()=>now()+30000
+      }
+    },kind)
+    await p.getByText(/Остановка не подтверждена/).waitFor()
+    await p.waitForFunction(()=>window.trial.closed)
+    const commands=await writes(p)
+    assert.equal(commands.at(-1),'!')
+    await p.keyboard.press('Escape')
+  }
+  await click(p,'Мои документы')
+  await click(p,'История печати')
+  assert.equal(await button(p,'Открыть копию').count(),0)
+  await p.context().close()
+  console.log(kind,'no restart or false success')
+}
 try{
+  await Promise.all(['reload','freeze','sleep'].map(interrupt))
   const [normal,resumed]=await Promise.all(['happy','pause','stop','fail','disconnect','badPark'].map(printing))
   assert.deepEqual(resumed,normal)
   await connections()

@@ -39,6 +39,7 @@ function hold(c) {
 
 export async function closeSerial(c){
   const cleanup = async () => {
+    if(c.opening)await c.opening.catch(()=>{})
     await hold(c)
     await c.reader?.cancel().catch(() => {})
     c.reader?.releaseLock()
