@@ -22,6 +22,7 @@ type sheetSession struct {
 	writeFeed      int
 	zFeed          int
 	lift           float64
+	trialDepth     float64 // valid for one transient session only
 	penSetting     penSetting
 	liftSetting    penSetting
 	scenario       bool

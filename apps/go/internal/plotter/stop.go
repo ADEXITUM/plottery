@@ -170,7 +170,7 @@ func (d *Service) interruptedResult(phase string, interrupted bool, err error) (
 	d.checked = [32]byte{}
 	if !kept {
 		if motion && d.panel != nil && d.panel.bound && d.name != simulatorName {
-			err = errors.Join(err, clearRestingPosition())
+			err = errors.Join(err, d.invalidatePosition())
 		}
 		d.release()
 	}

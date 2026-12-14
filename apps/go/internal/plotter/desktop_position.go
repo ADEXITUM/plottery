@@ -71,7 +71,17 @@ func openMovementController(port string) (serial.Port, error) {
 	return p, nil
 }
 
+func (d *Service) invalidatePosition() error {
+	if d.volatile {
+		return nil
+	}
+	return clearRestingPosition()
+}
+
 func (d *Service) rememberPosition() error {
+	if d.volatile {
+		return nil
+	}
 	p := d.panel
 	if d.name == simulatorName || p == nil || !p.bound {
 		return nil

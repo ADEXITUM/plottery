@@ -34,7 +34,7 @@ func (d *Service) Connect(name, settingsPort string) error {
 			port.Close()
 			return "", err
 		}
-		if name != simulatorName {
+		if name != simulatorName && !d.volatile {
 			s.corners, _, err = loadCorners(settingsPort)
 			if err == nil {
 				s.penSetting, err = penSettingFor(settingsPort)
@@ -48,6 +48,9 @@ func (d *Service) Connect(name, settingsPort string) error {
 			s.corners = cornerProfile{sheet.Bed.TipRight - sheet.Bed.TipLeft, sheet.Bed.TipBottom - sheet.Bed.TipTop}
 		}
 		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
+		if d.volatile {
+			return "BtWriter отвечает. Отсчёт нужно подтвердить вручную.", nil
+		}
 		if name == simulatorName {
 			// The simulated machine has a defined absolute frame, independent of its starting position.
 			d.liftReady = true
@@ -88,7 +91,7 @@ func (d *Service) Monitor(ctx context.Context) {
 		if d.panel != nil {
 			if err := d.panel.s.checkPosition(); err != nil {
 				if d.name != simulatorName && errors.Is(err, errReportedPositionChanged) {
-					if e := clearRestingPosition(); e != nil {
+					if e := d.invalidatePosition(); e != nil {
 						err = errors.Join(err, e)
 					}
 				}

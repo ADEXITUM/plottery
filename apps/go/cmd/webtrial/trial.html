@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; worker-src blob:; style-src 'unsafe-inline'">
+<title>Plottery · Проба USB</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#192940;background:#eff3f6;font:16px/1.52 system-ui,sans-serif}
+main{margin:6vh auto;width:min(620px,94%)}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin:0 4px 18px}strong{font-size:22px;letter-spacing:-.7px}small,details,footer{font-size:14px;color:#4a6074}
+section{background:white;border-radius:22px;overflow:hidden;box-shadow:0 10px 28px #2938500b;border:1px solid #d8e1e7}
+figure{margin:0;display:grid;justify-items:center;gap:8px;padding:24px 0 15px;background:linear-gradient(#cadbe855 1px,transparent 1px),linear-gradient(90deg,#cadbe855 1px,transparent 1px),#f7fbff;background-size:22px 22px;border-bottom:1px solid #dbe5ef}
+svg{width:200px;color:#1e559d}figcaption{font-size:13px;color:#495f74;font-weight:550;background:#f7fbff}
+article{padding:clamp(18px,5vw,32px)}b{font-size:13px;text-transform:uppercase;letter-spacing:1px;color:#067664}
+h1{font-size:clamp(22px,5vw,28px);line-height:1.2;margin:12px 0}p{white-space:pre-line;margin:12px 0 20px}
+button,input{font:inherit;color:inherit;border:1px solid #bdcbd6;border-radius:11px;padding:11px 16px;background:white;font-weight:600}
+button{cursor:pointer}button:hover{filter:brightness(.93)}button:disabled{opacity:.6;cursor:wait}
+input{width:106px}label{display:flex;align-items:center;gap:12px;margin-bottom:20px}
+#actions{display:flex;gap:10px;flex-wrap:wrap}#actions button:first-child{background:#087463;border-color:transparent;color:white}
+#actions #stop{background:#b22a38;width:100%}#leave{font-size:14px;padding:6px 12px}
+footer,details{margin:18px 6px}summary{cursor:pointer;font-weight:600}pre{font:13px/1.45 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+#alert{padding:14px;background:#fff1f0;border:1px solid #da6a70;color:#8b1524;border-radius:12px;overflow-wrap:anywhere}
+progress{width:100%;height:12px;accent-color:#087463;margin-bottom:16px}[hidden]{display:none}
+</style>
+<main>
+<header><strong>Plottery</strong><small>BtWriter · Проба USB</small></header>
+<section>
+<figure>
+<svg viewBox="92 95 24 10" fill="none" stroke="currentColor" stroke-width=".27" stroke-linejoin="round" stroke-linecap="round" aria-label="Кружок и буквы ОК">
+<circle cx="95" cy="100" r="1" stroke="#087463"/>
+<path d="M103 96H101L99.6 96.6 99 98V102L99.6 103.4 101 104H103L104.4 103.4 105 102V98L104.4 96.6Z M108 96V104 M114 96L108 100 114 104"/>
+</svg>
+<figcaption>Проба Ø 2 мм  ·  Надпись 15 × 8 мм</figcaption>
+</figure>
+<article>
+<div class="row"><b id="step">USB</b><button id="leave" hidden>Отключить</button></div>
+<div aria-live="polite"><h1 id="title">Загрузка…</h1><p id="hint"></p></div>
+<p id="alert" role="alert" hidden></p>
+<progress hidden></progress>
+<label hidden><span></span><input type="number" min="0.1" step="0.01" required inputmode="decimal"></label>
+<div id="actions"></div>
+</article>
+</section>
+<footer>Проба работает локально. Не закрывайте вкладку и не давайте компьютеру уснуть до остановки. При возврате в студию выберите «Каретку сдвинули вручную» и заново задайте исходное положение.</footer>
+<details><summary>Как подготовить плоттер</summary>
+<p>Поддерживается BtWriter с обычным ходом по всей сетке. Проверьте, что каретка свободно доходит от правого верхнего упора до парковки (200, 30) и зоны пробы (94–114, 96–104 мм). Демо не читает индивидуальные ограничения из студии.</p>
+<p>Положите черновой A4 вертикально, совместив левый верхний угол с началом сетки. Уберите зажимы и препятствия с пути. Если ход ручки до бумаги неизвестен, сначала измерьте его в студии. При смене ручки проверьте высоту заново.</p>
+</details>
+<details><summary>Журнал сеанса</summary><pre id="log"></pre></details>
+</main>
+<script id="runtime" type="application/json">__RUNTIME__</script>
+<script id="binary" type="application/octet-stream">__WASM__</script>
+<script>
+/* SCRIPT */
+</script>
+<!-- GO_LICENSE -->
+</html>

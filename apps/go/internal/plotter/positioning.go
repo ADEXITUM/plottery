@@ -44,7 +44,7 @@ func (d *Service) Manual(raw string) error {
 			if d.name == simulatorName {
 				return "", errors.New("у симулятора задана собственная система координат")
 			}
-			if err := clearRestingPosition(); err != nil {
+			if err := d.invalidatePosition(); err != nil {
 				return "", err
 			}
 			p.bound, p.down = false, false
@@ -77,7 +77,7 @@ func (p *manualPanel) departure(clip sheet.Clip) error {
 
 func (d *Service) prepareMove() error {
 	if d.name != simulatorName {
-		if err := clearRestingPosition(); err != nil {
+		if err := d.invalidatePosition(); err != nil {
 			return err
 		}
 	}

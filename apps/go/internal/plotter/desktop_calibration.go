@@ -50,7 +50,11 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 			return "", err
 		}
 		s := p.s
-		lift, err := s.liftSetting.load()
+		lift := s.lift
+		var err error
+		if !d.volatile {
+			lift, err = s.liftSetting.load()
+		}
 		if err != nil || !(math.Abs(lift) >= .1 && math.Abs(lift) <= 5) {
 			return "", errors.New("для пробы нужен сохранённый подъём ручки")
 		}
@@ -75,6 +79,9 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 			return "", motionError(err)
 		}
 		p.at, p.down = sheet.DesktopPark, false
+		if d.volatile {
+			s.trialDepth = depth
+		}
 		return "Ручка в парковке. Проверьте, замкнулся ли пробный кружок.", d.rememberPosition()
 	})
 }
@@ -130,6 +137,11 @@ func (d *Service) SavePenLift(lift float64) error {
 		}
 		if err := p.s.checkPosition(); err != nil {
 			return "", motionError(err)
+		}
+		if d.volatile {
+			p.s.lift, p.s.trialDepth = lift, 0
+			d.liftReady, d.liftTrial = true, 0
+			return "Подъём подтверждён до отключения.", nil
 		}
 		base, err := penSettingFor(d.settingsPort)
 		if err != nil {
