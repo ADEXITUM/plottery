@@ -33,7 +33,8 @@ import PrintEstimate from './plotter/PrintEstimate.vue'
 import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintSession} from './plotter/print-session'
-import {desktop,plotter} from './plotter/desktop'
+import {desktop} from './plotter/shell'
+import {commands,plotter} from './plotter/desktop'
 import LectureImport from './editor/LectureImport.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -420,7 +421,7 @@ async function download(all=false) {
     <button class="user-button" aria-label="Профиль" @click="profileView='profile'"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
   </div>
 </div></header>
-<div v-if="desktop&&!bedOpen&&!browserPrint" class="status-strip">
+<div v-if="commands&&!bedOpen&&!browserPrint" class="status-strip">
   <PrintStatus compact @resume="resumePrint">
     <template v-if="editedSincePrint">
       <p>Есть правки. «Вернуться к печати» откроет прежнюю версию.</p>
@@ -594,7 +595,7 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
-<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!commands&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>
 <ProfilePanel v-model:design="newDesign" v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>

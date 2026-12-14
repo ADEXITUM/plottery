@@ -3,7 +3,7 @@ import {computed,ref,watch,inject} from 'vue'
 import Icon from '../components/Icon.vue'
 import {printSeries} from './print-archive'
 import {duration} from './timing'
-import {desktop,plotter,bridgeError,silencePage,dismissedPlotterRun} from './desktop'
+import {commands,plotter,bridgeError,silencePage,dismissedPlotterRun} from './desktop'
 const props=defineProps<{compact?:boolean;hideFinished?:boolean}>()
 const emit=defineEmits<{resume:[]}>()
 const s=plotter,observedRun=ref<number>()
@@ -38,7 +38,7 @@ const pauseError=ref('')
 async function pause(){
   if(!s.value)return
   pauseError.value=''
-  try{await desktop?.SetPaused(s.value.run,!s.value.paused)}catch(e){pauseError.value=String(e)}
+  try{await commands?.SetPaused(s.value.run,!s.value.paused)}catch(e){pauseError.value=String(e)}
 }
 // Count acknowledged moves even inside a continuous contour. Older bridges
 // only expose completed stroke counts. Only parking confirms completion.
@@ -53,7 +53,7 @@ const eta=computed(()=>{
   if(!p||!p.busy||!p.elapsedSeconds||p.returning||p.paused||p.pausePending||p.elapsedSeconds<5||value<3||value>=max)return ''
   return duration(Math.ceil(p.elapsedSeconds*(max-value)/value))
 })
-async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=String(e)}}
+async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=String(e)}}
 </script>
 <template>
   <section v-if="visible" class="print-status" :class="{compact:props.compact,problem:failed}" aria-label="Состояние плоттера">

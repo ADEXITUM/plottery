@@ -4,7 +4,8 @@ import type {LetterDocument,Records} from '../data/model'
 import {readDocumentFile} from '../data/document-file'
 import {typeset} from '../rendering/pages'
 import {savedRenderHand} from '../handwriting/engine'
-import {desktop,observePlotter,plotter,dismissedPlotterRun,silencePage} from './desktop'
+import {desktop,observeInbox} from './shell'
+import {commands,observePlotter,plotter,dismissedPlotterRun,silencePage} from './desktop'
 import {usePrintArchive,printSeries} from './print-archive'
 
 export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(index:number)=>void,
@@ -105,15 +106,13 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   }
   let stopInbox:(()=>void)|undefined
   onMounted(()=>{
-    if(!desktop)return
-    stopInbox=window.runtime!.EventsOn('plotter:browser-print',receiveBrowserPrint)
-    void receiveBrowserPrint()
+    stopInbox=observeInbox(receiveBrowserPrint)
   })
   onBeforeUnmount(()=>stopInbox?.())
   async function printCurrent(scope:'document'|'page') {
     const single=scope==='page'
     const index=single?indexNow():0
-    if(desktop){
+    if(commands){
       if(plotter.value?.busy){resumePrint();return}
       if(plotter.value?.phase==='print')dismissPrevious()
       resetSeries()

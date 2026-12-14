@@ -3,7 +3,7 @@ import type {DocumentPages} from './document-layout'
 import { asBlob,makePage,scanned,size } from './pages'
 import {cornerSvg} from '../plotter/bed-export'
 import {centered,defaultBed} from '../plotter/bed'
-import {desktop} from '../plotter/desktop'
+import {desktop} from '../plotter/shell'
 
 export async function saveBlob(blob:Blob,name:string) {
   if(desktop) {

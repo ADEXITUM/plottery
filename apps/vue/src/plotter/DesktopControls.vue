@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {desktop,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
+import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
 import type {BedProfile,PenPoint} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import {printSpeed} from './print-speed'
@@ -9,7 +9,7 @@ import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
 const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
-const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
+const api=commands!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const simulate=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))

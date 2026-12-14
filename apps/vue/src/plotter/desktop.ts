@@ -1,17 +1,15 @@
 import {shallowRef} from 'vue'
 
-import type {Desktop, PlotterStatus} from './bridge'
+import type {Desktop,PlotterStatus} from './bridge'
+import {desktop,observeDesktopStatus} from './shell'
 export type {PlotterPort} from './bridge'
 
-declare global {interface Window {
-  go?:{main?:{Desktop?:Desktop}}
-  runtime?:{EventsOn(name:'plotter:status',callback:(status:PlotterStatus)=>void):()=>void;EventsOn(name:'plotter:browser-print',callback:()=>void):()=>void}
-}}
-export const desktop=window.go?.main?.Desktop
+export type PlotterCommands=Omit<Desktop,'SaveFile'|'ClipboardImage'|'TakeBrowserPrint'>
+export const commands:PlotterCommands|undefined=desktop
 export const plotter=shallowRef<PlotterStatus>()
 export const bridgeError=shallowRef('')
 export function silencePage(){
-  if(plotter.value?.reminder)void desktop?.AcknowledgePage(plotter.value.run).catch(e=>{bridgeError.value=String(e)})
+  if(plotter.value?.reminder)void commands?.AcknowledgePage(plotter.value.run).catch(e=>{bridgeError.value=String(e)})
 }
 export const dismissedPlotterRun=shallowRef<number>()
 
@@ -37,9 +35,9 @@ export function acceptStatus(next:PlotterStatus) {
   plotter.value=next
 }
 export function observePlotter() {
-  if(!desktop)return ()=>{}
-  const off=window.runtime!.EventsOn('plotter:status',s=>{acceptStatus(s);bridgeError.value=''})
-  void desktop.Status().then(acceptStatus).catch(e=>{bridgeError.value=String(e)})
+  if(!commands)return ()=>{}
+  const off=observeDesktopStatus(s=>{acceptStatus(s);bridgeError.value=''})
+  void commands.Status().then(acceptStatus).catch(e=>{bridgeError.value=String(e)})
   return off
 }
 

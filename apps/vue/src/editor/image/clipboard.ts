@@ -1,4 +1,4 @@
-import {desktop} from '../../plotter/desktop'
+import {desktop} from '../../plotter/shell'
 
 const imageTypes=['image/png','image/jpeg']
 const isImage=(file:File)=>imageTypes.includes(file.type)||/\.(png|jpe?g)$/i.test(file.name)
