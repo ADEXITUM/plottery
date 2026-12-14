@@ -166,18 +166,10 @@ async function backupAfterFailure(storage){
   await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.evaluate(kind=>{
-    if(kind==='draft'){
-      const write=Storage.prototype.setItem
-      Storage.prototype.setItem=function(key,value){
-        if(key==='plottery.v1.document.current-letter')throw new DOMException('full','QuotaExceededError')
-        return write.call(this,key,value)
-      }
-    }else{
-      const write=IDBObjectStore.prototype.put
-      IDBObjectStore.prototype.put=function(...args){
-        if(this.name==='documents')throw new DOMException('full','QuotaExceededError')
-        return write.apply(this,args)
-      }
+    const write=IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name===(kind==='draft'?'drafts':'documents'))throw new DOMException('full','QuotaExceededError')
+      return write.apply(this,args)
     }
   },storage)
   const text='Текст для восстановления'
@@ -192,7 +184,13 @@ async function backupAfterFailure(storage){
   await page.reload()
   await page.locator('#phrase').waitFor({state:'attached'})
   assert.equal(await page.locator('#phrase').inputValue(),text)
-  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('plottery.v1.document.current-letter')).value.id),original.id)
+  assert.equal(await page.evaluate(()=>new Promise(resolve=>{
+    const db=indexedDB.open('plottery-library')
+    db.onsuccess=()=>{
+      const read=db.result.transaction('drafts').objectStore('drafts').get('current-letter')
+      read.onsuccess=()=>{resolve(read.result.value.id);db.result.close()}
+    }
+  })),original.id)
   await page.reload()
   await page.locator('#phrase').waitFor({state:'attached'})
   assert.equal(await page.locator('#phrase').inputValue(),text)

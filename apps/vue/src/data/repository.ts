@@ -12,42 +12,71 @@ export interface Repository {
   remove(kind:keyof Library,id:string):Promise<void>
 }
 function key(kind:Kind,id:string) { return 'plottery.v1.'+kind+'.'+id }
-function writeRecord(kind:Kind,id:string,value:Records[Kind]) {
-  localStorage.setItem(key(kind,id),JSON.stringify({version:1,id,updatedAt:new Date().toISOString(),value}))
+export const collections=['hands','documents','prints'] as const
+export const slotKinds=Object.keys(ids) as Kind[]
+type Store=keyof Library|'drafts'|'originals'
+
+function legacy(kind:Kind){
+  const id=ids[kind]
+  const raw=localStorage.getItem(key(kind,id))
+  if(raw===null)return
+  const record=JSON.parse(raw)
+  if(record?.version!==1||record.id!==id||!record.value||typeof record.value!=='object')throw Error('Неверная версия записи')
+  return record
 }
-function installLocalDocument(records:Records) {
-  const undo=new Map<string,string|null>()
-  try {
-    for(const kind of Object.keys(ids) as Kind[]) {
-      const k=key(kind,ids[kind]),before=localStorage.getItem(k)
-      writeRecord(kind,ids[kind],records[kind]);undo.set(k,before)
-    }
-  } catch(e) {
-    for(const [k,raw] of undo) {if(raw===null)localStorage.removeItem(k);else localStorage.setItem(k,raw)}
-    throw e
-  }
-}
+
 let database:Promise<IDBDatabase>|undefined
 function libraryDatabase() {
   database??=new Promise<IDBDatabase>((resolve,reject)=>{
-    const request=indexedDB.open('plottery-library',1)
-    request.onupgradeneeded=()=>{
-      for(const kind of ['hands','documents','prints'])request.result.createObjectStore(kind,{keyPath:'id'})
+    const request=indexedDB.open('plottery-library',2)
+    let blocked=false
+    request.onblocked=()=>{blocked=true;reject(Error('Закройте старые вкладки студии и обновите страницу.'))}
+    request.onupgradeneeded=event=>{
+      if(blocked){request.transaction!.abort();return}
+      const db=request.result
+      if(event.oldVersion===0)for(const kind of collections)db.createObjectStore(kind,{keyPath:'id'})
+      const drafts=db.createObjectStore('drafts',{keyPath:'id'})
+      db.createObjectStore('originals',{keyPath:'id'})
+      // Copy timestamps unchanged. A failed upgrade rolls back the entire
+      // transaction and leaves both the legacy slots and the v1 library intact.
+      try{
+        for(const kind of slotKinds){
+          const record=legacy(kind)
+          if(record)drafts.add(record)
+        }
+      }catch(error){request.transaction!.abort();reject(error)}
     }
-    request.onsuccess=()=>resolve(request.result)
+    request.onsuccess=()=>{
+      const db=request.result
+      db.onversionchange=()=>{db.close();database=undefined}
+      resolve(db)
+    }
     request.onerror=()=>reject(request.error)
-  }).catch(error=>{database=undefined;throw error})
+  })
   return database
 }
-async function libraryRequest<T>(kind:keyof Library,mode:IDBTransactionMode,perform:(store:IDBObjectStore)=>IDBRequest<T>) {
+
+export async function transaction(stores:Store[],mode:IDBTransactionMode,perform:(tx:IDBTransaction)=>void){
   const db=await libraryDatabase()
-  return new Promise<T>((resolve,reject)=>{
-    const transaction=db.transaction(kind,mode)
-    const request=perform(transaction.objectStore(kind))
-    transaction.oncomplete=()=>resolve(request.result)
-    transaction.onabort=()=>reject(transaction.error??request.error)
+  await new Promise<void>((resolve,reject)=>{
+    const tx=db.transaction(stores,mode)
+    tx.oncomplete=()=>resolve()
+    tx.onabort=()=>reject(tx.error??Error('Запись отменена'))
+    try{perform(tx)}catch(e){tx.abort();reject(e)}
   })
 }
+
+export async function libraryRequest<T>(kind:Store,mode:IDBTransactionMode,perform:(store:IDBObjectStore)=>IDBRequest<T>) {
+  let request!:IDBRequest<T>
+  await transaction([kind],mode,tx=>{request=perform(tx.objectStore(kind))})
+  return request.result
+}
+
+export function writeDrafts(tx:IDBTransaction,records:Records){
+  const updatedAt=new Date().toISOString()
+  for(const kind of slotKinds)tx.objectStore('drafts').put({version:1,id:ids[kind],updatedAt,value:records[kind]})
+}
+
 function migrated<K extends Kind>(kind:K):Records[K] {
   const state=blankState()
   if(kind==='handwriting') {
@@ -64,10 +93,14 @@ function migrated<K extends Kind>(kind:K):Records[K] {
 }
 export const localRepository:Repository = {
   async load(kind,id) {
-    const raw=localStorage.getItem(key(kind,id))
-    if(!raw) return {value:migrated(kind)}
-    const record=JSON.parse(raw)
-    if(record.version!==1 || record.id!==id || !record.value || typeof record.value!=='object') throw new Error('Неверная версия записи')
+    const record=await libraryRequest('drafts','readonly',s=>s.get(id)).catch(error=>{
+      // The editor may still offer a downloadable copy when storage is unavailable.
+      const old=legacy(kind)
+      if(!old)throw error
+      return old
+    })
+    if(!record)return {value:migrated(kind)}
+    if(record.version!==1||record.id!==id||!record.value||typeof record.value!=='object')throw Error('Неверная версия записи')
     if(kind==='document') {
       const {math,blocks,...document}=record.value
       record.value={...document,blocks:blocks??math??[]}
@@ -75,11 +108,11 @@ export const localRepository:Repository = {
     if(kind==='user'&&record.value.bed)record.value.bed=migrateBed(record.value.bed)
     return {value:record.value,updatedAt:record.updatedAt}
   },
-  async save(kind,id,value) {
-    writeRecord(kind,id,value)
+  async save(_kind,id,value) {
+    await libraryRequest('drafts','readwrite',s=>s.put({version:1,id,updatedAt:new Date().toISOString(),value}))
   },
   async replace(records) {
-    installLocalDocument(records)
+    await transaction(['drafts'],'readwrite',tx=>writeDrafts(tx,records))
   },
   async list(kind) {
     return libraryRequest(kind,'readonly',store=>store.getAll())

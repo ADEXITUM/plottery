@@ -61,9 +61,9 @@ export const useStudio = defineStore('studio',()=>{
         if(loaded.updatedAt)modified[kind]=Date.parse(loaded.updatedAt)
       }
       catch { saveError.value='Не удалось прочитать сохранение. Доступна работа в текущем сеансе.' }
-      // Capture each snapshot before the request. Remote writes for one record
-      // must reach the server in edit order, even on a slow connection.
+      // Preserve edit order even when IndexedDB commits slowly.
       watch(()=>state[kind],value=>{
+        if(replacing)return
         const saved=snapshot(value)
         tail=tail.then(async()=>{
           try{
