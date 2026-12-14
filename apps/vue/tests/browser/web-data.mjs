@@ -67,6 +67,31 @@ try{
     assert.equal((await readDB(page,'documents')).length,1)
   }
   console.log('Interrupted v1 upgrade, retry, independent timestamps and legacy backup passed')
+  await page.evaluate(()=>{
+    Object.defineProperty(navigator.storage,'persisted',{value:async()=>false})
+    Object.defineProperty(navigator.storage,'persist',{value:async()=>false})
+  })
+  const png=await page.evaluate(()=>{
+    const canvas=document.createElement('canvas')
+    const ctx=canvas.getContext('2d')
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,300,150)
+    ctx.fillStyle='#000';ctx.fillRect(10,10,80,4)
+    return canvas.toDataURL().split(',')[1]
+  })
+  for(let i=0;i<2;i++){
+    if(!await page.getByRole('button',{name:'Контуры по фото или рисунку'}).isVisible())await click('Вставки')
+    await click('Контуры по фото или рисунку')
+    await page.getByLabel('Выбрать файл рисунка').setInputFiles({name:'lines.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+    await click('На лист')
+    await page.locator('.photo-dialog').waitFor({state:'hidden'})
+  }
+  assert.equal((await readDB(page,'originals')).length,1)
+  await click('Мои документы')
+  await page.getByText('Хранилище и перенос').click()
+  await click('Запросить постоянное хранение')
+  await page.getByText(/Браузер не разрешил/).waitFor()
+  await page.getByText(/Оригиналы изображений · 1/).waitFor()
+  console.log('Original deduplication and persistent storage denial passed')
   assert.deepEqual(errors,[])
 }catch(e){
   console.error(errors,(await page.locator('body').innerText()).slice(-550))

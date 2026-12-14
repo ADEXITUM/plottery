@@ -32,7 +32,7 @@ export type SketchMark = {transform:string} & (
 )
 export type SketchContent = {elements:readonly ExcalidrawElement[]; width:number; height:number; marks:SketchMark[]}
 export type PenPoint = [number,number]
-export type TracedDrawing = {source:'image';width:number;height:number;strokes:PenPoint[][]}
+export type TracedDrawing = {source:'image';originalId?:string;width:number;height:number;strokes:PenPoint[][]}
 export type Drawing = SketchContent | TracedDrawing
 export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
 export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock

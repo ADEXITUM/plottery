@@ -4,6 +4,7 @@ import {useStudio} from '../data/store'
 import {engine} from '../handwriting/engine'
 import Icon from '../components/Icon.vue'
 import DocumentSample from './DocumentSample.vue'
+import LocalLibrary from './LocalLibrary.vue'
 import DocumentFiles from './DocumentFiles.vue'
 import type {DocumentCopy,Library,PrintCopy} from '../data/model'
 
@@ -128,6 +129,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
       </form>
     </template>
     <template v-else>
+      <LocalLibrary v-if="view==='documents'"/>
       <div class="document-tools">
         <div class="collection-tabs" role="group" aria-label="Раздел документов">
           <button :aria-pressed="view==='documents'" :disabled="busy" @click="select('documents')">Недавние</button>

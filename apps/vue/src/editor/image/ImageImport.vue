@@ -10,6 +10,7 @@ import {estimateSeconds,approximate} from '../../plotter/timing'
 import {printSpeed} from '../../plotter/print-speed'
 import type {RouteMode,TraceRequest} from './process'
 import {penPath} from '../../rendering/sketch'
+import {saveOriginal} from '../../data/originals'
 import type {PenPoint,TracedDrawing} from '../../data/model'
 
 const emit=defineEmits<{apply:[drawing:TracedDrawing];close:[]}>()
@@ -54,6 +55,20 @@ onMounted(()=>{
 })
 onBeforeUnmount(()=>{version++;stopPaste?.();window.removeEventListener('keydown',handleUndo,true)})
 
+let originalFile:File|undefined
+const keepOriginal=ref(true)
+async function apply(){
+  if(!drawing.value||busy.value)return
+  const value=drawing.value,current=version
+  busy.value=true
+  try{
+    const originalId=keepOriginal.value&&originalFile?await saveOriginal(originalFile):undefined
+    if(version===current)emit('apply',{...value,originalId})
+  }catch{
+    error.value='Не удалось сохранить оригинал. Освободите место или снимите отметку о сохранении оригинала.'
+  }finally{if(version===current)busy.value=false}
+}
+
 async function openFile(file?:File) {
   if(!file)return
   const current=++version
@@ -63,6 +78,7 @@ async function openFile(file?:File) {
   try {
     const decoded=await readDrawing(file)
     if(current!==version)return
+    originalFile=file
     threshold.value=initialThreshold(decoded.image.gray);source.value=decoded
   } catch(e) {
     if(current===version){error.value=e instanceof Error?e.message:'Не удалось открыть файл.';busy.value=false}
@@ -340,7 +356,8 @@ watch(request,(data,_,onCleanup)=>{
         <span v-else-if="busy">Обработка…</span>
       </div>
       <button class="quiet" @click="emit('close')">Отмена</button>
-      <button class="primary" :disabled="!drawing||busy" @click="drawing&&emit('apply',drawing)">На лист</button>
+      <label v-if="drawing" class="check"><input type="checkbox" v-model="keepOriginal" :disabled="busy">Сохранить оригинал в библиотеке</label>
+      <button class="primary" :disabled="!drawing||busy" @click="apply">На лист</button>
     </footer>
   </dialog>
 </template>
