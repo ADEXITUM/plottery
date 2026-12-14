@@ -33,6 +33,8 @@ export interface PlotterStatus {
   reminder: boolean
   sent: number
   strokes: number
+  acceptedMoves: number
+  totalMoves: number
 }
 export interface ClipboardImage {
   name: string

@@ -40,11 +40,18 @@ async function pause(){
   pauseError.value=''
   try{await desktop?.SetPaused(s.value.run,!s.value.paused)}catch(e){pauseError.value=String(e)}
 }
-// Estimate only after multiple acknowledgements, not during approach or parking.
+// Count acknowledged moves even inside a continuous contour. Older bridges
+// only expose completed stroke counts. Only parking confirms completion.
+const progress=computed(()=>{
+  const p=s.value
+  return p?.totalMoves?{value:p.acceptedMoves,max:p.totalMoves}:{value:p?.sent??0,max:p?.strokes??0}
+})
+const percent=computed(()=>Math.min(99,Math.floor(100*progress.value.value/(progress.value.max||1))))
 const eta=computed(()=>{
   const p=s.value
-  if(!p||!p.busy||!p.elapsedSeconds||p.returning||p.paused||p.pausePending||p.elapsedSeconds<5||p.sent<3||p.sent>=p.strokes)return ''
-  return duration(Math.ceil(p.elapsedSeconds*(p.strokes-p.sent)/p.sent))
+  const {value,max}=progress.value
+  if(!p||!p.busy||!p.elapsedSeconds||p.returning||p.paused||p.pausePending||p.elapsedSeconds<5||value<3||value>=max)return ''
+  return duration(Math.ceil(p.elapsedSeconds*(max-value)/value))
 })
 async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=String(e)}}
 </script>
@@ -55,10 +62,10 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
         <button class="mini-title" aria-label="Вернуться к печати" title="Вернуться к печати" @click="emit('resume')">
           <Icon name="plot"/>
           <span>
-            <strong role="status">{{finished||s.returning||s.paused||s.pausePending?title:'Стр. '+s.page+' из '+s.pages+' · '+Math.min(99,Math.floor(100*s.sent/(s.strokes||1)))+'%'}}</strong>
+            <strong role="status">{{finished||s.returning||s.paused||s.pausePending?title:'Стр. '+s.page+' из '+s.pages+' · '+percent+'%'}}</strong>
             <small v-if="finished">{{totalTime?'Серия за '+totalTime:'Готово за '+duration(s.elapsedSeconds)}} · Открыть</small>
             <small v-else-if="s.paused">Не сдвигайте лист и ручку</small>
-            <small v-else-if="s.strokes===1&&!s.returning">Один штрих · без паузы</small>
+            <small v-else-if="s.strokes===1&&!s.returning&&!eta">Один штрих · без паузы</small>
             <small v-else>{{eta?'Ещё ≈ '+eta:duration(s.elapsedSeconds)+' с начала'}}</small>
           </span>
         </button>
@@ -71,7 +78,7 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
           <button class="mini-action" aria-label="Скрыть сообщение плоттера" @click="dismiss">×</button>
         </template>
       </div>
-      <progress v-if="s.busy&&s.strokes" :value="s.sent" :max="s.strokes" aria-label="Передано штрихов"/>
+      <progress v-if="s.busy&&s.strokes" :value="progress.value" :max="progress.max" aria-label="Передача задания"/>
       <p v-if="pauseError&&s.busy" role="alert">{{pauseError}}</p>
       <slot v-if="finished"/>
     </template>
@@ -81,17 +88,17 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
       <button v-if="s?.busy&&['park','preview','print','lift','contact','stopping'].includes(s.phase)" class="danger-btn stop-print" :disabled="s.phase==='stopping'" @click="stop">Остановить</button>
       <button v-else-if="compact&&!s?.busy" class="dismiss" aria-label="Скрыть сообщение плоттера" @click="dismiss">×</button>
     </div>
-    <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="s.sent" :max="s.strokes" aria-label="Передано штрихов"/>
+    <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="progress.value" :max="progress.max" aria-label="Передача задания"/>
     <template v-if="s?.busy&&s.phase==='print'">
       <p v-if="s.paused">Продолжение со следующего штриха. Сохраните положение бумаги и ручки. Для замены ручки остановите печать и заново проверьте касание.</p>
-      <p v-else-if="!s.returning&&s.strokes">{{s.sent}} из {{s.strokes}} штрихов · {{eta?'Осталось примерно '+eta:'Уточняем время страницы…'}}</p>
+      <p v-else-if="!s.returning&&s.strokes">Передано {{percent}}% · {{eta?'Осталось примерно '+eta:'Уточняем время страницы…'}}</p>
       <p v-if="s.strokes===1&&!s.returning" class="meta">Один непрерывный штрих. Пауза возможна только между штрихами.</p>
       <p v-if="pauseError" role="alert">{{pauseError}}</p>
     </template>
     <p v-if="finished&&s" class="elapsed"><Icon name="clock"/> Страница напечатана за {{duration(s.elapsedSeconds)}}</p>
     <p v-if="finished&&totalTime">Время печати серии · {{totalTime}} без смены листов</p>
     <button v-if="finished&&s?.reminder" class="quiet" @click="silencePage">Выключить сигнал</button>
-    <p v-if="failed||stopped" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
+    <p v-if="failed||stopped" :class="{'output-error':failed}" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
     <p v-if="s?.phase==='stopped'">Проверьте бумагу. Новый запуск начнётся с первого штриха страницы.</p>
     <template v-else-if="finished&&s?.turnPage">
       <p>Ручка в парковке. Перелистните один лист.<template v-if="s.face==='upright-right'"> Левая страница — на сетку, правая — на опору.</template><template v-else> Выровняйте новый разворот.</template><template v-if="compact"> Дальше страница {{s.page+1}}.</template></p>
@@ -123,6 +130,9 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
 .mini-action:not(.danger-btn){background:var(--tint);color:var(--accent)}
 .mini-action:hover{outline:1px solid currentColor}
 .mini-action .icon{width:17px;height:17px}
-.compact progress{height:4px;accent-color:var(--accent)}
+.print-status progress{accent-color:var(--accent);appearance:none;border:0;border-radius:5px;overflow:hidden;background:var(--line)}
+.print-status progress::-webkit-progress-bar{background:var(--line)}
+.print-status progress::-webkit-progress-value{background:var(--accent);border-radius:5px}
+.compact progress{height:6px}
 .elapsed{font-weight:600;font-variant-numeric:tabular-nums}
 </style>

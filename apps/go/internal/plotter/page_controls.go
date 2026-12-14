@@ -31,7 +31,18 @@ func (d *Service) SetPaused(run uint64, pause bool) error {
 func (d *Service) streamPage(path motion.Path) error {
 	p := d.panel
 	s := p.s
-	progress := func(n int) { d.mu.Lock(); d.state.Sent = n; d.mu.Unlock() }
+	d.mu.Lock()
+	d.state.TotalMoves = len(path.Blocks)
+	d.mu.Unlock()
+	offset := 0
+	progress := func(accepted, stroke int) {
+		d.mu.Lock()
+		d.state.AcceptedMoves = offset + accepted
+		if stroke != 0 {
+			d.state.Sent = stroke
+		}
+		d.mu.Unlock()
+	}
 	for {
 		cut := 0
 		err := s.streamSection(path, progress, func(next int) bool {
@@ -52,6 +63,7 @@ func (d *Service) streamPage(path motion.Path) error {
 		if err := d.waitForResume(); err != nil {
 			return err
 		}
+		offset += cut
 		path.Blocks = path.Blocks[cut:]
 	}
 }

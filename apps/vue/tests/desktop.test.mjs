@@ -16,9 +16,11 @@ const {usePrintArchive}=await vite.ssrLoadModule('/src/plotter/print-archive.ts'
 const {useStudio}=await vite.ssrLoadModule('/src/data/store.ts')
 
 test('a delayed snapshot cannot restart a finished run or rewind a return to parking',()=>{
-  const moving={run:2,phase:'print',busy:true,sent:10,returning:false}
+  const moving={run:2,phase:'print',busy:true,sent:10,acceptedMoves:30,totalMoves:64,returning:false}
   const parking={...moving,returning:true}
   acceptStatus(moving)
+  acceptStatus({...moving,acceptedMoves:29})
+  assert.equal(plotter.value.acceptedMoves,30)
   acceptStatus({...moving,sent:8})
   assert.equal(plotter.value.sent,10)
   acceptStatus(parking)

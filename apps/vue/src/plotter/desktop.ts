@@ -30,7 +30,7 @@ export function acceptStatus(next:PlotterStatus) {
       if(!last.busy&&next.busy)return
       if(last.phase==='stopping'&&next.busy&&next.phase!=='stopping')return
       if(last.phase==='error'&&!last.port&&next.port)return
-      if(next.busy&&next.phase==='print'&&next.sent<last.sent)return
+      if(next.busy&&next.phase==='print'&&(next.sent<last.sent||next.acceptedMoves<last.acceptedMoves))return
       if(next.busy&&next.phase==='print'&&last.returning&&!next.returning)return
     }
   }

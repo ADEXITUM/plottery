@@ -78,10 +78,23 @@ func (r *Report) inspect(line string) {
 	}
 }
 
+// A truncated line may remain in the controller's parser. Never replay motion
+// or append another command. Only an unsent, read-only query is retryable.
+type ShortWrite struct {
+	Written  int
+	Expected int
+}
+
+func (e *ShortWrite) Error() string {
+	return fmt.Sprintf("порт принял %d из %d байт (short write)", e.Written, e.Expected)
+}
+
+func (e *ShortWrite) Unwrap() error { return io.ErrShortWrite }
+
 func Send(port io.Writer, command string) error {
 	n, err := io.WriteString(port, command)
-	if err == nil && n != len(command) {
-		return io.ErrShortWrite
+	if (err == nil || err == io.ErrShortWrite) && n != len(command) {
+		return &ShortWrite{Written: n, Expected: len(command)}
 	}
 	return err
 }

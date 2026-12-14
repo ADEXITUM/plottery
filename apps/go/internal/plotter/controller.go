@@ -62,11 +62,34 @@ func minTime(a, b time.Time) time.Time {
 	return b
 }
 
+// A status query is a single read-only byte. A transient zero-byte result
+// can be retried without injecting partial G-code or repeating a movement.
+func (s *controller) queryStatus() error {
+	for attempt := 0; ; attempt++ {
+		if err := s.ctx.Err(); err != nil {
+			return err
+		}
+		err := grbl.Send(s.port, "?")
+		if err == nil {
+			return nil
+		}
+		var short *grbl.ShortWrite
+		if attempt >= 2 || !errors.As(err, &short) || short.Written != 0 {
+			return fmt.Errorf("запрос состояния: %w", err)
+		}
+		select {
+		case <-s.ctx.Done():
+			return s.ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
+	}
+}
+
 func (s *controller) status(deadline time.Time) (grbl.Status, error) {
 	if err := s.ctx.Err(); err != nil {
 		return grbl.Status{}, err
 	}
-	if err := grbl.Send(s.port, "?"); err != nil {
+	if err := s.queryStatus(); err != nil {
 		return grbl.Status{}, err
 	}
 	line, err := s.line(deadline)

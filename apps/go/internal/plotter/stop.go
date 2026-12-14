@@ -19,6 +19,10 @@ func motionError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var short *grbl.ShortWrite
+	if errors.As(err, &short) {
+		return fmt.Errorf("%w. Передача прервана (%w). Дождитесь остановки. Проверьте кабель и питание, подключитесь заново и подтвердите положение каретки. Повтор начнётся с начала страницы", errPositionLost, err)
+	}
 	return fmt.Errorf("%w. Проверьте плоттер и подключитесь заново: %w", errPositionLost, err)
 }
 
@@ -155,7 +159,7 @@ func (d *Service) interruptedResult(phase string, interrupted bool, err error) (
 	if d.panel != nil && (motion || !interrupted) {
 		frozen, haltErr := d.halt()
 		if haltErr != nil {
-			err = fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr)
+			err = errors.Join(fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr), err)
 		} else if cleanCancel && motion && phase != "lift" && frozen != nil && d.panel.bound {
 			kept = d.recoverStop(*frozen)
 			if kept {

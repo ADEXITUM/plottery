@@ -38,6 +38,8 @@ type Status struct {
 	Reminder       bool    `json:"reminder"`
 	Sent           int     `json:"sent"`
 	Strokes        int     `json:"strokes"`
+	AcceptedMoves  int     `json:"acceptedMoves"`
+	TotalMoves     int     `json:"totalMoves"`
 }
 
 type Service struct {
@@ -119,6 +121,7 @@ func (d *Service) start(phase string, work func(context.Context) (string, error)
 	d.state.ElapsedSeconds = 0
 	if phase == "print" {
 		d.state.Sent, d.state.Strokes = 0, 0
+		d.state.AcceptedMoves, d.state.TotalMoves = 0, 0
 		d.started = time.Now()
 	}
 	d.state.Phase, d.state.Message, d.state.Busy = phase, "", true

@@ -18,12 +18,16 @@ const touchFeed = 200
 // Refill the RX window on each acknowledgement. Never wait for Idle with
 // the pen down. G4 P0 synchronizes the planner only after the raised return.
 func (s *sheetSession) stream(path motion.Path, progress func(int)) error {
-	return s.streamSection(path, progress, nil)
+	return s.streamSection(path, func(_ int, stroke int) {
+		if progress != nil && stroke != 0 {
+			progress(stroke)
+		}
+	}, nil)
 }
 
 // Only cut the feed immediately after a queued lift. The same synchronization
 // and position checks apply to a pause as to the end of the complete path.
-func (s *sheetSession) streamSection(path motion.Path, progress func(int), cut func(int) bool) (err error) {
+func (s *sheetSession) streamSection(path motion.Path, progress func(int, int), cut func(int) bool) (err error) {
 	if len(path.Blocks) == 0 {
 		return s.ctx.Err()
 	}
@@ -52,7 +56,7 @@ func (s *sheetSession) streamSection(path motion.Path, progress func(int), cut f
 				return err
 			}
 			if err := grbl.Send(s.port, blocks[next].Line); err != nil {
-				return err
+				return fmt.Errorf("команда %d, подтверждено %d: %w", next+1, acked, err)
 			}
 			used += len(blocks[next].Line)
 			next++
@@ -70,7 +74,7 @@ func (s *sheetSession) streamSection(path motion.Path, progress func(int), cut f
 		}
 		if reportDue.IsZero() && !now.Before(nextPoll) {
 			finalPoll = acked == len(blocks)
-			if err := grbl.Send(s.port, "?"); err != nil {
+			if err := s.queryStatus(); err != nil {
 				return err
 			}
 			reportDue = now.Add(2 * time.Second)
@@ -91,8 +95,8 @@ func (s *sheetSession) streamSection(path motion.Path, progress func(int), cut f
 			used -= len(b.Line)
 			acked++
 			lastProgress = time.Now()
-			if b.Stroke != 0 && progress != nil {
-				progress(b.Stroke)
+			if acked < len(blocks) && progress != nil { // exclude the final G4 barrier
+				progress(acked, b.Stroke)
 			}
 			if acked == len(blocks) && reportDue.IsZero() {
 				nextPoll = time.Now()

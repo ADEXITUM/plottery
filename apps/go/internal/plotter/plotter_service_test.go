@@ -864,7 +864,7 @@ func TestPauseAtLiftAndResumeOrStop(t *testing.T) {
 			time.Sleep(time.Millisecond)
 		}
 		st := d.Status()
-		if !st.Paused || !st.Busy || st.Down || st.Sent != 1 || st.X != 46 || st.Y != 55 || st.Returning || st.PausePending {
+		if !st.Paused || !st.Busy || st.Down || st.AcceptedMoves <= 0 || st.AcceptedMoves >= st.TotalMoves || st.Sent != 1 || st.X != 46 || st.Y != 55 || st.Returning || st.PausePending {
 			t.Fatal(st)
 		}
 		if stop {
@@ -880,9 +880,67 @@ func TestPauseAtLiftAndResumeOrStop(t *testing.T) {
 			if final.Phase != "stopped" {
 				t.Fatal(final)
 			}
-		} else if final.Phase != "print" || final.Sent != 3 || final.Down || final.X != 200 || final.Y != 30 {
+		} else if final.Phase != "print" || final.Sent != 3 || final.AcceptedMoves != final.TotalMoves || final.TotalMoves != st.TotalMoves || final.Down || final.X != 200 || final.Y != 30 {
 			t.Fatal(final)
 		}
 		d.Close()
+	}
+}
+
+func TestSingleContourHasProgressBeforeItsLift(t *testing.T) {
+	d := NewService(nil)
+	bindSim(t, d)
+	defer d.Close()
+	job := strings.Replace(referenceJob, "[46,55]", strings.Repeat("[46,55],[47,56],", 30)+"[46,55]", 1)
+	if err := d.PrintPage(job, "fast"); err != nil {
+		t.Fatal(err)
+	}
+	until := time.Now().Add(4 * time.Second)
+	for time.Now().Before(until) {
+		s := d.Status()
+		if s.AcceptedMoves > 0 && s.AcceptedMoves < s.TotalMoves && s.Busy && s.Sent == 0 && s.Strokes == 1 {
+			last := settle(t, d, nil)
+			if last.Sent != 1 || last.AcceptedMoves != last.TotalMoves || last.Phase != "print" {
+				t.Fatal(last)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal(d.Status())
+}
+
+type shortPort struct {
+	*simulatedPort
+	skipQueries int
+	truncate    bool
+	writes      int
+}
+
+func (p *shortPort) Write(b []byte) (int, error) {
+	if string(b) == "?" && p.skipQueries > 0 {
+		p.skipQueries--
+		return 0, nil
+	}
+	if p.truncate && strings.HasPrefix(string(b), "G1 ") {
+		p.writes++
+		return 2, nil
+	}
+	return p.simulatedPort.Write(b)
+}
+
+func TestTransientStatusWriteAndTruncatedMotion(t *testing.T) {
+	port := &shortPort{simulatedPort: newSimulator()}
+	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
+	bindSim(t, d)
+	defer d.Close()
+	port.skipQueries = 1
+	if s := settle(t, d, d.PrintPage(referenceJob, "fast")); s.Phase != "print" || s.Sent != 1 {
+		t.Fatal(s)
+	}
+	port.truncate = true
+	s := settle(t, d, d.PrintPage(referenceJob, "fast"))
+	if s.Phase != "error" || s.Bound || s.Reminder || s.Port != "" || port.writes != 1 || !strings.Contains(s.Message, "порт принял 2 из") {
+		t.Fatal(s, port.writes)
 	}
 }
