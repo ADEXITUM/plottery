@@ -4,6 +4,8 @@
 
 Все команды приведены для **корня репозитория**. Если уже находитесь в `apps/vue`, опустите `--prefix apps/vue`. В `apps/go` опустите `-C apps/go`. Для Windows PowerShell при запрете запуска `npm.ps1` используйте `npm.cmd`.
 
+Для [пробы USB в HTML](../flows/web-trial.md) есть отдельная сборка и тест подменённого порта. Планы и спецификации проверяются через [OpenSpec](../openspec.md).
+
 ## Инструменты
 
 - [package.json](../../apps/vue/package.json) допускает Node.js `^22.12.0 || >=24`. Для повторения CI используйте 24. npm устанавливает зависимости по [package-lock.json](../../apps/vue/package-lock.json).

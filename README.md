@@ -4,6 +4,8 @@
 
 **[Справочник проекта](docs/README.md)** · [Первый запуск](docs/flows/setup.md) · [Печать и смена страниц](docs/flows/printing.md) · [Инструкции для Codex](AGENTS.md)
 
+[Браузерная проба USB](docs/flows/web-trial.md) · [План развития](docs/roadmap.md) · [OpenSpec](docs/openspec.md)
+
 ## С чего начать
 
 Если уже есть сборка, откройте `build/Plottery.exe` на Windows или `build/Plottery.app` на Mac. В приветствии выберите «К печати примера» → «Симулятор» → «Подключить симулятор». В первом документе уже есть текст.

@@ -57,11 +57,12 @@ flowchart TB
 
 ## Где менять Go
 
-Один модуль `plottery.local/agent`, две точки входа приложения и одна утилита сборки. [Подробный путеводитель по Go](go.md) объясняет зависимости и изменения по шагам.
+Один модуль `plottery.local/agent`, два штатных входа приложения, изолированная браузерная проба и утилита сборки. [Подробный путеводитель по Go](go.md) объясняет зависимости и изменения по шагам.
 
 | Задача | Открыть |
 | --- | --- |
 | Окно, файлы и контракт с Vue | [cmd/plottery](../../apps/go/cmd/plottery/), `main.go`, `bridge.go`, `lifecycle.go` и `browser_print.go` |
+| Проба Web Serial | [cmd/webtrial](../../apps/go/cmd/webtrial/), `main_js.go` и `trial.js` |
 | Флаги и предварительная проверка очереди | [cli](../../apps/go/internal/cli/), `run.go` и `sheet.go` |
 | Геометрия листа и разворот | [sheet](../../apps/go/internal/sheet/), `job.go` и `spread.go` |
 | Перемещения и вычислительная геометрия | [motion](../../apps/go/internal/motion/), `planner.go`, `path.go` и `status.go` |

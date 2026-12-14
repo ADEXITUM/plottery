@@ -4,12 +4,15 @@
 
 Откройте [main.go](../../apps/go/main.go), если команда пришла из консоли. Для кнопки в студии начните с [cmd/plottery/main.go](../../apps/go/cmd/plottery/main.go) и [bridge.go](../../apps/go/cmd/plottery/bridge.go). Чтобы разобраться только в ходе печати, перейдите прямо в [page.go](../../apps/go/internal/plotter/page.go). Читайте его сверху вниз до `writeAndPark`. Разбирать формулы для этого не требуется.
 
+Для [пробы без Wails](../flows/web-trial.md) начните с [main_js.go](../../apps/go/cmd/webtrial/main_js.go). Этот вход собирается под `GOOS=js GOARCH=wasm` и отдельно проверяется в Chrome.
+
 ## Как связаны пакеты
 
 ```mermaid
 flowchart TD
   C["main.go · CLI"] --> A["internal/cli"]
   W["cmd/plottery · Wails"] --> P["internal/plotter"]
+  B["cmd/webtrial · WASM"] --> P
   A --> P
   A --> S["internal/sheet"]
   A --> G["internal/grbl"]

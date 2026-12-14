@@ -1,8 +1,14 @@
 # Plottery — рабочий контекст Codex
 
-Репозиторий содержит Vue-студию и один Go-модуль с двумя точками входа. В desktop-режиме Go создаёт окно Wails, встраивает собранную Vue-студию и владеет портом. В CLI тот же модуль проверяет файлы и управляет сеансом из консоли. Слова «агент плоттера» в старых материалах относятся к Go-программе.
+Репозиторий содержит Vue-студию и один Go-модуль для desktop, CLI и отдельной браузерной пробы. В desktop-режиме Go создаёт окно Wails, встраивает собранную Vue-студию и владеет портом. В CLI тот же модуль проверяет файлы и управляет сеансом из консоли. В пробе Web Serial портом владеет браузер, отдельный Worker запускает Go/WASM. Слова «агент плоттера» в старых материалах относятся к Go-программе.
 
 Начни с [указателя проекта](docs/README.md) и открой только разделы по задаче. Для сквозной диагностики есть проектный навык [$plottery-trace](.agents/skills/plottery-trace/SKILL.md). Источники текущего поведения — исполняемый код, тесты и наблюдение в нужном режиме. [Итерации](docs/iterations.md) и `research/` описывают условия конкретных опытов.
+
+## Планирование изменений
+
+[OpenSpec и Codex](docs/openspec.md) связывает [очередь задач](docs/roadmap.md) с проверяемыми изменениями. Для новой функции или изменения контракта найди соответствующий раздел `openspec/specs/` и активный план через `.\scripts\openspec.cmd list`. Если план есть, продолжай его. Изменения поведения фиксируй в `openspec/changes/`, сверяй шаги с тестами. Для небольших правок без изменения поведения отдельный план не нужен.
+
+В Windows вместо команды `openspec` из навыков используй `.\scripts\openspec.cmd` из корня. В конце проверь `.\scripts\openspec.cmd validate --all --strict --no-interactive` и `node scripts/check-docs.mjs`. Основные спецификации отражают принятое поведение. Активный план не заменяет документацию и не означает готовность функции.
 
 ## Маршруты изменений
 
@@ -18,6 +24,7 @@
 | Фото, схема, SVG, PDF | `editor/image/trace.worker.ts` → `labels.ts`, `trace.ts` → `rendering/image-strokes.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
 | Поля, A4, сгиб, смещение | `data/notebook-paper.ts` → `plotter/notebook-layout.ts` → `bed.ts` → `bed-export.ts` | [Бумага](docs/flows/paper.md) |
 | Печать, повтор, смена страницы | `plotter/PrintAction.vue` → `BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `cmd/plottery/bridge.go` → `internal/plotter/page.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
+| Изолированный HTML для BtWriter | `cmd/webtrial/` → `internal/plotter/serial_trial.go`, `scripts/build-web-trial.mjs` от корня | [Проба Web Serial](docs/flows/web-trial.md) |
 | Обрыв USB, остановка, смена порта | `internal/plotter/` → `stop.go`, `desktop_position.go`, `desktop_calibration.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
 | Сборка или перенос пути | `scripts/`, `Makefile`, `.github/workflows/desktop-builds.yml`, `apps/vue/dev/` | [Карта](docs/technical/architecture.md) и [команды](docs/technical/development.md) |
 
