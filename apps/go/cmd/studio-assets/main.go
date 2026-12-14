@@ -9,9 +9,15 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 )
 
 func main() {
+	if runtime.GOOS == "windows" {
+		if err := writeWindowsIcon(); err != nil {
+			log.Fatal(err)
+		}
+	}
 	if err := pack(os.DirFS("../vue/dist"), "cmd/plottery/studio.zip"); err != nil {
 		log.Fatal(err)
 	}

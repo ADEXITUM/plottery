@@ -11,8 +11,6 @@ if errorlevel 1 exit /b 1
 go -C apps\go run ./cmd/studio-assets
 if errorlevel 1 exit /b 1
 if not exist build mkdir build
-go -C apps\go run ./cmd/app-icon
-if errorlevel 1 exit /b 1
 go -C apps\go build -trimpath -tags "desktop,production" -ldflags="-H windowsgui -s -w" -o "..\..\build\Plottery.exe" ./cmd/plottery
 if errorlevel 1 exit /b 1
 echo %CD%\build\Plottery.exe

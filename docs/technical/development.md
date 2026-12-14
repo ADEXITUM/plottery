@@ -45,13 +45,14 @@ flowchart LR
     P --> Z["cmd/plottery/studio.zip"]
     Z --> E["go:embed"]
     E --> G["go build с тегами desktop,production"]
-    I["cmd/app-icon"] -->|Windows| G
+    I["plottery.png"] -->|Windows| P
+    P -->|значок .syso| G
     G --> W["build/Plottery.exe"]
     G --> M["build/Plottery.app"]
     S["turn-page.wav"] --> M
 ```
 
-[Конфигурация Vite](../../apps/vue/vite.config.ts) задаёт относительный `base` и копирует шрифты Excalidraw. Скрипт [Windows](../../scripts/build-desktop.cmd) генерирует `icon_windows_*.syso` из PNG студии. Скрипт [macOS](../../scripts/build-macos.sh) устанавливает npm-зависимости, проверяет теги, собирает bundle, копирует звук, создаёт Info.plist и проверяет локальную подпись. Для публичного распространения на Mac остаются подпись Developer ID, нотарификация и проверка на устройстве.
+[Конфигурация Vite](../../apps/vue/vite.config.ts) задаёт относительный `base` и копирует шрифты Excalidraw. При [сборке Windows](../../scripts/build-desktop.cmd) та же команда `studio-assets` [создаёт ресурс значка](../../apps/go/cmd/studio-assets/icon.go) из PNG студии. Линкер Go подхватывает `icon_windows_*.syso` из каталога `cmd/plottery`. Wails загружает группу значков 3. В поставку входит один `Plottery.exe`. Скрипт [macOS](../../scripts/build-macos.sh) устанавливает npm-зависимости, проверяет теги, собирает bundle, копирует звук, создаёт Info.plist и проверяет локальную подпись. Для публичного распространения на Mac остаются подпись Developer ID, нотарификация и проверка на устройстве.
 
 **Если в окне старая версия интерфейса**, пересоберите приложение целиком. `test-desktop` на Windows создаёт архив, только если тот отсутствует. Простая веб-сборка обновляет `apps/vue/dist`. В собранном экземпляре Wails остаются байты архива на момент компиляции.
 
