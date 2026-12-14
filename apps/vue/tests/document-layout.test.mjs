@@ -32,7 +32,7 @@ test('documents retain their identity across autosaves and print copies receive 
     working.document.title='Existing working document'
     const saved=new Map([['old-entry',{id:'old-entry',updatedAt:'2026-12-11T00:00:00Z',records:structuredClone(working)}]])
     const repository={
-      async load(kind){return structuredClone(working[kind])},
+      async load(kind){return {value:structuredClone(working[kind])}},
       async save(kind,_id,value){working[kind]=structuredClone(value)},
       async replace(records){working=structuredClone(records)},
       async list(kind){return kind==='documents'?[...saved.values()]:[]},
@@ -56,6 +56,48 @@ test('documents retain their identity across autosaves and print copies receive 
     assert.notEqual(store.state.document.id,original)
     assert.equal(saved.size,3)
   } finally {globalThis.matchMedia=priorMatchMedia}
+})
+
+test('startup reconciles draft and library separately for the document and the hand',async()=>{
+  const priorMatchMedia=globalThis.matchMedia
+  globalThis.matchMedia=()=>({matches:false})
+  try{
+    const {blankState}=await vite.ssrLoadModule('/src/data/model.ts')
+    const {useStudio}=await vite.ssrLoadModule('/src/data/store.ts')
+    const local=blankState()
+    Object.assign(local.document,{id:'same-id',text:'Draft'})
+    local.handwriting.hand.seed=42
+    local.user.name='Local profile'
+    const library=structuredClone(local)
+    library.document.text='Library'
+    library.handwriting.hand.seed=73
+    library.user.name='Old profile'
+    const time=n=>new Date(1000*n).toISOString()
+    for(const newer of ['document','handwriting','unreadable']){
+      const writes=[]
+      const store=useStudio(createPinia())
+      await store.start({
+        async load(kind){return {value:structuredClone(local[kind]),updatedAt:time(kind===newer?3:1)}},
+        async list(kind){
+          if(kind!=='documents')return []
+          if(newer==='unreadable')throw Error('temporarily unavailable')
+          return [{id:'same-id',records:library,updatedAt:time(2)}]
+        },
+        async save(){},
+        async put(_,value){writes.push(value)}
+      })
+      assert.equal(store.state.user.name,'Local profile')
+      if(newer==='unreadable'){
+        assert.ok(store.documentSaveError)
+        assert.equal(writes.length,0)
+        continue
+      }
+      assert.equal(writes.length,1)
+      assert.equal(writes[0].id,'same-id')
+      assert.equal(writes[0].records.document.text,newer==='document'?'Draft':'Library')
+      assert.equal(writes[0].records.handwriting.hand.seed,newer==='handwriting'?42:73)
+    }
+  }finally{globalThis.matchMedia=priorMatchMedia}
 })
 
 test('long words fill the available row, with room for a drawn hyphen and no source edits',()=>{

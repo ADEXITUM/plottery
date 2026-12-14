@@ -4,7 +4,7 @@ import '../handwriting/engine'
 type Kind = keyof Records
 export const ids = {user:'local-user',handwriting:'personal-hand',document:'current-letter'} as const
 export interface Repository {
-  load<K extends Kind>(kind:K,id:string):Promise<Records[K]>
+  load<K extends Kind>(kind:K,id:string):Promise<{value:Records[K];updatedAt?:string}>
   save<K extends Kind>(kind:K,id:string,value:Records[K]):Promise<void>
   replace(records:Records):Promise<void>
   list<K extends keyof Library>(kind:K):Promise<Library[K][]>
@@ -65,15 +65,15 @@ function migrated<K extends Kind>(kind:K):Records[K] {
 export const localRepository:Repository = {
   async load(kind,id) {
     const raw=localStorage.getItem(key(kind,id))
-    if(!raw) return migrated(kind)
+    if(!raw) return {value:migrated(kind)}
     const record=JSON.parse(raw)
     if(record.version!==1 || record.id!==id || !record.value || typeof record.value!=='object') throw new Error('Неверная версия записи')
     if(kind==='document') {
       const {math,blocks,...document}=record.value
-      return {...document,blocks:blocks??math??[]}
+      record.value={...document,blocks:blocks??math??[]}
     }
     if(kind==='user'&&record.value.bed)record.value.bed=migrateBed(record.value.bed)
-    return record.value
+    return {value:record.value,updatedAt:record.updatedAt}
   },
   async save(kind,id,value) {
     writeRecord(kind,id,value)

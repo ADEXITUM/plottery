@@ -43,26 +43,53 @@ export const useStudio = defineStore('studio',()=>{
   let saveTimer:ReturnType<typeof setTimeout>|undefined
   let saveRevision=0
   let replacing=false
+  let documentsLoaded=false
+  const failedWrites=new Set<keyof Records>()
+  const writeFailure='Не удалось записать изменения в локальное хранилище.'
   const keys=Object.keys(ids) as (keyof Records)[]
   async function start(adapter:Repository=localRepository) {
     if(ready.value) return
     repository=adapter
+    const modified:Partial<Record<keyof Records,number>>={}
     await Promise.all([...keys.map(async kind=>{
       try {
         const loaded=await repository.load(kind,ids[kind])
         if(kind==='document')delete state.document.handwritingPercent
-        Object.assign(state[kind],loaded)
+        Object.assign(state[kind],loaded.value)
+        if(loaded.updatedAt)modified[kind]=Date.parse(loaded.updatedAt)
       }
       catch { saveError.value='Не удалось прочитать сохранение. Доступна работа в текущем сеансе.' }
       // Capture each snapshot before the request. Remote writes for one record
       // must reach the server in edit order, even on a slow connection.
       watch(()=>state[kind],value=>{
         const saved=snapshot(value)
-        tail=tail.then(()=>repository.save(kind,ids[kind],saved)).catch(()=>{
-          saveError.value='Изменения есть в этом сеансе. Сохранить их в хранилище не удалось.'
+        tail=tail.then(async()=>{
+          try{
+            await repository.save(kind,ids[kind],saved)
+            failedWrites.delete(kind)
+            if(!failedWrites.size&&saveError.value===writeFailure)saveError.value=''
+          }catch{
+            failedWrites.add(kind)
+            saveError.value=writeFailure
+            // The library is now the only writable copy. Queue it immediately,
+            // without waiting on the same promise chain from inside the write.
+            if(kind!=='user'&&saveTimer!==undefined)void syncDocument().catch(()=>{})
+          }
         })
       },{deep:true})
     }),loadLibrary()])
+    // A failed draft write can leave a newer copy in IndexedDB. Reconcile
+    // before the first sync, keeping any more recent edits in the other slot.
+    const copy=library.documents.find(item=>item.id===state.document.id)
+    if(copy){
+      const saved=Date.parse(copy.updatedAt)
+      for(const kind of ['document','handwriting'] as const){
+        if(saved>(modified[kind]??0)&&!sameValue(state[kind],copy.records[kind])){
+          replaceRecord(state[kind],snapshot(copy.records[kind]))
+        }
+      }
+      state.document.id=copy.id
+    }
     if(!state.document.id) {
       const previous=library.documents.find(entry=>sameDocument(entry.records,state))
       state.document.id=previous?.id??crypto.randomUUID()
@@ -80,10 +107,12 @@ export const useStudio = defineStore('studio',()=>{
     ready.value=true
   }
   async function loadLibrary() {
-    try {
-      const [hands,documents,prints]=await Promise.all([repository.list('hands'),repository.list('documents'),repository.list('prints')])
-      Object.assign(library,{hands,documents,prints})
-    } catch {saveError.value='Не удалось прочитать библиотеку.'}
+    await Promise.all((['hands','documents','prints'] as const).map(async kind=>{
+      try{
+        Object.assign(library,{[kind]:await repository.list(kind)})
+        if(kind==='documents')documentsLoaded=true
+      }catch{saveError.value='Не удалось прочитать библиотеку.'}
+    }))
   }
   async function saveEntry<K extends keyof Library>(kind:K,value:Library[K]) {
     const entry=snapshot(value)
@@ -129,6 +158,8 @@ export const useStudio = defineStore('studio',()=>{
     } finally {if(revision===saveRevision)documentSaving.value=false}
   }
   async function persistDocument(id:string,records:Records) {
+    // A missing index after a read failure is not an empty library.
+    if(!documentsLoaded)throw Error('Не удалось прочитать библиотеку.')
     const previous=library.documents.find(entry=>entry.id===id)
     if(!previous||!sameDocument(previous.records,records)||previous.records.document.id!==id)
       await saveEntry('documents',{id,updatedAt:new Date().toISOString(),records})
@@ -146,6 +177,7 @@ export const useStudio = defineStore('studio',()=>{
       await confirmed
       for(const kind of keys)replaceRecord(state[kind],next[kind])
       await nextTick()
+      failedWrites.clear()
       saveError.value=''
     } finally {replacing=false}
   }
