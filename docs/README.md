@@ -27,7 +27,7 @@
 | Чем собирать, какие тесты запускать, как проверить новый путь | [Разработка и выпуск](technical/development.md) | [Makefile](../Makefile), [workflow](../.github/workflows/desktop-builds.yml) |
 | Где живут черновик, почерк, тетради, история, калибровки | [Данные и совместимость](technical/data.md) | [model.ts](../apps/vue/src/data/model.ts), [store.ts](../apps/vue/src/data/store.ts), [pen_setting.go](../apps/go/internal/plotter/pen_setting.go) |
 | Как текст и картинки становятся страницами, затем миллиметрами и точками | [Раскладка и рендеринг](technical/rendering.md) | [pages.ts](../apps/vue/src/rendering/pages.ts), [sheet-job.ts](../apps/vue/src/plotter/sheet-job.ts) |
-| Как оценить время страницы и сравнить число подъёмов | [Время печати и расчёты](technical/timing.md) | [PrintStatus.vue](../apps/vue/src/plotter/PrintStatus.vue), [image-strokes.ts](../apps/vue/src/rendering/image-strokes.ts) |
+| Как оценить время страницы и сравнить число подъёмов | [Время печати и расчёты](technical/timing.md) | [timing.ts](../apps/vue/src/plotter/timing.ts), [PrintStatus.vue](../apps/vue/src/plotter/PrintStatus.vue), [image-strokes.ts](../apps/vue/src/rendering/image-strokes.ts) |
 | Что передаётся между процессами, когда печать считается завершённой, откуда берётся сигнал | [Протокол печати](technical/printing.md) | [desktop.ts](../apps/vue/src/plotter/desktop.ts), [plotter_service.go](../apps/go/internal/plotter/plotter_service.go) |
 
 ## Проверочные материалы и память проекта
