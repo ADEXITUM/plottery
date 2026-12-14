@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import {computed,reactive,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
+import DesignSwitch from './components/DesignSwitch.vue'
+import {useLocalOption} from './data/local-option'
 import {useStudio} from './data/store'
 import {randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame,type NotebookPaper,type Records} from './data/model'
 import {engine} from './handwriting/engine'
@@ -51,6 +53,8 @@ const editing=ref(true), exportKind=ref<typeof exportOptions[number]['id']>('sca
 const mode=computed<Mode>(()=>editing.value?'write':exportKind.value==='scan'?'scan':'plot')
 const exportMode=computed<Mode>(()=>exportKind.value==='sheet'?'write':mode.value)
 const firstVisit=ref(false)
+const newDesign=useLocalOption('plottery.new-design')
+watch(newDesign,value=>{document.documentElement.dataset.design=value?'studio':'classic'},{immediate:true})
 const profileView=ref<ProfileView|null>(null), current=ref(0), selected=ref(''), guideOpen=ref(false)
 const styleSource=ref<'editor'|'welcome'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
@@ -119,6 +123,7 @@ async function receiveBrowserPrint() {
     if(!raw)return
     const records=readDocumentFile(raw)
     bedOpen.value=false;guideOpen.value=false;styleSource.value=null;libraryView.value=null
+    if(plotter.value?.phase==='print'&&!plotter.value.busy)dismissedPlotterRun.value=plotter.value.run
     browserPrint.value=reactive(records)
     const request=JSON.parse(raw)
     singlePage.value=request.singlePage===true
@@ -242,6 +247,7 @@ async function clipboardPaste() {
 }
 const scan=shallowRef<HTMLCanvasElement|null>(null), exporting=ref(false), progress=ref(''), error=ref('')
 const renderHand=computed(()=>({...handwriting.hand,personalForms:store.activeDrawings}))
+const handExample=computed(()=>engine.render('Мой почерк',renderHand.value).page.outerHTML)
 const handName=computed(()=>store.activeSavedHand?.name??engine.families[handwriting.hand.family??'']?.name??engine.families.round.name)
 const selectedText=computed(()=>styleSource.value==='editor'&&!libraryView.value?doc.text.slice(range.value.start,range.value.end):'')
 const pages=computed(()=>typeset(doc,renderHand.value,user.bed))
@@ -508,6 +514,7 @@ async function download(all=false) {
   <a class="brand" href="#" @click.prevent="returnToEditor" aria-label="Plottery, редактор"><svg viewBox="0 0 48 40" aria-hidden="true"><defs><linearGradient id="brand-ink"><stop stop-color="var(--start)"/><stop offset="1" stop-color="var(--end)"/></linearGradient></defs><path d="M4 28C9 29 15 17 20 10C25 3 28 5 24 13L16 29C14 34 18 34 22 28C26 22 29 15 31 16C34 17 26 29 31 28Q34 27 37 23Q37 28 44 23"/></svg>Plottery</a>
   <div class="file-tools"><button class="quiet" :disabled="!store.ready" :aria-current="libraryView==='documents'||libraryView==='prints'?'page':undefined" @click="openLibrary('documents')"><Icon name="page"/>Мои документы</button></div>
   <div class="user-tools">
+    <DesignSwitch v-model="newDesign"/>
     <button class="guide-trigger" aria-label="Как начать" title="Как начать" @click="guideOpen=true" :disabled="!store.ready||printLocked"><Icon name="help"/><span>Как начать</span></button>
     <button class="icon-button" :aria-label="user.theme==='tide'?'Светлая тема Абрикос':'Тёмная тема Прилив'" :title="user.theme==='tide'?'Включить Абрикос':'Включить Прилив'" @click="user.theme=user.theme==='tide'?'apricot':'tide'"><Icon :name="user.theme==='tide'?'sun':'moon'"/></button>
     <button class="user-button" aria-label="Профиль" @click="profileView='profile'"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
@@ -571,6 +578,7 @@ async function download(all=false) {
         <section v-if="tool==='text'" class="text-settings">
           <fieldset>
             <legend>Почерк всего документа</legend>
+            <div v-if="newDesign" class="hand-example" aria-hidden="true" v-html="handExample"/>
             <div class="handwriting-choice">
               <span>{{handName}}</span>
               <button class="quiet" @click="chooseHandwriting">Подобрать почерк</button>
@@ -688,7 +696,7 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
-<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide v-model:design="newDesign" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>
 <ProfilePanel v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>

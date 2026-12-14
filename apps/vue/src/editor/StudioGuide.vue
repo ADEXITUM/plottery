@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import {nextTick,onMounted,ref} from 'vue'
 import Icon from '../components/Icon.vue'
+import DesignSwitch from '../components/DesignSwitch.vue'
 import DocumentFiles from './DocumentFiles.vue'
 
+const design=defineModel<boolean>('design',{required:true})
 const props=defineProps<{firstVisit:boolean;readyToPrint:boolean;choosingHandwriting:boolean}>()
 const emit=defineEmits<{close:[];create:[];opened:[];paper:[];print:[];handwriting:[]}>()
 const steps=[
@@ -59,6 +61,7 @@ onMounted(()=>modal.value?.showModal())
         <DocumentFiles import-only @opened="emit('opened')"/>
       </div>
       <p class="guide-tip">Работы сохраняются автоматически в разделе «Мои документы» на этом устройстве.</p>
+      <DesignSwitch v-model="design"/>
       <footer>
         <button class="link-btn" @click="turn(0)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>

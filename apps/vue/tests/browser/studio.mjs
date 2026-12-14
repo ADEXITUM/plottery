@@ -40,6 +40,7 @@ function stubDesktop(){
 
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL??'chrome',headless:true})
 const errors=[]
+let newDesign=false
 async function createPage(bridge){
   const page=await browser.newPage({viewport:{width:1280,height:860}})
   page.setDefaultTimeout(10000)
@@ -47,9 +48,59 @@ async function createPage(bridge){
   page.on('pageerror',error=>errors.push(error.message))
   await page.route('**/api/desktop-print',route=>route.abort())
   if(bridge)await page.addInitScript(stubDesktop)
+  if(newDesign)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','1'))
   await page.goto(url.href)
   const button=name=>page.getByRole('button',{name,exact:true})
   return {page,button,click:name=>button(name).click()}
+}
+async function preferences(){
+  const {page,click,button}=await createPage(true)
+  const toggle=page.locator('.topbar .design-switch')
+  assert.equal(await toggle.getAttribute('aria-pressed'),'false')
+  await page.locator('.studio-guide .design-switch').click()
+  await click('Открыть пример')
+  await page.locator('.hand-example svg path').first().waitFor({state:'attached'})
+  const text=await page.locator('#phrase').inputValue()
+  await click('Печать на плоттере')
+  await click('Расширенный')
+  await page.keyboard.press('Escape')
+  await page.reload()
+  await page.locator('.hand-example').waitFor()
+  await click('Печать на плоттере')
+  assert.equal(await button('Расширенный').getAttribute('aria-pressed'),'true')
+  await page.keyboard.press('Escape')
+  for(const width of [320,390,640,820,1280]){
+    await page.setViewportSize({width,height:760})
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
+  }
+  await toggle.click()
+  assert.equal(await page.locator('.hand-example').count(),0)
+  assert.equal(await page.locator('#phrase').inputValue(),text)
+  await page.close()
+}
+async function browserTransfer(){
+  const {page,click}=await createPage(false)
+  const requests=[]
+  await page.route('**/api/desktop-print',route=>{
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({json:{ok:true}})
+  })
+  await click('Начать с чистого листа')
+  await page.locator('#phrase:focus').waitFor()
+  await page.keyboard.insertText(Array(75).fill('Строка').join('\n'))
+  const number=page.getByLabel('Номер страницы')
+  await number.fill('2')
+  await number.press('Enter')
+  await number.blur()
+  for(const choice of ['Только страницу 2','Весь документ с начала']){
+    await click('Печать')
+    const posted=page.waitForResponse('**/api/desktop-print')
+    await click(choice)
+    await posted
+  }
+  assert.deepEqual(requests.map(r=>[r.page,r.singlePage]),[[1,true],[0,undefined]])
+  assert.deepEqual(requests[0].records,requests[1].records)
+  await page.close()
 }
 async function editor(){
   const {page,click}=await createPage(false)
@@ -205,9 +256,13 @@ async function stopping(){
   await page.close()
 }
 try{
-  await editor()
-  await printing()
-  await stopping()
+  await preferences()
+  await browserTransfer()
+  for(newDesign of [false,true]){
+    await editor()
+    await printing()
+    await stopping()
+  }
   assert.deepEqual(errors,[])
   console.log('Plottery browser smoke passed')
 }finally{await browser.close()}
