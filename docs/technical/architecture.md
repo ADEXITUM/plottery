@@ -43,7 +43,7 @@ flowchart TB
 
 | Область | Начните здесь | Что проследить дальше |
 | --- | --- | --- |
-| Состояние экрана | [App.vue](../../apps/vue/src/App.vue) | `selectPaper`, `changeText`, `turnPage`, `printCurrent`, `resumePrint`, `download`. Основные стили в [studio.scss](../../apps/vue/src/studio.scss) |
+| Состояние экрана | [App.vue](../../apps/vue/src/App.vue) | `selectPaper`, `changeText`, `turnPage`, `printCurrent`, `resumePrint`, `download`. Основные стили в [studio.scss](../../apps/vue/src/studio.scss). [DesignSwitch](../../apps/vue/src/components/DesignSwitch.vue) меняет `data-design` через `App.vue`, альтернативный макет определён в [new-design.scss](../../apps/vue/src/new-design.scss) |
 | Модель и запись | [data](../../apps/vue/src/data/) | `model.ts` описывает форму, `store.ts` управляет жизненным циклом, `repository.ts` вводом-выводом, `document-file.ts` переносом |
 | Знакомство и библиотека | [editor](../../apps/vue/src/editor/) | `StudioGuide.vue`, `StudioLibrary.vue`, `DocumentFiles.vue` и обработчики открытия в `App.vue` |
 | Ввод и курсор | [SheetWriting.vue](../../apps/vue/src/editor/SheetWriting.vue), [SheetPreview.vue](../../apps/vue/src/editor/SheetPreview.vue) | `paragraphs.ts` меняет текст и привязки, `history.ts` хранит отмену, `zoom.ts` выбирает экранный масштаб, `document-layout.ts` возвращает координаты |
