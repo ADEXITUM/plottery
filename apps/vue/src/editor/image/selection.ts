@@ -1,10 +1,10 @@
-import {computed,ref,shallowRef,watch,type ShallowRef} from 'vue'
+import {computed,onMounted,onBeforeUnmount,ref,shallowRef,watch,type ShallowRef} from 'vue'
 import type {PenPoint} from '../../data/model'
 import {cropBetween,type CropRect,type ImageMode,type ImageRegion} from './photo'
 import type {GrayImage} from './trace'
 import {penPath} from '../../rendering/sketch'
 
-type Instrument='area'|'label'|'exclude'|'pan'
+type Instrument='area'|'label'|'exclude'
 type Frame=CropRect & {id:number;kind:'label'|'exclude'}
 type Selection={crop?:CropRect;points:PenPoint[];closed:boolean;frames:Frame[]}
 type Snapshot={selection:Selection;tool:ImageRegion['kind'];mode:ImageMode}
@@ -45,7 +45,6 @@ export function useImageSelection(source:ShallowRef<{image:GrayImage}|undefined>
     panTo(px-(px-x)*prev/zoom.value,py-(py-y)*prev/zoom.value)
     if(zoom.value===1){
       active.value=undefined
-      if(instrument.value==='pan')instrument.value='area'
     }
   }
   function focus(frame:Frame){
@@ -105,10 +104,30 @@ export function useImageSelection(source:ShallowRef<{image:GrayImage}|undefined>
     if(anchor)return
     magnify(zoom.value*(e.deltaY<0?1.25:.8),point(e,true))
   }
+  const space=ref(false)
+  const canPan=computed(()=>zoom.value>1&&(space.value||instrument.value==='area'&&
+    (tool.value==='all'||tool.value==='outline'&&closed.value)))
+  function key(e:KeyboardEvent){
+    if(e.code!=='Space')return
+    if(e.type==='keyup'){space.value=false;return}
+    if(zoom.value>1&&original.value?.matches(':hover')&&!document.querySelector('.photo-dialog dialog[open]')){
+      e.preventDefault();space.value=true
+    }
+  }
+  function resetPan(){space.value=false}
+  onMounted(()=>{
+    window.addEventListener('keydown',key)
+    window.addEventListener('keyup',key)
+    window.addEventListener('blur',resetPan)
+  })
+  onBeforeUnmount(()=>{
+    window.removeEventListener('keydown',key)
+    window.removeEventListener('keyup',key)
+    window.removeEventListener('blur',resetPan)
+  })
   function start(e:PointerEvent){
     if(!e.isPrimary||anchor||e.button>1)return
-    const pan=zoom.value>1&&(e.button===1||instrument.value==='pan'||(instrument.value==='area'&&
-      (tool.value==='all'||tool.value==='outline'&&closed.value)))
+    const pan=canPan.value||zoom.value>1&&e.button===1
     if(!pan&&e.button!==0)return
     const p=point(e,pan)
     if(!p)return
@@ -153,5 +172,5 @@ export function useImageSelection(source:ShallowRef<{image:GrayImage}|undefined>
   },{flush:'sync'})
   return {tool,mode,region,instrument,points,closed,draft,frames,active,mask,zoom,view,
     magnify,focus,wheel,setMode,setTool,selectInstrument,undo,shortcut,remove,edit,
-    start,move,finish,cancel,canUndo:computed(()=>!!past.value.length)}
+    start,move,finish,cancel,canPan,canUndo:computed(()=>!!past.value.length)}
 }

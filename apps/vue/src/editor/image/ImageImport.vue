@@ -22,7 +22,7 @@ const showBridges=ref(false),bridges=shallowRef<PenPoint[][]>([])
 const original=ref<SVGSVGElement>()
 const {tool,mode,region,instrument,points,closed,draft,frames,active,mask,zoom,view,
   magnify,focus,wheel,setMode,setTool,selectInstrument,undo,shortcut,remove,edit,
-  start,move,finish,cancel,canUndo}=useImageSelection(source,original)
+  start,move,finish,cancel,canUndo,canPan}=useImageSelection(source,original)
 const offset=shallowRef<PenPoint>([0,0])
 const previewBox=computed(()=>{
   const d=drawing.value
@@ -164,7 +164,11 @@ watch(request,(data,_,onCleanup)=>{
       <template v-if="source">
         <div class="photo-tools modes" role="group" aria-label="Что перевести в штрихи">
           <button v-for="(label,key) in modes" :key="key" :aria-pressed="mode===key" @click="setMode(key)">{{label}}</button>
-          <ImageHint title="Выбор режима">«Рисунок» повторяет тёмные линии, «Детали фото» ищет перепады яркости. «Силуэт» рисует только вашу обводку. В нём рамки временно отключены.</ImageHint>
+          <ImageHint title="Выбор режима">
+                  <p><b>Рисунок</b> повторяет тёмные линии.</p>
+                  <p><b>Детали фото</b> выделяют перепады яркости.</p>
+                  <p><b>Силуэт</b> оставляет только обводку. Рамки временно отключены.</p>
+                </ImageHint>
         </div>
         <div class="image-comparison">
           <figure>
@@ -174,12 +178,15 @@ watch(request,(data,_,onCleanup)=>{
                 <button :disabled="zoom<=1" aria-label="Уменьшить" @click="magnify(zoom/1.5)">−</button>
                 <button title="Вписать целиком" aria-label="Сбросить масштаб" @click="magnify(1)">{{Math.round(zoom*100)}}%</button>
                 <button :disabled="zoom>=12" aria-label="Увеличить" @click="magnify(zoom*1.5)">+</button>
-                <button v-if="zoom>1" :aria-pressed="instrument==='pan'" @click="selectInstrument('pan')">Сдвиг</button>
-                <ImageHint title="Масштаб">Крутите колёсико над нужной точкой. Для перемещения удерживайте среднюю кнопку мыши или включите «Сдвиг». Нажмите на процент, чтобы снова увидеть всё фото. Размер печати не меняется.</ImageHint>
+                <ImageHint title="Масштаб">
+                  <p>Приближайте колёсиком над нужной точкой. Нажмите на процент, чтобы увидеть всё фото.</p>
+                  <p>Перетаскивайте фото мышью. При активном выделении удерживайте среднюю кнопку или пробел.</p>
+                  <p>Размер на листе не меняется.</p>
+                </ImageHint>
               </div>
             </figcaption>
             <div class="image-stage">
-              <svg ref="original" :class="{pan:instrument==='pan'||(zoom>1&&instrument==='area'&&(tool==='all'||closed&&tool==='outline'))}"
+              <svg ref="original" :class="{pan:canPan}"
                 :viewBox="view.join(' ')" role="img" aria-label="Фото для выделения"
                 @wheel.prevent="wheel" @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="cancel">
                 <image :href="source.preview" :width="source.image.width" :height="source.image.height"/>
@@ -195,7 +202,11 @@ watch(request,(data,_,onCleanup)=>{
             </div>
             <div class="photo-tools area-tools" role="group" aria-label="Область фото">
               <button v-for="(label,key) in tools" :key="key" :aria-pressed="tool===key" @click="setTool(key)">{{label}}</button>
-              <ImageHint title="Область фото">Обрезка оставит прямоугольную часть снимка. Для сложной формы обведите объект по точкам. Рамки сохранятся при переключении. Учитывается только часть рамки внутри выбранной области.</ImageHint>
+              <ImageHint title="Область фото">
+                  <p><b>Обрезать</b> оставляет прямоугольную часть снимка.</p>
+                  <p><b>Обвести объект</b> позволяет задать форму по точкам.</p>
+                  <p>При смене режима рамки сохраняются. Печатается только часть внутри выделения.</p>
+                </ImageHint>
             </div>
             <div v-if="tool==='outline'&&points.length||region.kind==='crop'" class="photo-tools actions">
               <button v-if="tool==='outline'&&!closed" :disabled="points.length<3" @click="edit({closed:true})">Замкнуть контур</button>
@@ -205,13 +216,16 @@ watch(request,(data,_,onCleanup)=>{
               <template v-if="mode!=='silhouette'">
                 <button aria-label="Сохранить мелкие подписи" :aria-pressed="instrument==='label'" @click="selectInstrument('label')"><i class="label"/>Подписи</button>
                 <button :aria-pressed="instrument==='exclude'" @click="selectInstrument('exclude')"><i class="exclude"/>Не печатать</button>
-                <ImageHint title="Рамки">Протяните рамку на исходнике. Зелёная рамка сохраняет мелкие штрихи и защищает подписи от перемычек. Красная исключает всё внутри неё. Чтобы рассмотреть рамку, нажмите её номер в списке. Крестик удаляет только эту рамку.</ImageHint>
+                <ImageHint title="Рамки">
+                  <p><b>Подписи.</b> Обведите буквы зелёной рамкой, чтобы сохранить детали.</p>
+                  <p><b>Не печатать.</b> Красная рамка исключает всё внутри неё.</p>
+                  <p>Нажмите на номер в списке для увеличения. Крестик удаляет рамку.</p>
+                </ImageHint>
               </template>
               <button class="undo" :disabled="!canUndo" aria-label="Отменить выделение" title="Отменить действие · Ctrl+Z" @click="undo">↶ Отменить</button>
             </div>
             <p v-if="instrument==='label'" class="meta">Выделите буквы с небольшим отступом. Для каждой подписи можно добавить рамку.</p>
             <p v-else-if="instrument==='exclude'" class="meta">Протяните красную рамку над тем, что не нужно печатать.</p>
-            <p v-else-if="instrument==='pan'" class="meta">Перетащите фото. Для выделения выключите «Сдвиг».</p>
             <p v-else-if="tool==='crop'" class="meta">Протяните рамку вокруг нужной части фото.</p>
             <p v-else-if="tool==='outline'&&!closed" class="meta">Ставьте точки по краю фигуры. Нажмите первую точку, чтобы замкнуть контур.</p>
             <ul v-if="frames.length" class="frames" aria-label="Рамки">
@@ -258,7 +272,12 @@ watch(request,(data,_,onCleanup)=>{
             </template>
             <template v-if="mode!=='silhouette'">
               <div class="parameter">Маршрут пера
-                <ImageHint title="Маршрут пера">«По расстоянию» соединяет концы линий в заданном радиусе. «Плотные группы» ищут близкие штрихи в скоплениях. «Один контур» допускает длинные перемычки. Рамки и обводка могут разделить маршрут.</ImageHint>
+                <ImageHint title="Маршрут пера">
+                  <p><b>По расстоянию</b> соединяет концы линий в заданном радиусе.</p>
+                  <p><b>Плотные группы</b> ищут близкие штрихи в скоплениях.</p>
+                  <p><b>Один контур</b> допускает длинные перемычки.</p>
+                  <p>Рамки и обводка могут разделить маршрут.</p>
+                </ImageHint>
               </div>
               <div class="photo-tools routes" role="group" aria-label="Маршрут пера">
                 <button v-for="(label,key) in strategies" :key="key" :aria-pressed="strategy===key" @click="strategy=key">{{label}}</button>

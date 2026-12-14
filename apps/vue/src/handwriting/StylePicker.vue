@@ -7,7 +7,7 @@ import {engine,type RenderHand} from './engine'
 import LetterChoices from './LetterChoices.vue'
 
 const props=defineProps<{
-  doc:LetterDocument; hand:RenderHand; bed?:BedProfile; selection:string; pageCount:number; welcome:boolean
+  doc:LetterDocument; hand:RenderHand; bed?:BedProfile; selection:string; pageCount:number; welcome:boolean; adding?:boolean
 }>()
 const emit=defineEmits<{close:[];apply:[handwriting:Records['handwriting']]}>()
 const store=useStudio()
@@ -27,7 +27,7 @@ const libraryOnly=ref([...store.state.handwriting.libraryOnly??[]])
 const letter=ref('')
 const source=computed(()=>props.selection.trim()||props.doc.text.trim()||'Маша пишет письмо. За рекой шумит лес.')
 const sourceLabel=computed(()=>props.selection.trim()?'Выделенный текст':props.doc.text.trim()?'Фрагмент документа':'Пример текста')
-const name=ref(''),author=ref(store.state.user.name),save=ref(false),busy=ref(false),error=ref('')
+const name=ref(''),author=ref(store.state.user.name),save=ref(!!props.adding),busy=ref(false),error=ref('')
 const sample=computed(()=>{
   const text=source.value.replace(/\s+/g,' ')
   const chars=Array.from(text)

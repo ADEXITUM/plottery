@@ -9,7 +9,7 @@ assert.ok(['localhost','127.0.0.1','[::1]'].includes(url.hostname))
 // The stub stays busy until the test explicitly confirms parking.
 function stubDesktop(){
   const listeners=new Map()
-  let status={run:0,phase:'',port:'',busy:false,bound:false,liftReady:false,jobDigest:''}
+  let status={run:0,phase:'',port:'',x:213,y:22,busy:false,bound:false,liftReady:false,jobDigest:''}
   function publish(change) {
     status={...status,...change}
     listeners.get('plotter:status')?.({...status})
@@ -71,6 +71,53 @@ async function createPage(bridge){
   await page.goto(url.href)
   const button=name=>page.getByRole('button',{name,exact:true})
   return {page,button,click:name=>button(name).click()}
+}
+async function hands(){
+  const {page,click}=await createPage(false)
+  await click('Начать с чистого листа')
+  const select=page.getByRole('button',{name:/^Выбрать почерк ·/})
+  for(const [index,name] of ['Конспекты','Быстрый'].entries()){
+    await select.click()
+    await click('Добавить почерк')
+    await page.locator('input[name=handwriting-style]').nth(index).check()
+    await click('Настроить')
+    await click('Посмотреть результат')
+    await page.getByPlaceholder('Для конспектов').fill(name)
+    await click('Сохранить и применить')
+    await page.getByRole('button',{name:'Выбрать почерк · '+name}).waitFor()
+  }
+  await select.click()
+  const sample=page.locator('.hand-preview')
+  const ink=()=>sample.locator('path').evaluateAll(nodes=>nodes.map(p=>p.getAttribute('d')).join(''))
+  const before=await ink()
+  const first=page.getByRole('button',{name:/^Конспекты/})
+  await first.hover()
+  assert.notEqual(await ink(),before)
+  assert.equal((await select.innerText()).trim(),'Быстрый')
+  await first.click()
+  await page.reload()
+  await page.getByRole('button',{name:'Выбрать почерк · Конспекты'}).waitFor()
+  await page.setViewportSize({width:360,height:740})
+  await click('Текст')
+  await select.click()
+  const box=await page.locator('.hand-list').boundingBox()
+  assert.ok(box.x>=0&&box.x+box.width<=360)
+  await click('Настройки почерка')
+  await page.getByRole('heading',{name:'Мой почерк',exact:true}).waitFor()
+  await page.close()
+}
+async function placement(page,side){
+  const open=page.getByRole('button',{name:'Показать укладку по шагам'})
+  await open.click()
+  const guide=page.locator('dialog.placement-guide[open]')
+  await guide.waitFor()
+  assert.equal(await guide.locator('[data-guide-grid] path').count(),22+31)
+  assert.deepEqual(await guide.locator('[data-guide-ruler] text').allTextContents(),Array.from({length:30},(_,n)=>String(n+1)))
+  assert.equal(await guide.locator('[data-active=true]').getAttribute('data-guide-side'),side)
+  await guide.getByRole('button',{name:/Повторить анимацию/}).click()
+  await page.keyboard.press('Escape')
+  await open.waitFor()
+  assert.equal(await page.evaluate(()=>window.pagesSent.length),0)
 }
 async function preferences(){
   const {page,click,button}=await createPage(true)
@@ -275,6 +322,7 @@ async function printing(){
   await click('← К печати')
   await click('Симулятор')
   await click('Подключить симулятор')
+  await placement(page,'left')
   await click('Тетрадь уложена')
   const wizard=page.locator('.device-workflow')
   await wizard.getByText('Обнулить значения').click()
@@ -333,6 +381,12 @@ async function imageRoutes(){
   await result.getByText('Штрихов: 8',{exact:true}).waitFor()
   assert.match(await result.innerText(),/≈/)
   assert.ok(await page.locator('.line-options input').and(page.getByLabel('Сгладить ступеньки на кривых')).isChecked())
+  await button('Справка · Маршрут пера').hover()
+  const tip=page.getByRole('tooltip')
+  await tip.waitFor()
+  assert.equal(await tip.locator('p').count(),4)
+  assert.equal(await page.locator('dialog.photo-dialog dialog[open]').count(),0)
+  await page.keyboard.press('Escape')
   await click('Как улучшить рисунок?')
   await page.keyboard.press('Escape')
   const photo=page.getByRole('img',{name:'Фото для выделения'})
@@ -393,6 +447,7 @@ async function changePen(){
   await button('К печати примера').waitFor()
   await page.evaluate(()=>window.useCalibratedStub())
   await click('К печати примера')
+  await placement(page,'sheet')
   await click('Бумага уложена · к печати')
   await click('Сменить ручку · проверить касание')
   const depth=page.getByLabel('Ход до касания, мм')
@@ -503,6 +558,7 @@ async function stopping(){
   await page.close()
 }
 try{
+  await hands()
   await imageRoutes()
   await changePen()
   await lecture()

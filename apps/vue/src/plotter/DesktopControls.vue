@@ -8,7 +8,7 @@ import {approximate,estimateSeconds} from './timing'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
 const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
-  sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];placementGuide:boolean}>()
+  sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const simulate=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
@@ -170,7 +170,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <h3 tabindex="-1">Исходное положение ручки</h3>
         <ol class="placement-steps">
           <li>Оставьте перо поднятым.</li>
-          <li>Сдвиньте каретку вправо до упора<template v-if="placementGuide">, к нижнему срезу тетради</template>.</li>
+          <li>Сдвиньте каретку вправо до упора<template v-if="turnedSpread">, к нижнему срезу тетради</template>.</li>
           <li>Ведите каретку вверх до упора по схеме.</li>
         </ol>
         <button class="primary" :disabled="busy" @click="manual('bind')">Запомнить положение</button>
@@ -198,7 +198,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <ol v-else class="placement-steps"><li v-for="instruction in placementSteps" :key="instruction">{{instruction}}</li></ol>
         <div class="print-actions">
           <button class="text-action" :disabled="busy" @click="emit('guide')">Показать укладку по шагам</button>
-          <button class="primary" :disabled="busy" @click="emit('confirmPaper')">{{paperReady?'К печати':placementGuide?'Тетрадь уложена':'Бумага уложена · к печати'}}</button>
+          <button class="primary" :disabled="busy" @click="emit('confirmPaper')">{{paperReady?'К печати':turnedSpread?'Тетрадь уложена':'Бумага уложена · к печати'}}</button>
           <template v-if="!ready"><p role="alert">{{problem}}</p><slot/></template>
           <button v-if="!ready" class="text-action" @click="emit('settings')">Настройки стола</button>
         </div>

@@ -6,7 +6,7 @@ import {paperMargins} from '../rendering/margins'
 type Spread=NonNullable<LetterDocument['spread']>
 export type PagePaper=LetterDocument & {placementIssue?:string;bedBottomInset?:number}
 // Outer edge of the left page resting against the bottom of the housing.
-const housingBottomY=bed.h+10.5
+export const housingBottomY=bed.h+10.5
 
 // Each page gets its own dimensions, ruling, red line and physical transform.
 // The document and its named notebook profile keep the original measurements.

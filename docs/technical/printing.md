@@ -24,6 +24,8 @@
 
 Пользователь может переключать шаги мастера. Доступность шага и готовность начать движение проверяются отдельно. Крест первого штриха и команда берут `preparedJob.strokes[0][0]` из одного расчёта.
 
+[PlacementGuide.vue](../../apps/vue/src/plotter/PlacementGuide.vue) открывается как вложенный `dialog` из [BedDialog.vue](../../apps/vue/src/plotter/BedDialog.vue). Он получает `paperRect`, `secondSheet`, текущую сторону и поворот страницы. Сетка берётся из `bed`, нижняя кромка из `housingBottomY`. Слои SVG перемещаются в пространстве CSS с перспективой. Закрытие подсказки не меняет `TableTab`, не вызывает `confirmPaper` и не передаёт команду в Go.
+
 ## Контракт листа
 
 Источники — [sheet-job.ts](../../apps/vue/src/plotter/sheet-job.ts), `BedDialog.currentJob`, [job.go](../../apps/go/internal/sheet/job.go) и [Service.PrintPage](../../apps/go/internal/plotter/page.go). Пример структуры из обычной тетради, без массива координат для запуска.

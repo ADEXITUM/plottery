@@ -126,9 +126,6 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .text-settings>*+* {padding-top:16px;border-top:1px solid var(--line)}
 .text-settings fieldset {position:relative;padding-top:0}
 .text-settings fieldset legend {padding:0 7px 0 0}
-.handwriting-choice {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.9rem}
-.handwriting-choice button {min-height:38px;font-size:.82rem}
-.saved-hands {margin-top:7px}
 .export-options {display:grid;gap:6px;margin:0 0 20px}
 .export-options button {display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.92rem;padding:10px 12px;border:1px solid var(--line);border-radius:9px;text-align:left}
 .export-options small {white-space:nowrap;color:var(--muted)}
