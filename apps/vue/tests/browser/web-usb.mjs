@@ -39,7 +39,7 @@ async function connections(){
   await choose(p)
   await p.waitForFunction(()=>window.trial.closed)
   assert.ok((await writes(p)).every(x=>!x.startsWith('G')))
-  await p.getByText('Проверьте плоттер').waitFor()
+  await p.getByText('Проверьте плоттер',{exact:true}).waitFor()
   await p.close()
   const a=await wizard()
   await choose(a)
@@ -75,7 +75,42 @@ async function calibrated(){
   await p.getByText('Ручка поднята над первым штрихом.').waitFor()
   return p
 }
-try{await Promise.all([connections(),calibrated()])}catch(e){
+async function printing(test){
+  const p=await calibrated()
+  await mode(p,{[test]:true,slow:['pause','stop'].includes(test)})
+  const start=(await writes(p)).length
+  await click(p,'Напечатать страницу 1')
+  if(test==='pause'){
+    await click(p,'Свернуть мастер')
+    await click(p,'Пауза')
+    await p.getByText('На паузе · ручка поднята').waitFor()
+    await click(p,'Вернуться к печати')
+    await click(p,'Продолжить')
+  }else if(test==='stop'){
+    await p.waitForFunction(start=>window.trial.writes.slice(start).some(x=>x.startsWith('G')),start)
+    await click(p,'Остановить')
+    await p.getByText('Печать остановлена').waitFor()
+    const commands=await writes(p)
+    assert.ok(commands.includes('!')&&commands.includes('\x18'))
+  }else if(test!=='happy'){
+    await p.getByText('Проверьте плоттер',{exact:true}).waitFor()
+    await p.waitForFunction(()=>window.trial.closed)
+    if(test==='badPark')assert.ok(await p.evaluate(()=>window.trial.missedPark))
+    await button(p,'Выбрать USB-порт').waitFor()
+  }
+  const success=['happy','pause'].includes(test)
+  if(success)await button(p,'Напечатать ещё раз').waitFor()
+  else assert.equal(await button(p,'Напечатать ещё раз').count(),0)
+  const lines=(await writes(p)).slice(start).filter(x=>x.startsWith('G')&&!x.startsWith('G4'))
+  console.log(test,'passed',lines.length)
+  await p.context().close()
+  return lines
+}
+try{
+  const [normal,resumed]=await Promise.all(['happy','pause','stop','fail','disconnect','badPark'].map(printing))
+  assert.deepEqual(resumed,normal)
+  await connections()
+}catch(e){
   for(const c of browser.contexts())for(const p of c.pages())console.error((await p.locator('body').innerText()).slice(-550))
   throw e
 }finally{await browser.close()}

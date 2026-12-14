@@ -16,7 +16,7 @@ export function serialMock() {
     },
     readable: new ReadableStream({ start(c) { incoming = c } }),
     writable: new WritableStream({
-      write(chunk) {
+      async write(chunk) {
         const line = new TextDecoder().decode(chunk).trim()
         t.writes.push(line)
         if (line === '?') return reply('<' + (hold ? 'Hold:0' : 'Idle') + '|WPos:' + Object.values(position).map(n => n.toFixed(3)).join(',') + '|Pn:XY>')
@@ -26,6 +26,7 @@ export function serialMock() {
         if (line === '\x18') { hold = false; return reply('Grbl 1.3a') }
         if (line === 'G4 P0') return reply('ok')
         if (!/^G(21 G90 G94 G)?1 /.test(line)) throw Error('Unexpected command ' + line)
+        if(t.slow)await new Promise(resolve=>setTimeout(resolve,14))
         if (t.fail) throw Error('write failed')
         if (t.disconnect) return incoming.error(Error('unplugged'))
         for (const [, axis, value] of line.matchAll(/([XYZ])(-?[\d.]+)/g)) position[axis] = Number(value)

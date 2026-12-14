@@ -4,7 +4,7 @@
 
 В репозитории две части приложения. **Vue** хранит редактируемую работу, раскладывает страницы и строит траектории. **Go** предоставляет CLI, отвечает за соединение, команды и состояние плоттера. В режиме desktop Go запускает Wails, который открывает системный WebView и связывает JavaScript с методами Go.
 
-Вне основной студии есть [браузерная проба BtWriter](../flows/web-trial.md). Она собирает ограниченный вход Go в WebAssembly и работает без Wails. Схема ниже показывает штатные пути.
+[Веб-адаптер](../../apps/vue/src/plotter/web.ts) запускает [Go/WASM](../../apps/go/cmd/webstudio/main_js.go) при подключении симулятора или USB. Вне основной студии есть [браузерная проба BtWriter](../flows/web-trial.md). Она собирает ограниченный вход Go в WebAssembly и работает без Wails. Схема ниже показывает штатные пути.
 
 ```mermaid
 flowchart TB
@@ -12,8 +12,9 @@ flowchart TB
       V["Студия Vue"]
       V --> L["Хранилище сайта"]
     end
-    V -->|локальный Vite| T["POST /api/desktop-print"]
-    T -->|временный JSON и UUID| W
+    V --> B["Worker · Go/WASM"]
+    B --> SIM
+    B -->|через окно Web Serial| USB
     subgraph App["Plottery в режиме desktop"]
       W["Go запускает Wails"] -->|studio.zip| UI["Vue в WebView"]
       UI --> D["Хранилище WebView"]
@@ -37,7 +38,7 @@ flowchart TB
 | [main.go](../../apps/go/main.go) → [cli.Run](../../apps/go/internal/cli/run.go) | Консоль разбирает аргументы, проверяет файлы до открытия порта и запускает выбранную команду |
 | [cmd/plottery/main.go](../../apps/go/cmd/plottery/main.go) | На Windows и macOS с тегом `desktop` запускается Wails. В релизе подключается `studio.zip`, при разработке работает Vite. `Bind` публикует методы `Desktop`. Повторный запуск активирует первое окно |
 | [desktop-dev.mjs](../../apps/vue/dev/desktop-dev.mjs) | Запускает Vite и отладочную программу Windows. Горячие изменения Vue проходят через Vite. Новый Go-код требует перезапуска |
-| [desktop-print.mjs](../../apps/vue/dev/desktop-print.mjs) | Плагин Vite для локального браузера. Передаёт документ настольному процессу. Статический хостинг этого обработчика не содержит |
+| [desktop-print.mjs](../../apps/vue/dev/desktop-print.mjs) | Прежний обработчик входящих документов. Веб-мастер работает независимо от него. Статический хостинг этого обработчика не содержит |
 
 [shell.ts](../../apps/vue/src/plotter/shell.ts) изолирует объект Wails, буфер обмена, сохранение файла и приём внешних работ. Мастер и панель используют только команды плоттера и одну подписку на статус в [desktop.ts](../../apps/vue/src/plotter/desktop.ts). Подписка живёт вместе с редактором, включая время, когда мастер свёрнут.
 
