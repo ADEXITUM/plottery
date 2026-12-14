@@ -2,30 +2,33 @@
 import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount} from 'vue'
 import {initialThreshold,type TracePreview} from './trace'
 import {readDrawing} from './decode'
-import {cropBetween,type CropRect,type ImageMode,type ImageRegion} from './photo'
+import {useImageSelection} from './selection'
+import ImageHint from './ImageHint.vue'
 import {listenForImagePaste,readClipboardImage} from './clipboard'
 import Icon from '../../components/Icon.vue'
 import {estimateSeconds,approximate} from '../../plotter/timing'
 import {printSpeed} from '../../plotter/print-speed'
-import type {RouteMode} from './trace.worker'
+import type {RouteMode,TraceRequest} from './process'
 import {penPath} from '../../rendering/sketch'
 import type {PenPoint,TracedDrawing} from '../../data/model'
 
 const emit=defineEmits<{apply:[drawing:TracedDrawing];close:[]}>()
 const props=defineProps<{initialFile?:File}>()
-const dialog=ref<HTMLDialogElement>(),original=ref<SVGSVGElement>()
+const dialog=ref<HTMLDialogElement>()
 const source=shallowRef<Awaited<ReturnType<typeof readDrawing>>>(),drawing=shallowRef<TracedDrawing>()
 const filename=ref(''),threshold=ref(160),details=ref(42),clean=ref(true),shade=ref(false),invert=ref(false),fast=ref(false)
 const detail=ref(false),smooth=ref(true),gap=ref(0),joined=ref(0)
 const showBridges=ref(false),bridges=shallowRef<PenPoint[][]>([])
-const zoomLabel=ref(false),offset=shallowRef<PenPoint>([0,0])
+const original=ref<SVGSVGElement>()
+const {tool,mode,region,instrument,points,closed,draft,frames,active,mask,zoom,view,
+  magnify,focus,wheel,setMode,setTool,selectInstrument,undo,shortcut,remove,edit,
+  start,move,finish,cancel,canUndo}=useImageSelection(source,original)
+const offset=shallowRef<PenPoint>([0,0])
 const previewBox=computed(()=>{
-  const d=drawing.value,box=zoomLabel.value?labels.value.at(-1):undefined
+  const d=drawing.value
   if(!d)return ''
-  if(box&&mode.value==='ink'&&tool.value==='all'){
-    return [box.x-offset.value[0]-4,box.y-offset.value[1]-4,box.width+8,box.height+8].join(' ')
-  }
-  return [0,0,d.width,d.height].join(' ')
+  const [x,y,w,h]=view.value
+  return zoom.value>1?[x-offset.value[0],y-offset.value[1],w,h].join(' '):[0,0,d.width,d.height].join(' ')
 })
 const strategy=ref<RouteMode>('nearby'),labelLevel=ref(0)
 const strategies={nearby:'По расстоянию',groups:'Плотные группы',single:'Один контур'}
@@ -34,48 +37,29 @@ const estimated=computed(()=>{
   if(!d)return ''
   return approximate(estimateSeconds(d.strokes,printSpeed.value,Math.min(.36,115/d.width,68/d.height)))
 })
-const marking=ref(false),labels=shallowRef<CropRect[]>([])
 const busy=ref(false),error=ref(''),dragging=ref(false),hatchCount=ref(0),omitted=ref(0)
-const mode=ref<ImageMode>('ink'),tool=ref<ImageRegion['kind']>('all')
-const crop=shallowRef<CropRect>(),draftCrop=shallowRef<CropRect>()
-const points=ref<PenPoint[]>([]),closed=ref(false)
 const modes={ink:'Рисунок',edges:'Детали фото',silhouette:'Силуэт'}
 const tools={all:'Всё фото',crop:'Обрезать',outline:'Обвести объект'}
-const imageBox=computed(()=>source.value?`0 0 ${source.value.image.width} ${source.value.image.height}`:'')
-const region=computed<ImageRegion>(()=>{
-  if(tool.value==='crop'&&crop.value)return {kind:'crop',rect:crop.value}
-  if(tool.value==='outline'&&closed.value)return {kind:'outline',points:points.value.map(([x,y])=>[x,y])}
-  return {kind:'all'}
-})
-const overlayCrop=computed(()=>draftCrop.value??(tool.value==='crop'?crop.value:undefined))
-const mask=computed(()=>{
-  if(!source.value)return ''
-  const {width,height}=source.value.image,outer=`M0 0H${width}V${height}H0Z`
-  if(overlayCrop.value){
-    const {x,y,width:w,height:h}=overlayCrop.value
-    return outer+`M${x} ${y}h${w}v${h}h${-w}Z`
-  }
-  return tool.value==='outline'&&closed.value?outer+penPath(points.value)+'Z':''
-})
 let version=0
-let anchor:{id:number;point:PenPoint}|undefined
+function handleUndo(e:KeyboardEvent){
+  if(dialog.value?.open&&!dialog.value.querySelector('dialog[open]'))shortcut(e)
+}
 let stopPaste:(()=>void)|undefined
 onMounted(()=>{
   const modal=dialog.value!
   modal.showModal()
-  stopPaste=listenForImagePaste(modal,()=>modal.open,file=>void openFile(file),message=>{error.value=message})
+  window.addEventListener('keydown',handleUndo,true)
+  stopPaste=listenForImagePaste(modal,()=>modal.open&&!modal.querySelector('dialog[open]'),file=>void openFile(file),message=>{error.value=message})
   if(props.initialFile)void openFile(props.initialFile)
 })
-onBeforeUnmount(()=>{version++;stopPaste?.()})
+onBeforeUnmount(()=>{version++;stopPaste?.();window.removeEventListener('keydown',handleUndo,true)})
 
 async function openFile(file?:File) {
   if(!file)return
   const current=++version
   source.value=undefined;drawing.value=undefined;error.value='';busy.value=true;filename.value=file.name
-  zoomLabel.value=false;showBridges.value=false
-  labels.value=[];marking.value=false;gap.value=0;joined.value=0;labelLevel.value=0;strategy.value='nearby'
-  mode.value='ink';tool.value='all';crop.value=undefined;draftCrop.value=undefined
-  points.value=[];closed.value=false;invert.value=false;anchor=undefined
+  showBridges.value=false;gap.value=0;joined.value=0;labelLevel.value=0;strategy.value='nearby'
+  invert.value=false
   try {
     const decoded=await readDrawing(file)
     if(current!==version)return
@@ -101,79 +85,37 @@ async function pasteImage() {
     if(current===version)error.value=e instanceof Error?e.message:String(e)
   }
 }
-function setMode(value:ImageMode) {
-  marking.value=false
-  mode.value=value
-  if(value==='silhouette')tool.value='outline'
-}
-function setTool(value:ImageRegion['kind']) {
-  marking.value=false;zoomLabel.value=false
-  tool.value=value
-  if(value!=='outline'&&mode.value==='silhouette')mode.value='edges'
-}
 function toggleInvert() {
   if(!source.value)return
   invert.value=!invert.value
   const gray=source.value.image.gray
   threshold.value=initialThreshold(invert.value?gray.map(x=>255-x):gray)
 }
-function point(e:PointerEvent,clamp=false):PenPoint|undefined {
-  const transform=original.value?.getScreenCTM(),image=source.value?.image
-  if(!transform||!image)return
-  const {x,y}=new DOMPoint(e.clientX,e.clientY).matrixTransform(transform.inverse())
-  if(!clamp&&(x<0||x>image.width||y<0||y>image.height))return
-  return [Math.max(0,Math.min(image.width,x)),Math.max(0,Math.min(image.height,y))]
-}
-function startSelection(e:PointerEvent) {
-  if(e.button!==0||!e.isPrimary||(tool.value==='all'&&!marking.value))return
-  const next=point(e)
-  if(!next)return
-  if(tool.value==='crop'||marking.value){
-    original.value?.setPointerCapture(e.pointerId)
-    anchor={id:e.pointerId,point:next};draftCrop.value=cropBetween(next,next)
-    return
-  }
-  if(closed.value||points.value.length>=200)return
-  const first=points.value[0],scale=original.value?.getScreenCTM()?.a??1
-  if(first&&points.value.length>=3&&Math.hypot(first[0]-next[0],first[1]-next[1])*scale<10)closed.value=true
-  else points.value=[...points.value,next]
-}
-function moveSelection(e:PointerEvent) {
-  if(anchor?.id!==e.pointerId)return
-  const next=point(e,true)
-  if(next)draftCrop.value=cropBetween(anchor.point,next)
-}
-function finishSelection(e:PointerEvent) {
-  if(anchor?.id!==e.pointerId)return
-  moveSelection(e)
-  if(draftCrop.value&&draftCrop.value.width>=4&&draftCrop.value.height>=4){
-    if(marking.value){
-      const box=draftCrop.value,x=Math.floor(box.x),y=Math.floor(box.y)
-      labels.value=[...labels.value,{x,y,width:Math.ceil(box.x+box.width)-x,height:Math.ceil(box.y+box.height)-y}]
-    }
-    else crop.value=draftCrop.value
-  }
-  cancelSelection()
-}
-function cancelSelection(){anchor=undefined;draftCrop.value=undefined}
-function undoPoint() {
-  if(closed.value)closed.value=false
-  else points.value=points.value.slice(0,-1)
-}
-function clearArea() {
-  if(tool.value==='outline'){points.value=[];closed.value=false}
-  else crop.value=undefined
-}
 const labelRegions=computed(()=>{
   const file=source.value
-  if(!file||mode.value!=='ink'||tool.value!=='all')return []
-  return labels.value.map(box=>({...box,image:file.labelRegion(box.x,box.y,box.width,box.height)}))
+  if(!file)return []
+  return frames.value.filter(f=>f.kind==='label').map(box=>({
+    ...box,image:file.labelRegion(box.x,box.y,box.width,box.height)
+  }))
 })
-watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast,smooth,gap,labelRegions,detail,strategy,labelLevel],([decoded,area,selection,format,level,edgeLevel,filter,withShadows,reversed,faster,soften,bridge,boxes,dense,route,adjustment],_,onCleanup)=>{
-  if(!decoded)return
+const request=computed<TraceRequest|undefined>(()=>{
+  if(!source.value||tool.value!==region.value.kind)return
+  return {
+    image:source.value.image,region:region.value,mode:mode.value,invert:invert.value,fast:fast.value,
+    gap:gap.value,labels:labelRegions.value,excluded:frames.value.filter(f=>f.kind==='exclude'),
+    strategy:strategy.value,labelLevel:labelLevel.value,
+    options:{
+      detail:detail.value,smooth:smooth.value,clean:clean.value,simplifyDense:true,
+      threshold:mode.value==='edges'?Math.round(80+details.value*1.62):threshold.value,
+      shade:mode.value==='ink'&&shade.value,
+    },
+  }
+})
+watch(request,(data,_,onCleanup)=>{
+  if(!source.value)return
   const current=version
   drawing.value=undefined;error.value='';busy.value=false
-  if(selection!=='all'&&selection!==area.kind)return
+  if(!data)return
   busy.value=true
   let worker:Worker|undefined,active=true
   function fail(message:string){if(active&&current===version){error.value=message;busy.value=false}}
@@ -194,8 +136,7 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast,smooth,
         worker?.terminate()
       }
       worker.onerror=()=>{fail('Обработка прервалась. Попробуйте снова выбрать файл.');worker?.terminate()}
-      worker.postMessage({image:decoded.image,region:area,mode:format,invert:reversed,fast:faster,gap:bridge,labels:boxes,strategy:route,labelLevel:adjustment,
-        options:{detail:dense,smooth:soften,threshold:format==='edges'?Math.round(80+edgeLevel*1.62):level,clean:filter,shade:format==='ink'&&withShadows,simplifyDense:true}})
+      worker.postMessage(data)
     } catch {fail('Не удалось обработать изображение.');worker?.terminate()}
   },100)
   onCleanup(()=>{active=false;clearTimeout(timer);worker?.terminate()})
@@ -204,96 +145,166 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast,smooth,
 
 <template>
   <dialog ref="dialog" class="image-dialog photo-dialog" aria-labelledby="image-title" @cancel.prevent="emit('close')">
-    <header class="welcome-head"><h2 id="image-title">Рисунок из файла</h2><button class="dismiss" aria-label="Закрыть импорт" @click="emit('close')">×</button></header>
+    <header class="welcome-head">
+      <h2 id="image-title">Рисунок из файла</h2>
+      <ImageHint title="Как улучшить рисунок?" link>
+        <p><b>Схема из учебника.</b> Начните с «Рисунка». Если линии теряются, увеличьте порог яркости. Если фон попал в штрихи, уменьшите его.</p>
+        <p><b>Фотография.</b> Попробуйте «Детали фото». Обведите объект по точкам, чтобы убрать фон. «Силуэт» оставит только внешнюю линию.</p>
+        <p><b>Мелкий текст.</b> Увеличьте исходник колёсиком и выделите подписи зелёными рамками. Красной рамкой можно убрать лишнее даже внутри обводки.</p>
+        <p><b>Быстрая печать.</b> Попробуйте соединение на 8 пикселей. Включите подсветку перемычек. Если объекты сливаются, уменьшите расстояние.</p>
+      </ImageHint>
+      <button class="dismiss" aria-label="Закрыть импорт" @click="emit('close')">×</button>
+    </header>
     <div class="photo-body">
       <div class="file-row"><label class="image-file" :class="{over:dragging,loaded:source}" @dragover.prevent="dragging=true" @dragleave="dragging=false" @drop.prevent="drop">
         <input type="file" accept="image/png,image/jpeg,.png,.jpg,.jpeg" aria-label="Выбрать файл рисунка" @change="choose">
-        <strong>{{filename||'Выбрать или перетащить фото или рисунок'}}</strong><span>{{source?'Заменить файл':'PNG, JPEG · до 12 МБ'}}</span>
+        <strong :title="filename">{{filename||'Выбрать или перетащить фото или рисунок'}}</strong><span>{{source?'Заменить файл':'PNG, JPEG · до 12 МБ'}}</span>
       </label>
       <button type="button" class="link-btn clipboard-button" @click="pasteImage">Вставить из буфера · Ctrl+V</button></div>
       <template v-if="source">
-        <div class="photo-tools" role="group" aria-label="Что перевести в штрихи">
+        <div class="photo-tools modes" role="group" aria-label="Что перевести в штрихи">
           <button v-for="(label,key) in modes" :key="key" :aria-pressed="mode===key" @click="setMode(key)">{{label}}</button>
+          <ImageHint title="Выбор режима">«Рисунок» повторяет тёмные линии, «Детали фото» ищет перепады яркости. «Силуэт» рисует только вашу обводку. В нём рамки временно отключены.</ImageHint>
         </div>
         <div class="image-comparison">
           <figure>
-            <figcaption>Исходник</figcaption>
+            <figcaption>
+              Исходник
+              <div class="photo-tools zoom">
+                <button :disabled="zoom<=1" aria-label="Уменьшить" @click="magnify(zoom/1.5)">−</button>
+                <button title="Вписать целиком" aria-label="Сбросить масштаб" @click="magnify(1)">{{Math.round(zoom*100)}}%</button>
+                <button :disabled="zoom>=12" aria-label="Увеличить" @click="magnify(zoom*1.5)">+</button>
+                <button v-if="zoom>1" :aria-pressed="instrument==='pan'" @click="selectInstrument('pan')">Сдвиг</button>
+                <ImageHint title="Масштаб">Крутите колёсико над нужной точкой. Для перемещения удерживайте среднюю кнопку мыши или включите «Сдвиг». Нажмите на процент, чтобы снова увидеть всё фото. Размер печати не меняется.</ImageHint>
+              </div>
+            </figcaption>
             <div class="image-stage">
-              <svg ref="original" :class="{selecting:marking||tool!=='all'}" :viewBox="imageBox" role="img" aria-label="Фото для выделения"
-                @pointerdown="startSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="cancelSelection" @lostpointercapture="cancelSelection">
+              <svg ref="original" :class="{pan:instrument==='pan'||(zoom>1&&instrument==='area'&&(tool==='all'||closed&&tool==='outline'))}"
+                :viewBox="view.join(' ')" role="img" aria-label="Фото для выделения"
+                @wheel.prevent="wheel" @pointerdown="start" @pointermove="move" @pointerup="finish" @pointercancel="cancel" @lostpointercapture="cancel">
                 <image :href="source.preview" :width="source.image.width" :height="source.image.height"/>
                 <path v-if="mask" :d="mask" fill="rgba(0,0,0,.53)" fill-rule="evenodd"/>
-                <g v-if="tool==='all'&&mode==='ink'">
-                  <rect v-for="(box,i) in labels" :key="i" v-bind="box" stroke="#087b54" stroke-width="1.5" vector-effect="non-scaling-stroke" fill="#48d8a433"/>
-                </g>
-                <rect v-if="overlayCrop" v-bind="overlayCrop" class="selection-line" fill="none"/>
                 <path v-if="tool==='outline'&&points.length" :d="penPath(points)+(closed?'Z':'')" class="selection-line" fill="none"/>
-                <circle v-for="([x,y],i) in tool==='outline'&&!closed?points:[]" :key="i" :cx="x" :cy="y" :r="source.image.width*.008" :class="{'first-point':!i}" class="outline-point"/>
+                <circle v-for="([x,y],i) in tool==='outline'&&!closed?points:[]" :key="i" :cx="x" :cy="y" :r="view[2]*.008" :class="{'first-point':!i}" class="outline-point"/>
+                <g v-for="f in frames" :key="f.id" :class="[f.kind,{active:active===f.id}]">
+                  <rect :x="f.x" :y="f.y" :width="f.width" :height="f.height" vector-effect="non-scaling-stroke"/>
+                  <text :x="f.x" :y="f.y>view[1]+view[3]*.065?f.y-view[3]*.012:f.y+view[3]*.052" :font-size="view[3]*.049">{{f.id}}</text>
+                </g>
+                <rect v-if="draft" v-bind="draft" :class="instrument" vector-effect="non-scaling-stroke"/>
               </svg>
             </div>
             <div class="photo-tools area-tools" role="group" aria-label="Область фото">
               <button v-for="(label,key) in tools" :key="key" :aria-pressed="tool===key" @click="setTool(key)">{{label}}</button>
+              <ImageHint title="Область фото">Обрезка оставит прямоугольную часть снимка. Для сложной формы обведите объект по точкам. Рамки сохранятся при переключении. Учитывается только часть рамки внутри выбранной области.</ImageHint>
             </div>
-            <div v-if="tool==='all'&&mode==='ink'" class="label-tools">
-              <button class="link-btn" :aria-pressed="marking" @click="marking=!marking">{{marking?'Готово · подписи':'Сохранить мелкие подписи'}}</button>
-              <button v-if="labels.length" class="link-btn" :aria-pressed="zoomLabel" @click="zoomLabel=!zoomLabel">{{zoomLabel?'Весь рисунок':'Увеличить подпись'}}</button>
-              <button v-if="labels.length" class="danger-btn" @click="labels=labels.slice(0,-1)">Убрать рамку</button>
+            <div v-if="tool==='outline'&&points.length||region.kind==='crop'" class="photo-tools actions">
+              <button v-if="tool==='outline'&&!closed" :disabled="points.length<3" @click="edit({closed:true})">Замкнуть контур</button>
+              <button class="danger-btn" @click="tool==='crop'?edit({crop:undefined}):edit({points:[],closed:false})">Сбросить выделение</button>
             </div>
-            <p v-if="marking" class="meta">Обведите только буквы, оставив небольшой отступ. Для каждой подписи можно добавить рамку.</p>
-            <div v-if="labelRegions.length" class="label-detail">
-              <label class="range-label" for="label-level">Чёткость подписей · {{labels.length}} <output>{{labelLevel>0?'+':''}}{{labelLevel}}</output></label>
-              <input id="label-level" type="range" min="-45" max="45" step="3" v-model.number="labelLevel">
-              <div class="range-ends"><span>Тоньше</span><span>Вернуть бледные штрихи</span></div>
-            </div>
-            <p v-if="tool==='crop'" class="meta">Протяните рамку вокруг нужной части фото.</p>
-            <p v-if="tool==='outline'&&!closed" class="meta">Ставьте точки по краю фигуры и нажмите первую точку, чтобы замкнуть контур.</p>
-            <div v-if="(tool==='crop'&&crop)||(tool==='outline'&&points.length)" class="area-actions">
-              <button v-if="tool==='outline'&&!closed" class="quiet" :disabled="points.length<3" @click="closed=true">Замкнуть контур</button>
-              <button v-if="tool==='outline'" class="danger-btn" @click="undoPoint">{{closed?'Разомкнуть':'Убрать точку'}}</button>
-              <button class="danger-btn" @click="clearArea">Сбросить выделение</button>
-            </div>
-            <div v-if="mode!=='silhouette'" class="routing">
-              <strong>Маршрут пера</strong>
-              <div class="photo-tools" role="group" aria-label="Маршрут пера">
-                <button v-for="(label,key) in strategies" :key="key" :aria-pressed="strategy===key" @click="strategy=key">{{label}}</button>
-              </div>
-              <template v-if="strategy==='nearby'">
-                <label class="range-label" for="trace-gap">Соединять разрывы <output>{{gap?gap+' пикс.':'Выкл.'}}</output></label>
-                <input id="trace-gap" type="range" min="0" max="16" step="1" v-model.number="gap">
+            <div class="photo-tools actions">
+              <template v-if="mode!=='silhouette'">
+                <button aria-label="Сохранить мелкие подписи" :aria-pressed="instrument==='label'" @click="selectInstrument('label')"><i class="label"/>Подписи</button>
+                <button :aria-pressed="instrument==='exclude'" @click="selectInstrument('exclude')"><i class="exclude"/>Не печатать</button>
+                <ImageHint title="Рамки">Протяните рамку на исходнике. Зелёная рамка сохраняет мелкие штрихи и защищает подписи от перемычек. Красная исключает всё внутри неё. Чтобы рассмотреть рамку, нажмите её номер в списке. Крестик удаляет только эту рамку.</ImageHint>
               </template>
-              <p v-else-if="strategy==='groups'" class="meta">Эксперимент · соединяем соседние линии в плотных участках. Обведите подписи для защиты.</p>
-              <p v-else class="meta route-warning">Эксперимент · перо проведёт линии даже через пустоты. Рамки подписей разделяют маршрут. Пауза возможна только после завершения штриха.</p>
+              <button class="undo" :disabled="!canUndo" aria-label="Отменить выделение" title="Отменить действие · Ctrl+Z" @click="undo">↶ Отменить</button>
+            </div>
+            <p v-if="instrument==='label'" class="meta">Выделите буквы с небольшим отступом. Для каждой подписи можно добавить рамку.</p>
+            <p v-else-if="instrument==='exclude'" class="meta">Протяните красную рамку над тем, что не нужно печатать.</p>
+            <p v-else-if="instrument==='pan'" class="meta">Перетащите фото. Для выделения выключите «Сдвиг».</p>
+            <p v-else-if="tool==='crop'" class="meta">Протяните рамку вокруг нужной части фото.</p>
+            <p v-else-if="tool==='outline'&&!closed" class="meta">Ставьте точки по краю фигуры. Нажмите первую точку, чтобы замкнуть контур.</p>
+            <ul v-if="frames.length" class="frames" aria-label="Рамки">
+              <li v-for="f in frames" :key="f.id" :class="f.kind">
+                <button :aria-pressed="active===f.id&&zoom>1" @click="focus(f)">{{f.kind==='label'?'Подпись':'Скрыто'}} {{f.id}}</button>
+                <button :aria-label="(f.kind==='label'?'Удалить подпись ':'Удалить исключение ')+f.id" @click="remove(f.id)">×</button>
+              </li>
+            </ul>
+            <div v-if="labelRegions.length">
+              <div class="parameter">
+                <label for="label-level">Чёткость подписей</label>
+                <ImageHint title="Чёткость подписей">Сдвиньте вправо, чтобы вернуть бледные штрихи во всех зелёных рамках. Если буквы слипаются, сдвиньте влево.</ImageHint>
+                <output>{{labelLevel>0?'+':''}}{{labelLevel}}</output>
+              </div>
+              <input id="label-level" type="range" min="-45" max="45" step="3" v-model.number="labelLevel">
             </div>
           </figure>
           <figure>
-            <figcaption>Ход пера</figcaption>
+            <figcaption>Ход пера
+              <label v-if="drawing&&bridges.length" class="check bridge-key"><input type="checkbox" v-model="showBridges">Подсветить перемычки · {{bridges.length}}</label>
+            </figcaption>
             <div class="image-stage" :aria-busy="busy">
               <svg v-if="drawing" :viewBox="previewBox" role="img" aria-label="Предпросмотр штрихов" fill="none" stroke="#26343d" stroke-linecap="round" stroke-linejoin="round">
                 <path v-for="(line,i) in drawing.strokes" :key="i" :d="penPath(line)" stroke-width="1.25" vector-effect="non-scaling-stroke"/>
                 <path v-if="showBridges&&bridges.length" :d="bridges.map(penPath).join('')" stroke="#e34816" stroke-width="2" vector-effect="non-scaling-stroke"/>
               </svg>
-              <span v-else>{{busy?'Ищем штрихи…':tool==='outline'&&!closed?'Замкните контур на исходнике':tool==='crop'&&!crop?'Выделите область на исходнике':'Нет результата'}}</span>
+              <span v-else>{{busy?'Ищем штрихи…':tool==='outline'&&!closed?'Замкните контур на исходнике':tool==='crop' && region.kind!=='crop'?'Выделите область на исходнике':'Нет результата'}}</span>
             </div>
-            <label v-if="drawing&&bridges.length" class="check bridge-key"><input type="checkbox" v-model="showBridges">Подсветить перемычки · {{bridges.length}}</label>
             <template v-if="mode==='ink'">
-              <label class="range-label" for="trace-threshold">Порог яркости <output>{{threshold}}</output></label>
+              <div class="parameter">
+                <label for="trace-threshold">Порог яркости</label>
+                <ImageHint title="Порог яркости">Пиксели темнее порога станут штрихами. Увеличьте значение для бледных линий или уменьшите, чтобы убрать серый фон.</ImageHint>
+                <output>{{threshold}}</output>
+              </div>
               <input id="trace-threshold" type="range" min="0" max="254" v-model.number="threshold">
-              <div class="range-ends"><span>Темнее</span><span>Светлее</span></div>
-              <div class="trace-checks"><label class="check"><input :checked="invert" type="checkbox" @change="toggleInvert">Инвертировать</label>
-                <label class="check"><input v-model="shade" type="checkbox">Штриховать тени</label></div>
             </template>
-            <template v-if="mode==='edges'">
-              <label class="range-label" for="trace-details">Детализация <output>{{details}}%</output></label>
+            <template v-else-if="mode==='edges'">
+              <div class="parameter">
+                <label for="trace-details">Детализация</label>
+                <ImageHint title="Детализация">Вправо — больше мелких границ. Влево — только контрастные края.</ImageHint>
+                <output>{{details}}%</output>
+              </div>
               <input id="trace-details" type="range" min="0" max="100" v-model.number="details">
-              <div class="range-ends"><span>Главные края</span><span>Мелкие детали</span></div>
             </template>
-            <div v-if="mode!=='silhouette'" class="options-grid">
-              <label class="check"><input v-model="smooth" type="checkbox">Сгладить ступеньки на кривых</label>
-              <label class="check"><input v-model="clean" type="checkbox">Убирать мелкие точки</label>
-              <label class="check"><input v-model="detail" type="checkbox">Сохранить больше деталей схемы</label>
-              <label class="check"><input v-model="fast" type="checkbox">Убрать короткие штрихи</label>
-            </div>
-            <p v-else class="meta photo-note">В режиме «Силуэт» перо рисует выделенный внешний контур.</p>
+            <template v-if="mode!=='silhouette'">
+              <div class="parameter">Маршрут пера
+                <ImageHint title="Маршрут пера">«По расстоянию» соединяет концы линий в заданном радиусе. «Плотные группы» ищут близкие штрихи в скоплениях. «Один контур» допускает длинные перемычки. Рамки и обводка могут разделить маршрут.</ImageHint>
+              </div>
+              <div class="photo-tools routes" role="group" aria-label="Маршрут пера">
+                <button v-for="(label,key) in strategies" :key="key" :aria-pressed="strategy===key" @click="strategy=key">{{label}}</button>
+              </div>
+              <template v-if="strategy==='nearby'">
+                <div class="parameter">
+                  <label for="trace-gap">Соединять разрывы</label>
+                  <ImageHint title="Соединять разрывы">Максимальная длина новой линии в пикселях исходника в студии. Чем больше значение, тем реже перо поднимается и тем выше риск лишних линий.</ImageHint>
+                  <output>{{gap?gap+' пикс.':'Выкл.'}}</output>
+                </div>
+                <input id="trace-gap" type="range" min="0" max="16" step="1" v-model.number="gap">
+              </template>
+              <div v-else class="experiment">
+                <strong>Экспериментальный режим</strong>
+                <p v-if="strategy==='groups'">В плотных участках могут слипнуться линии. Проверьте перемычки и защитите подписи рамками.</p>
+                <p v-else>Перо может провести линии через пустоты. Пауза возможна только после завершения штриха.</p>
+              </div>
+              <details class="line-options">
+                <summary>Настройки линий</summary>
+                <div v-if="mode==='ink'" class="option">
+                  <label class="check"><input :checked="invert" @change="toggleInvert" type="checkbox">Инвертировать</label>
+                  <ImageHint title="Инвертировать">Выберите для светлых линий на тёмном фоне. Порог пересчитается.</ImageHint>
+                </div>
+                <div v-if="mode==='ink'" class="option">
+                  <label class="check"><input v-model="shade" type="checkbox">Штриховать тени</label>
+                  <ImageHint title="Штриховать тени">Передаёт полутона частыми линиями. Может увеличить время печати.</ImageHint>
+                </div>
+                <div class="option">
+                  <label class="check"><input v-model="smooth" type="checkbox">Сгладить ступеньки на кривых</label>
+                  <ImageHint title="Сгладить ступеньки на кривых">Смягчает мелкие изломы. Выключите, если важны углы.</ImageHint>
+                </div>
+                <div class="option">
+                  <label class="check"><input v-model="clean" type="checkbox">Убирать мелкие точки</label>
+                  <ImageHint title="Убирать мелкие точки">Отсекает мелкий шум. Для точек и знаков используйте рамки подписей.</ImageHint>
+                </div>
+                <div class="option">
+                  <label class="check"><input v-model="detail" type="checkbox">Сохранить больше деталей схемы</label>
+                  <ImageHint title="Сохранить больше деталей схемы">Сохраняет больше мелких линий в сложных рисунках. Может увеличить время печати.</ImageHint>
+                </div>
+                <div class="option">
+                  <label class="check"><input v-model="fast" type="checkbox">Убрать короткие штрихи</label>
+                  <ImageHint title="Убрать короткие штрихи">Убирает часть коротких линий для ускорения печати. Подписи в зелёных рамках защищены.</ImageHint>
+                </div>
+              </details>
+            </template>
+            <p v-else class="meta">Перо нарисует только внешний контур по вашим точкам.</p>
           </figure>
         </div>
       </template>
@@ -322,54 +333,74 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast,smooth,
 .photo-dialog .welcome-head{flex:none}
 .photo-dialog .file-row{margin-top:6px}
 
-.file-row,.label-tools,.result,.result strong{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.file-row,.label-tools{margin-top:10px}
+h2{margin-right:auto}
+.file-row,.result,.result strong,.photo-tools,.parameter,.option,figcaption,.frames,.frames li{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .file-row .image-file{flex:1;min-width:160px}
-.routing{margin-top:14px;font-size:.9rem;border-top:1px solid var(--line);padding-top:10px}
-.routing .photo-tools{margin-top:6px}
-.routing .photo-tools button{min-height:32px;font-size:.8rem;padding:5px 9px;border-radius:8px}
-.routing p{margin:7px 0}
-.bridge-key{margin:10px 0 0;font-size:.85rem}
-.bridge-key::after{content:'';height:3px;width:20px;background:#e34816;border-radius:3px}
-.route-warning{padding:8px;background:var(--tint);border-radius:8px;color:var(--text)}
-.options-grid,.trace-checks{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.options-grid .check,.trace-checks .check{margin:0;font-size:.85rem;line-height:1.35}
-.photo-dialog .trace-checks{display:grid;margin-block:10px}
+.image-file.loaded{display:flex;justify-content:space-between;align-items:center;text-align:left;padding:7px 12px}
+.image-file strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.image-file span{flex:none}
+.clipboard-button{font-size:.83rem}
+.photo-tools{gap:6px}
+.photo-tools>button:not(.hint){display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:33px;padding:5px 10px;color:var(--muted);font-size:.82rem;font-weight:600;border-radius:9px;border:1px solid var(--line)}
+.photo-tools>button:not(.hint):is([aria-pressed=true],:hover:enabled),.frames button:is([aria-pressed=true],:hover){color:var(--accent);background:var(--tint);border-color:var(--accent)}
+.photo-tools>.danger-btn:not(.hint){color:var(--danger,#e55c5c)}
+.photo-tools.modes{margin-top:12px}
+.photo-tools.modes button:not(.hint){border-radius:20px;padding-inline:14px}
+.photo-tools.zoom{gap:3px;margin-left:auto}
+.photo-tools.zoom button:not(.hint){min-height:28px;padding:3px 8px;font-variant-numeric:tabular-nums}
+.zoom .hint{margin-left:5px}
+figcaption{min-height:29px;justify-content:space-between}
+.photo-dialog .image-comparison{margin:8px 0;gap:18px;align-items:start}
+.photo-dialog .image-stage{height:clamp(165px,34vh,390px);padding:4px}
+.image-stage svg[aria-label="Фото для выделения"]{cursor:crosshair;touch-action:none}
+.image-stage svg.pan[aria-label]{cursor:grab}
+.image-stage svg.pan[aria-label]:active{cursor:grabbing}
+.label{--mark:#079b6e}
+.exclude{--mark:#ea4347}
+.area,.selection-line{--mark:#3688f5}
+.selection-line,rect{stroke:var(--mark);stroke-width:2;vector-effect:non-scaling-stroke}
+rect{fill:var(--mark);fill-opacity:.22}
+.active rect{stroke-width:3;fill-opacity:.4}
+text{fill:var(--mark);font-weight:bold;stroke:white;stroke-width:3;paint-order:stroke}
+i{border-radius:3px;border:2px solid var(--mark);width:12px;height:12px}
+.outline-point{fill:#3688f5;stroke:#142437;stroke-width:1;vector-effect:non-scaling-stroke}
+.first-point{fill:white}
+.area-tools,.actions,.parameter,.meta{margin-top:10px}
+.actions .undo{margin-left:auto}
+.frames{padding:0;list-style:none;margin:9px 0 0;gap:5px;max-height:110px;overflow:auto}
+.frames li{border:1px solid var(--mark);border-radius:8px;gap:0;overflow:hidden}
+.frames button{padding:5px 8px;font-size:.8rem;color:var(--text)}
+.frames li button+button{color:var(--danger,#eb5656);font-size:1rem;line-height:1}
+.frames li button+button:hover{background:#e63a4222}
+.parameter{font-size:.88rem;font-weight:600}
+.parameter output{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--accent)}
+.routes{margin-top:6px}
+.experiment{margin-top:9px;border-radius:10px;border:1px solid #d9a022;background:#ffbf001c;padding:9px 12px;font-size:.83rem;line-height:1.4}
+.experiment strong{color:light-dark(#795200,#ffda65)}
+.experiment p{margin:3px 0 0}
+.line-options{margin:12px 0 6px;border-top:1px solid var(--line);padding-top:10px;font-size:.88rem}
+.line-options summary{cursor:pointer;font-weight:600}
+.option{margin-top:9px;justify-content:space-between;flex-wrap:nowrap}
+.option label,.bridge-key{margin:0;font-size:.84rem}
+.bridge-key::after{content:'';height:3px;width:16px;background:#e34816;border-radius:3px}
 .result{font-size:.85rem;margin-right:auto;color:var(--muted);gap:4px 12px}
 .result strong{color:var(--accent);font-size:.95rem;font-variant-numeric:tabular-nums}
 .result small{font-size:.8rem}
-.photo-dialog footer{border-top:1px solid var(--line)}
-@media(max-width:740px){.options-grid,.trace-checks{grid-template-columns:1fr}}
-
-.clipboard-button {margin-top:5px}
-.image-file.loaded {display:flex;justify-content:space-between;gap:8px;align-items:center;text-align:left;padding:8px 12px}
-.photo-tools,.area-actions,.trace-checks {display:flex;gap:6px;align-items:center;flex-wrap:wrap}
-.photo-tools {margin-top:12px}
-.photo-tools button {border:1px solid var(--line);border-radius:18px;min-height:38px;padding:5px 11px;color:var(--muted);font-size:.86rem;font-weight:620}
-.photo-tools button[aria-pressed=true] {color:var(--accent);border-color:var(--accent);background:var(--tint)}
-.photo-dialog .image-stage {height:clamp(155px,32vh,365px);padding:5px}
-.photo-dialog .image-comparison {align-items:start}
-.selecting {cursor:crosshair;touch-action:none}
-.selection-line {stroke:#f8da73;stroke-width:2;vector-effect:non-scaling-stroke}
-.outline-point {fill:#f8da73;stroke:#33280f;stroke-width:1;vector-effect:non-scaling-stroke}
-.first-point {fill:white}
-.area-tools,.area-actions,.photo-dialog .range-label,.photo-note {margin-top:9px}
-.area-tools+.meta {margin-top:7px}
-
-.photo-dialog footer {flex:none;margin-top:4px;padding-top:8px;background:var(--surface)}
+.photo-dialog footer{flex:none;border-top:1px solid var(--line);margin-top:4px;padding-top:8px}
 @media(min-width:800px) and (max-height:780px){
   .photo-dialog .image-stage{height:clamp(155px,29vh,225px)}
-  .photo-dialog .image-comparison,.photo-dialog .photo-tools,.photo-dialog .routing {margin-block:6px}
-  .photo-dialog .routing{padding-top:5px}
-  .photo-dialog .photo-tools button{min-height:30px;padding-block:4px}
-  .photo-dialog .range-label,.photo-dialog .label-tools{margin-top:5px}
-  .photo-dialog .trace-checks{margin-block:6px}
-  .photo-dialog .file-row{margin-top:2px}
+  .photo-dialog .photo-tools.modes,.parameter,.area-tools,.actions{margin-top:6px}
 }
-@media(max-width:620px) {
-  .photo-dialog .image-comparison {grid-template-columns:1fr}
+@media(max-width:740px){
+  .photo-dialog .image-comparison{grid-template-columns:1fr}
   .photo-dialog footer{flex-wrap:wrap;justify-content:end}
   .result{width:100%}
-  .photo-dialog .image-stage {height:clamp(155px,34vh,270px)}
+  .photo-dialog .image-stage{height:clamp(155px,34vh,270px)}
+  .photo-dialog .welcome-head{display:grid;grid-template-columns:1fr auto;gap:2px}
+  .welcome-head .dismiss{grid-area:1/2}
+  .welcome-head .guide{margin-left:0;justify-self:start}
+  .photo-tools.modes button:not(.hint){padding-inline:8px}
+  .photo-tools .undo:not(.hint){margin-left:0}
+  .result small{font-size:.75rem}
 }
 </style>

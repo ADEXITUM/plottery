@@ -41,7 +41,8 @@ function crossings(points:PenPoint[],y:number) {
   return result.sort((a,b)=>a-b)
 }
 
-export function preparePhoto(image:GrayImage,region:ImageRegion,mode:'ink'|'edges',invert=false):GrayImage {
+export interface PreparedPhoto extends GrayImage {visible?:Uint8Array}
+export function preparePhoto(image:GrayImage,region:ImageRegion,mode:'ink'|'edges',invert=false,excluded:CropRect[]=[]):PreparedPhoto {
   const area=region.kind==='crop'?region.rect:{x:0,y:0,width:image.width,height:image.height}
   const x0=Math.max(0,Math.floor(area.x)),y0=Math.max(0,Math.floor(area.y))
   const width=Math.min(image.width,Math.ceil(area.x+area.width))-x0
@@ -54,18 +55,25 @@ export function preparePhoto(image:GrayImage,region:ImageRegion,mode:'ink'|'edge
   }
   if(invert&&mode==='ink')for(let i=0;i<gray.length;i++)gray[i]=255-gray[i]
   const prepared=mode==='edges'?photoEdges({width,height,gray}):gray
+  if(region.kind!=='outline'&&!excluded.length)return {width,height,gray:prepared}
+  const visible=new Uint8Array(prepared.length)
   if(region.kind==='outline'){
-    const masked=new Uint8Array(prepared.length).fill(255)
     for(let y=0;y<height;y++){
       const limits=crossings(region.points,y+.5)
       for(let i=0;i+1<limits.length;i+=2){
         const left=Math.max(0,Math.ceil(limits[i]-.5)),right=Math.min(width,Math.ceil(limits[i+1]-.5))
-        if(right>left)masked.set(prepared.subarray(y*width+left,y*width+right),y*width+left)
+        if(right>left)visible.fill(1,y*width+left,y*width+right)
       }
     }
-    return {width,height,gray:masked}
+  }else visible.fill(1)
+  for(const box of excluded){
+    const left=Math.max(0,box.x-x0),right=Math.min(width,box.x+box.width-x0)
+    if(left>=right)continue
+    for(let y=Math.max(0,box.y-y0);y<Math.min(height,box.y+box.height-y0);y++)
+      visible.fill(0,y*width+left,y*width+right)
   }
-  return {width,height,gray:prepared}
+  for(let i=0;i<visible.length;i++)if(!visible[i])prepared[i]=255
+  return {width,height,gray:prepared,visible}
 }
 
 export function silhouette(points:PenPoint[]):TracePreview {

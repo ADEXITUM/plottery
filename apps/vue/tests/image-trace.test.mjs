@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {traceImage,initialThreshold} from '../src/editor/image/trace.ts'
 import {cropBetween,preparePhoto,silhouette} from '../src/editor/image/photo.ts'
+import {tracePhoto} from '../src/editor/image/process.ts'
 import {traceLabels,crossesBox} from '../src/editor/image/labels.ts'
 import {estimateSeconds,approximate,duration} from '../src/plotter/timing.ts'
 import {routeImageStrokes,joinNearby,groupStrokes} from '../src/rendering/image-strokes.ts'
@@ -198,4 +199,40 @@ test('estimated print time charges for each lift, length, speed, and long travel
   assert.equal(estimateSeconds([],'fast'),0)
   assert.equal(duration(214),'3 мин 34 с')
   assert.equal(approximate(214),'≈ 3 мин 30 с')
+})
+
+test('protected strokes keep their source coordinates inside a crop or outline and respect erasure',()=>{
+  const label={x:4,y:4,width:28,height:24,image:image(84,72,(x,y)=>y===25&&x<76)}
+  const rect={x:12,y:8,width:64,height:34}
+  const outline={kind:'outline',points:[[12,8],[76,8],[76,42],[12,42]]}
+  for(const region of [{kind:'crop',rect},outline])for(const mode of ['ink','edges']){
+    const result=tracePhoto({
+      image:image(80,50,(x,y)=>y===32&&x>35),options:{threshold:150,clean:true,smooth:true},
+      mode,region,labels:[label],excluded:[{x:19,y:8,width:4,height:30}],
+      invert:false,fast:true,gap:16,labelLevel:0,strategy:'single',
+    })
+    const [dx,dy]=result.offset
+    const text=result.drawing.strokes.filter(line=>line[0][1]+dy<18)
+    assert.equal(text.length,2)
+    for(const line of text){
+      assert.ok(line.every(([x,y])=>x+dx>=11.5&&x+dx<30&&Math.abs(y+dy-12)<.5))
+      assert.ok(line.every(([x])=>x+dx<19)||line.every(([x])=>x+dx>=22.5))
+    }
+  }
+})
+
+test('no route reconnects ink through an excluded strip or a concave boundary',()=>{
+  const notch={kind:'outline',points:[[0,0],[30,0],[30,34],[48,34],[48,0],[79,0],[79,49],[0,49]]}
+  for(const strategy of ['nearby','groups','single'])for(const region of [notch,{kind:'all'}]){
+    const result=tracePhoto({
+      image:image(80,50,(x,y)=>y===15||y===20),options:{threshold:150,clean:true,smooth:true},
+      mode:'ink',region,labels:[],excluded:region===notch?[]:[{x:30,y:0,width:18,height:50}],
+      invert:false,fast:false,gap:30,labelLevel:0,strategy,
+    })
+    const dx=result.offset[0]
+    assert.ok(result.drawing.strokes.length>=2)
+    for(const line of result.drawing.strokes){
+      assert.ok(line.every(([x])=>x+dx<30)||line.every(([x])=>x+dx>=48))
+    }
+  }
 })

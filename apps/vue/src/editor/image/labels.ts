@@ -1,23 +1,28 @@
 import type {PenPoint} from '../../data/model'
-import type {CropRect} from './photo'
+import type {CropRect,PreparedPhoto} from './photo'
 import {initialThreshold,traceImage,type GrayImage} from './trace.ts'
 
 export interface LabelRegion extends CropRect {image:GrayImage}
 
 // A box is a separate high-resolution pass, including dots and short branches.
 // Return to preview coordinates before the common stroke/vertex budget.
-export function traceLabels(base:GrayImage,boxes:LabelRegion[],invert:boolean,adjustment:number){
+export function traceLabels(base:PreparedPhoto,boxes:LabelRegion[],invert:boolean,adjustment:number){
   const preserve=new Uint8Array(base.gray.length),labelLines:PenPoint[][]=[]
   for(const {x,y,width,height,image} of boxes){
     const sx=width/image.width,sy=height/image.height
-    const gray=invert?image.gray.map(g=>255-g):image.gray
+    const gray=invert?image.gray.map(g=>255-g):image.gray.slice()
+    // Label boxes use source coordinates translated into the crop. A partial
+    // overlap must never wrap a negative column onto the preceding row.
+    if(x>=base.width||y>=base.height||x+width<=0||y+height<=0)continue
     // Resampling thin diagonals leaves grey pixels bridging the two stems of
     // letters like И. A small bias keeps them below the threshold by default.
     const cut=Math.max(1,Math.min(245,initialThreshold(gray)+15+adjustment))
     let ink=0
     for(let i=0;i<gray.length;i++){
       const col=x+Math.floor(i%image.width*sx),row=y+Math.floor(Math.floor(i/image.width)*sy)
-      if(preserve[row*base.width+col])gray[i]=255
+      const index=row*base.width+col
+      if(col<0||row<0||col>=base.width||row>=base.height||preserve[index]||
+        (base.visible&&!base.visible[index]))gray[i]=255
       if(gray[i]<=cut)ink++
     }
     if(!ink||ink>gray.length*.78)continue
@@ -27,10 +32,10 @@ export function traceLabels(base:GrayImage,boxes:LabelRegion[],invert:boolean,ad
         x+(u+offset[0]+.5)*sx-.5,y+(v+offset[1]+.5)*sy-.5,
       ]))
     }
-    for(let row=y;row<y+height;row++){
-      const start=row*base.width+x
-      preserve.fill(1,start,start+width)
-      base.gray.fill(255,start,start+width)
+    for(let row=Math.max(0,y);row<Math.min(y+height,base.height);row++){
+      const start=row*base.width+Math.max(0,x),end=row*base.width+Math.min(x+width,base.width)
+      preserve.fill(1,start,end)
+      base.gray.fill(255,start,end)
     }
   }
   return {preserve,labelLines}
