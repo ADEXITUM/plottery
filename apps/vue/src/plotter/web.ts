@@ -171,7 +171,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
   function call<T>(method:'Connect'|Exclude<keyof PlotterCommands,'connectUSB'|'connectSimulator'|'Status'>,...args:unknown[]){
     return new Promise<T>((resolve,reject)=>{
       if(!worker)return reject(Error('Подключите плоттер'))
-      if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed'].includes(method)){
+      if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed','PrintSpread'].includes(method)){
         usb.moving=true
         usb.lastActivity=Date.now()
         markMotion(true)
@@ -188,6 +188,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     ProbePaperContact:(raw,n)=>call('ProbePaperContact',raw,n),
     SavePaperContact:(port,face,n)=>call('SavePaperContact',port,face,n),
     CheckStart:job=>call('CheckStart',job),
+    PrintSpread:(left,right,speed)=>call('PrintSpread',left,right,speed),
     PrintPageAtSpeed:(job,speed)=>call('PrintPageAtSpeed',job,speed),
     AcknowledgePage:run=>call('AcknowledgePage',run-offset),
     SetPaused:(run,pause)=>call('SetPaused',run-offset,pause),Stop:()=>call('Stop'),

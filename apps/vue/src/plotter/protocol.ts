@@ -6,6 +6,7 @@ export interface PlotterStatus {
   bound: boolean
   down: boolean
   run: number
+  spread?: {leftDigest:string;rightDigest:string;leftPage:number;leftParked:boolean;leftSeconds:number}
   simulated: boolean
   operationLog: string
   returning: boolean
@@ -37,6 +38,7 @@ export interface PlotterCommands {
   Manual(request: string): Promise<void>
   PaperContact(port: string, face: string): Promise<number>
   Park(edge: string, depth: number): Promise<void>
+  PrintSpread(left:string,right:string,speed:'standard'|'fast'):Promise<void>
   PrintPageAtSpeed(job: string, speed: 'standard' | 'fast'): Promise<void>
   ProbePaperContact(probe: string, distance: number): Promise<void>
   ProbePenLift(lift: number): Promise<void>

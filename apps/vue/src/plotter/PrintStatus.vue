@@ -13,6 +13,10 @@ const totalTime=computed(()=>{
   const t=series?.value
   return t&&t.count>1&&t.run===s.value?.run?duration(t.seconds):''
 })
+const canPause=computed(()=>{
+  const p=s.value
+  return p?.busy&&p.phase==='print'&&(p.paused||(!p.returning&&p.strokes!==1)||(p.spread?.leftPage&&!p.spread.leftParked))
+})
 const failed=computed(()=>!!bridgeError.value||s.value?.phase==='error')
 const finished=computed(()=>s.value?.phase==='print'&&!s.value.busy)
 const stopped=computed(()=>['stopped','previewStopped','parkStopped','liftStopped','contactStopped'].includes(s.value?.phase??''))
@@ -40,8 +44,7 @@ async function pause(){
   pauseError.value=''
   try{await commands?.SetPaused(s.value.run,!s.value.paused)}catch(e){pauseError.value=String(e)}
 }
-// Count acknowledged moves even inside a continuous contour. Older bridges
-// only expose completed stroke counts. Only parking confirms completion.
+// Count acknowledged moves even inside a continuous contour. Only parking confirms completion.
 const progress=computed(()=>{
   const p=s.value
   return p?.totalMoves?{value:p.acceptedMoves,max:p.totalMoves}:{value:p?.sent??0,max:p?.strokes??0}
@@ -57,6 +60,7 @@ async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=Stri
 </script>
 <template>
   <section v-if="visible" class="print-status" :class="{compact:props.compact,problem:failed}" aria-label="Состояние плоттера">
+    <p v-if="s?.spread?.leftPage&&!compact" class="meta">Разворот {{s.spread.leftPage}}–{{s.spread.leftPage+1}} · {{s.spread.leftParked?'левая готова':'сначала левая страница'}}</p>
     <template v-if="compact && s && s.phase==='print'&&!failed">
       <div class="mini">
         <button class="mini-title" aria-label="Вернуться к печати" title="Вернуться к печати" @click="emit('resume')">
@@ -65,11 +69,11 @@ async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=Stri
             <strong role="status">{{finished||s.returning||s.paused||s.pausePending?title:'Стр. '+s.page+' из '+s.pages+' · '+percent+'%'}}</strong>
             <small v-if="finished">{{totalTime?'Серия за '+totalTime:'Готово за '+duration(s.elapsedSeconds)}} · Открыть</small>
             <small v-else-if="s.paused">Не сдвигайте лист и ручку</small>
-            <small v-else-if="s.strokes===1&&!s.returning&&!eta">Один штрих · без паузы</small>
+            <small v-else-if="s.strokes===1&&!s.returning&&!canPause&&!eta">Один штрих · без паузы</small>
             <small v-else>{{eta?'Ещё ≈ '+eta:duration(s.elapsedSeconds)+' с начала'}}</small>
           </span>
         </button>
-        <button v-if="s.busy&&!s.returning&&s.strokes!==1" class="mini-action" :disabled="s.pausePending" :aria-label="s.paused?'Продолжить':'Пауза'" :title="s.paused?'Продолжить':'Пауза'" @click="pause">
+        <button v-if="canPause" class="mini-action" :disabled="s.pausePending" :aria-label="s.paused?'Продолжить':'Пауза'" :title="s.paused?'Продолжить':'Пауза'" @click="pause">
           <Icon :name="s.paused?'play':'pause'"/>
         </button>
         <button v-if="s.busy" class="mini-action danger-btn" aria-label="Остановить" title="Остановить печать" @click="stop"><Icon name="stop"/></button>
@@ -84,15 +88,16 @@ async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=Stri
     </template>
     <template v-else>
     <div class="status-heading"><strong role="status">{{title}}</strong>
-      <button v-if="s?.busy&&s.phase==='print'&&!s.returning&&s.strokes!==1" class="quiet" :disabled="s.pausePending" @click="pause">{{s.paused?'Продолжить':'Пауза'}}</button>
+      <button v-if="canPause&&s" class="quiet" :disabled="s.pausePending" @click="pause">{{s.paused?'Продолжить':'Пауза'}}</button>
       <button v-if="s?.busy&&['park','preview','print','lift','contact','stopping'].includes(s.phase)" class="danger-btn stop-print" :disabled="s.phase==='stopping'" @click="stop">Остановить</button>
       <button v-else-if="compact&&!s?.busy" class="dismiss" aria-label="Скрыть сообщение плоттера" @click="dismiss">×</button>
     </div>
     <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="progress.value" :max="progress.max" aria-label="Передача задания"/>
     <template v-if="s?.busy&&s.phase==='print'">
-      <p v-if="s.paused">Продолжение со следующего штриха. Сохраните положение бумаги и ручки. Для замены ручки остановите печать и заново проверьте касание.</p>
+      <p v-if="s.paused&&s.returning&&s.spread?.leftParked">Левая готова. После продолжения начнётся правая страница.</p>
+      <p v-else-if="s.paused">Продолжение со следующего штриха. Сохраните положение бумаги и ручки. Для замены ручки остановите печать и заново проверьте касание.</p>
       <p v-else-if="!s.returning&&s.strokes">Передано {{percent}}% · {{eta?'Осталось примерно '+eta:'Уточняем время страницы…'}}</p>
-      <p v-if="s.strokes===1&&!s.returning" class="meta">Один непрерывный штрих. Пауза возможна только между штрихами.</p>
+      <p v-if="s.strokes===1&&!s.returning&&!canPause" class="meta">Один непрерывный штрих. Пауза возможна только между штрихами.</p>
       <p v-if="pauseError" role="alert">{{pauseError}}</p>
     </template>
     <p v-if="finished&&s" class="elapsed"><Icon name="clock"/> Страница напечатана за {{duration(s.elapsedSeconds)}}</p>

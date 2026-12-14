@@ -68,7 +68,7 @@ async function decode(file:Blob){
   }
   for(const item of index.prints){
     if(!Number.isSafeInteger(item.page)||!Number.isSafeInteger(item.pages)||item.page<1||item.page>item.pages||
-      typeof item.simulated!=='boolean'||!/^([0-9a-f]{64})$/.test(item.digest))throw invalid()
+      typeof item.simulated!=='boolean'||(item.incomplete!==undefined&&typeof item.incomplete!=='boolean')||!/^([0-9a-f]{64})$/.test(item.digest))throw invalid()
   }
   const originals:Original[]=[]
   for(const {id,name,size,type} of index.originals){

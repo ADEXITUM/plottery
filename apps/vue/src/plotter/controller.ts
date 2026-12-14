@@ -26,8 +26,10 @@ export function acceptStatus(next:PlotterStatus) {
       if(!last.busy&&next.busy)return
       if(last.phase==='stopping'&&next.busy&&next.phase!=='stopping')return
       if(last.phase==='error'&&!last.port&&next.port)return
-      if(next.busy&&next.phase==='print'&&(next.sent<last.sent||next.acceptedMoves<last.acceptedMoves))return
-      if(next.busy&&next.phase==='print'&&last.returning&&!next.returning)return
+      if(last.spread?.leftParked&&(!next.spread?.leftParked||next.page<last.page))return
+      const nextSide=next.spread?.leftParked&&next.page===next.spread.leftPage+1&&last.page!==next.page
+      if(!nextSide&&next.busy&&next.phase==='print'&&(next.sent<last.sent||next.acceptedMoves<last.acceptedMoves))return
+      if(!nextSide&&next.busy&&next.phase==='print'&&last.returning&&!next.returning)return
     }
   }
   plotter.value=next

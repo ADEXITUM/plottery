@@ -176,7 +176,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
           <div class="entry-text"><strong>{{title(item)}}</strong>
             <small>Страница {{item.page}} из {{item.pages}} · <template v-if="item.elapsedSeconds">{{Math.floor(item.elapsedSeconds/60)}} мин {{item.elapsedSeconds%60}} с · </template>{{date.format(new Date(item.updatedAt))}}</small>
           </div>
-          <span class="print-kind" :class="{simulated:item.simulated}">{{item.simulated?'Симуляция':'Напечатано'}}</span>
+          <span class="print-kind" :class="{simulated:item.simulated,incomplete:item.incomplete}">{{item.incomplete?'Не завершена':item.simulated?'Симуляция':'Напечатано'}}</span>
           <button class="quiet" :disabled="busy" @click="openPrint(item)">Открыть копию</button>
         </li>
       </ul>
@@ -210,6 +210,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
 .collection-empty {display:grid;justify-items:center;gap:10px;color:var(--muted);padding:36px 18px;background:var(--surface);border:1px dashed var(--line);border-radius:14px;text-align:center}
 .collection-empty .icon {width:32px;height:32px;color:var(--accent)}
 .print-kind {padding:4px 9px;border-radius:6px;font-size:.82rem;color:var(--accent);background:var(--tint);font-weight:600}
+.print-kind.incomplete {background:var(--board);color:var(--danger,#ac4427)}
 .print-kind.simulated {background:var(--board);color:var(--muted)}
 .entry-text {margin-right:auto}
 .collection-entries {list-style:none;margin:0;padding:0;display:grid;gap:10px}

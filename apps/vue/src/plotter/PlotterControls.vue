@@ -10,13 +10,13 @@ import {printSpeed} from './print-speed'
 import {approximate,estimateSeconds} from './timing'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
-const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
+const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;rightJob?:{error?:string;raw?:string;strokes?:PenPoint[][]};strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
 const api=commands,error=ref(''),pending=ref(false)
 const width=ref(travel.width),height=ref(travel.height)
 const parkReachable=computed(()=>width.value>upperRightStop.x-upperRightPark.x&&height.value>upperRightPark.y-upperRightStop.y)
 const simulate=ref(true)
-const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
+const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast',right?:string];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
@@ -43,6 +43,20 @@ watch([()=>plotter.value?.port,()=>plotter.value?.bound,liftReady,()=>props.pape
 const contactOpen=ref(false),contact=ref<number|undefined>(),savedContact=ref<number>(),contactNote=ref('')
 const estimate=computed(()=>props.strokes&&approximate(estimateSeconds(props.strokes,printSpeed.value,1,savedContact.value||5)))
 const canSetContact=computed(()=>!!plotter.value?.port&&!plotter.value.simulated&&plotter.value.bound&&liftReady.value)
+const rightContact=ref<number>()
+const spreadEstimate=computed(()=>props.strokes&&props.rightJob?.strokes&&approximate(
+  estimateSeconds(props.strokes,printSpeed.value,1,savedContact.value||2)+
+  estimateSeconds(props.rightJob.strokes,printSpeed.value,1,rightContact.value||2)))
+watch([()=>!!props.rightJob,()=>plotter.value?.port,canSetContact,()=>plotter.value?.busy,savedContact],async([pair,port,available,moving],_,onCleanup)=>{
+  rightContact.value=undefined
+  if(!pair||!port||!available||moving)return
+  let current=true
+  onCleanup(()=>{current=false})
+  try{
+    const value=await api.PaperContact(port,'upper')
+    if(current)rightContact.value=value
+  }catch(e){if(current)error.value=String(e)}
+},{immediate:true})
 const waitingContact=computed(()=>canSetContact.value&&savedContact.value===undefined)
 const needsContact=computed(()=>canSetContact.value&&savedContact.value===0)
 const showContact=computed(()=>canSetContact.value&&!finished.value&&(contactOpen.value||
@@ -115,12 +129,17 @@ function nextPage(){
   dismissedPlotterRun.value=plotter.value?.run
   emit('next')
 }
-function printPage(event:MouseEvent){
+function printPage(event:MouseEvent,pair=false){
+  const right=pair?props.rightJob?.raw:undefined
+  if(pair&&(!right||(!plotter.value?.simulated&&!rightContact.value)))return
   if(props.printHeld||event.detail>1||!props.paperReady||!props.ready||!liftReady.value||waitingContact.value||needsContact.value)return
   return run(async()=>{
     const job=props.makeJob(),speed=printSpeed.value
-    emit('requested',job,speed)
-    try {await api.PrintPageAtSpeed(job,speed)}
+    emit('requested',job,speed,right)
+    try {
+      if(right)await api.PrintSpread(job,right,speed)
+      else await api.PrintPageAtSpeed(job,speed)
+    }
     catch(error) {emit('rejected');throw error}
     emit('started')
   })
@@ -226,6 +245,14 @@ function preventHeldActivation(event:KeyboardEvent){
           <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>
           <button v-else class="text-action" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="run(()=>api.CheckStart(makeJob()))">Подвести к началу без касания</button>
         </div>
+        <div v-if="rightJob&&!showContact" class="print-actions spread-option">
+          <p v-if="rightJob.error" role="alert">Правая страница {{page+1}} · {{rightJob.error}}</p>
+          <p v-else-if="canSetContact&&!rightContact">Для разворота сначала выберите страницу {{page+1}}, проверьте касание справа и вернитесь к странице {{page}}.</p>
+          <template v-else>
+            <p><template v-if="canSetContact">Пробный режим. </template>Страницы {{page}} и {{page+1}} · {{spreadEstimate}}. После парковки слева плоттер сам начнёт справа. Не сдвигайте тетрадь.</p>
+            <button class="quiet" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage($event,true)">Печатать разворот</button>
+          </template>
+        </div>
         <details class="speed-options">
           <summary>Скорость · {{printSpeed==='fast'?'быстрая':'обычная'}}</summary>
           <div class="field"><label for="print-speed">Скорость печати</label><select id="print-speed" v-model="printSpeed" :disabled="busy">
@@ -263,6 +290,7 @@ function preventHeldActivation(event:KeyboardEvent){
 </template>
 <style scoped>
 .device-workflow,.workflow-main,.print-actions,.device-menu,.contact-form{display:grid;min-width:0;align-content:start}
+.spread-option{border-top:1px solid var(--line);padding-top:.6rem}
 .contact-form{gap:.65rem}
 .device-workflow{gap:1.15rem}
 .workflow-main{gap:1rem}

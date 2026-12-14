@@ -23,14 +23,16 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   const localPrinting=shallowRef<{id:LetterDocument['id'];before:number;page:number}>()
   const printLocked=computed(()=>bedOpen.value&&!!localPrinting.value&&localPrinting.value.id===doc.id)
   let requestedPrintRecords=''
-  function requestCurrentPrint(job:string,speed:'standard'|'fast') {
+  function requestCurrentPrint(job:string,speed:'standard'|'fast',right?:string) {
     localPrinting.value={id:doc.id,before:plotter.value?.run??0,page:indexNow()+1}
     requestedPrintRecords=JSON.stringify(store.state)
-    void trackPrint(job,speed)
+    void trackPrint(job,speed,store.state,right)
   }
   watch(plotter,status=>{
     const job=localPrinting.value
-    if(job&&status&&status.run>job.before&&!status.busy)localPrinting.value=undefined
+    if(!job||!status||status.run<=job.before)return
+    if(!status.busy)localPrinting.value=undefined
+    else if(status.spread?.leftParked&&status.page!==job.page)localPrinting.value={...job,page:status.page}
   },{flush:'sync'})
   const printedEditorRecords=shallowRef('')
   function rememberPrint(source?:Records){

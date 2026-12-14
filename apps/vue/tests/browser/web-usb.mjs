@@ -61,7 +61,7 @@ async function connections(){
   await choose(a)
   await button(a,'Запомнить положение').waitFor()
   await a.getByText(/крайнее правое верхнее положение/).waitFor()
-  assert.doesNotMatch(await a.locator('.workflow-main').innerText(),/X\d|Y\d|мм/)
+  assert.doesNotMatch(await a.locator('.bed-dialog').innerText(),/X\d|Y\d|мм/)
   assert.ok((await writes(a)).every(x=>!x.startsWith('G')))
   const b=await wizard(a.context())
   await b.setViewportSize({width:360,height:790})
@@ -123,6 +123,57 @@ async function contact(p,distance){
   await click(p,'Сохранить касание')
   await click(p,'Подвести к началу без касания')
   await p.getByText('Ручка поднята над первым штрихом.').waitFor()
+}
+
+async function spread(dropRight=false){
+  const p=await calibrated('series')
+  p.setDefaultTimeout(25000)
+  await p.getByText(/проверьте касание справа/).waitFor()
+  assert.equal(await button(p,'Печатать разворот').count(),0)
+  const select=p.getByLabel('Печатать со страницы')
+  await select.selectOption('1')
+  await click(p,'К укладке бумаги')
+  await click(p,'Тетрадь уложена')
+  await contact(p,'1.2')
+  await select.selectOption('0')
+  await click(p,'К укладке бумаги')
+  await click(p,'Тетрадь уложена')
+  const start=(await writes(p)).length
+  if(dropRight)await mode(p,{dropRight:true})
+  await click(p,'Печатать разворот')
+  if(dropRight){
+    await p.waitForFunction(()=>window.trial.closed)
+    await p.keyboard.press('Escape')
+    await click(p,'Мои документы')
+    await click(p,'История печати')
+    await p.getByText('Не завершена',{exact:true}).waitFor()
+    const copies=p.locator('li.entry')
+    assert.equal(await copies.count(),2)
+    assert.match(await copies.filter({hasText:'Напечатано'}).innerText(),/Страница 1 из 3/)
+    const right=copies.filter({hasText:'Не завершена'})
+    assert.match(await right.innerText(),/Страница 2 из 3/)
+    await right.getByRole('button',{name:'Открыть копию'}).click()
+    await click(p,'Печать')
+    await click(p,'Только страницу 2')
+    await click(p,'Подключить симулятор')
+    await click(p,'Тетрадь уложена')
+    await click(p,'Напечатать страницу 2')
+    await button(p,'Готово').waitFor()
+    await p.context().close()
+    console.log('USB interruption on right preserved left and allowed explicit right-only SIM retry')
+    return
+  }
+  await button(p,'Лист перевёрнут · к странице 3').waitFor()
+  assert.equal(await select.inputValue(),'1')
+  const commands=(await writes(p)).slice(start)
+  const depths=commands.map(line=>line.match(/Z(1(?:\.\d+)?)(?: |$)/)?.[1]).filter(Boolean).map(Number)
+  assert.deepEqual([...new Set(depths)],[1,1.2])
+  assert.equal(depths.lastIndexOf(1)+1,depths.indexOf(1.2))
+  await click(p,'История печати')
+  await button(p,'Открыть копию').nth(1).waitFor()
+  assert.equal(await button(p,'Открыть копию').count(),2)
+  await p.context().close()
+  console.log('USB spread with two depths and two history records passed')
 }
 
 async function longRun(sample){
@@ -222,7 +273,7 @@ async function interrupt(kind){
   console.log(kind,'no restart or false success')
 }
 try{
-  await Promise.all(['series','rings','waves'].map(longRun))
+  await Promise.all([spread(),spread(true),...['series','rings','waves'].map(longRun)])
   await Promise.all(['reload','freeze','sleep'].map(interrupt))
   const [normal,resumed]=await Promise.all(['happy','pause','stop','fail','disconnect','badPark'].map(printing))
   assert.deepEqual(resumed,normal)

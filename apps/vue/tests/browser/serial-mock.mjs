@@ -28,7 +28,7 @@ export function serialMock() {
         if (!/^G(21 G90 G94 G)?1 /.test(line)) throw Error('Unexpected command ' + line)
         if(t.slow)await new Promise(resolve=>setTimeout(resolve,14))
         if (t.fail) throw Error('write failed')
-        if (t.disconnect) return incoming.error(Error('unplugged'))
+        if (t.disconnect || (t.dropRight && line.includes("Z1.2"))) return incoming.error(Error('unplugged'))
         for (const [, axis, value] of line.matchAll(/([XYZ])(-?[\d.]+)/g)) position[axis] = Number(value)
         if (t.badPark && position.X === -13 && position.Y === 8) {
           t.missedPark = true

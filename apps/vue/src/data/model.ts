@@ -77,7 +77,7 @@ export interface DocumentCopy {
   id:string; updatedAt:string; records:Records
 }
 export interface PrintCopy extends DocumentCopy {
-  page:number; pages:number; elapsedSeconds?:number; simulated:boolean; digest:string; speed:'standard'|'fast'
+  incomplete?:boolean; page:number; pages:number; elapsedSeconds?:number; simulated:boolean; digest:string; speed:'standard'|'fast'
 }
 export interface Library {
   hands:SavedHand

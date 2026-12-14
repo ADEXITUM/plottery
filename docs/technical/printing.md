@@ -88,7 +88,8 @@ sequenceDiagram
     G->>P: Проверка привязки, калибровки и пути
     G->>P: Подход к первому штриху
     P-->>G: Передача штрихов и подтверждение подъёма
-    G-->>UI: returning через plotter:status
+    G-->>W: returning
+    W-->>UI: Обновление статуса
     G->>P: Возврат и проверка Idle в парковке
     alt Успех
         G-->>UI: phase print, busy false, turnPage

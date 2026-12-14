@@ -70,3 +70,31 @@ test('only a matching completed page archives the original snapshot, once',async
   plotter.value={...done,run:12,page:3,singlePage:true}
   assert.equal(series.value,undefined)
 })
+
+test('spread selection requires a lower page and its neighbour outside single-page mode',async()=>{
+  const {canPrintSpread}=await vite.ssrLoadModule('/src/plotter/spread.ts')
+  for(const face of ['upper','upright-left','upright-right',undefined])assert.equal(canPrintSpread(face,1,3),false)
+  assert.equal(canPrintSpread('lower',3,3),false)
+  assert.equal(canPrintSpread('lower',1,3,true),false)
+  assert.equal(canPrintSpread('lower',2,3),true)
+})
+
+test('missed spread events retain the parked left copy and only the actual right outcome',async()=>{
+  setActivePinia(createPinia())
+  const store=useStudio(),entries=[]
+  store.saveEntry=async(_,item)=>entries.push(item)
+  const {track}=usePrintArchive()
+  const leftDigest=await jobDigest('L'),rightDigest=await jobDigest('R')
+  for(const phase of ['error','stopped','print']){
+    entries.length=0
+    store.state.document.title='Original'
+    await track('L','fast',store.state,'R')
+    store.state.document.title='Edited'
+    const state={run:plotter.value.run+1,phase,busy:false,page:2,pages:3,jobDigest:rightDigest,elapsedSeconds:3,
+      spread:{leftDigest,rightDigest,leftPage:1,leftParked:true,leftSeconds:7},sent:2,strokes:2,simulated:true}
+    acceptStatus(state)
+    acceptStatus({...state})
+    assert.deepEqual(entries.map(x=>[x.digest,x.page,x.elapsedSeconds,!!x.incomplete,x.records.document.title]),
+      [[leftDigest,1,7,false,'Original'],[rightDigest,2,3,phase!=='print','Original']])
+  }
+})

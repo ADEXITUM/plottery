@@ -7,6 +7,7 @@ import {basename,saveBlob} from '../rendering/exports'
 import {paperMargins} from '../rendering/margins'
 import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,printableArea,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
 import {cornerSvg,setPlotterInk} from './bed-export'
+import {canPrintSpread} from './spread'
 import {sheetJob} from './sheet-job'
 import RulerCalibration from './RulerCalibration.vue'
 import {isA4BodyPlacement,notebookRedLineX,paperTopReach,topReach,upperRightPark,upperRightStop} from './bed'
@@ -22,7 +23,7 @@ import {plotter,jobDigest,dismissedPlotterRun} from './controller'
 import PlacementGuide from './PlacementGuide.vue'
 
 const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean;singlePage?:boolean}>()
-const emit=defineEmits<{close:[];history:[];turn:[index:number];started:[];rejected:[];requested:[job:string,speed:'standard'|'fast']}>()
+const emit=defineEmits<{close:[];history:[];turn:[index:number];started:[];rejected:[];requested:[job:string,speed:'standard'|'fast',right?:string]}>()
 const modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>(),backToPrint=ref<HTMLButtonElement>(),ink=ref<SVGGElement>(),bounds=shallowRef<Rect>()
 const tab=ref<TableTab>(props.printing?'manual':'sheet')
 const guideOpen=ref(false)
@@ -159,6 +160,7 @@ const penPosition=computed(()=>plotter.value?.bound?{x:plotter.value.x,y:plotter
 const atParking=computed(()=>plotter.value?.bound&&!plotterBusy.value&&penPosition.value.x===upperRightPark.x&&penPosition.value.y===upperRightPark.y)
 const penNote=computed(()=>!plotter.value?.bound?'Исходная точка ручки — верхний правый упор':
   plotterBusy.value?'Ручка в движении':atParking.value?'Ручка в парковке':'Текущее положение ручки')
+const deviceSetup=computed(()=>props.printing&&tab.value==='manual'&&printStep.value==='device'&&!advanced.value)
 const guidePen=computed(()=>settingReference.value&&!plotterBusy.value)
 const fieldInset=1.5
 const redLineX=computed(()=>{
@@ -275,10 +277,13 @@ async function exportPlaced() {
   catch(e){jobNotice.value=String(e)}
 }
 const jobNotice=ref('')
+function pageJob(host:SVGGElement,index:number,rect:Rect,face:typeof contactFace.value,top:number,single=false){
+  return {...sheetJob(host,profile.value,rect,face,upperRightPark,top),
+    page:{number:index+1,total:props.pages.count,single:single||undefined,side:face?undefined:pageSide.value}}
+}
 function currentJob(single=false) {
   if(!ink.value||!sheetReady.value)throw Error(problem.value||'Проверьте размещение листа.')
-  return {...sheetJob(ink.value,profile.value,paperRect.value,contactFace.value,upperRightPark,inkTop.value),
-    page:{number:props.index+1,total:props.pages.count,single:single||undefined,side:contactFace.value?undefined:pageSide.value}}
+  return pageJob(ink.value,props.index,paperRect.value,contactFace.value,inkTop.value,single)
 }
 // The preview cross and the USB request share the exact transformed stroke list.
 const dialogReady=ref(false),preparedJob=shallowRef<ReturnType<typeof currentJob>>(),jobError=ref('')
@@ -298,6 +303,33 @@ watch([preparedJob,()=>plotter.value?.jobDigest,plotterBusy],async([job,expected
     if(current)sameJob.value=digest===expected
   }catch{ /* The next start check reports invalid geometry. */ }
 },{immediate:true,flush:'post'})
+// Measure the second page in the same SVG coordinate system only for an eligible pair.
+const rightJob=computed(()=>{
+  const index=props.index+1,svg=ink.value?.ownerSVGElement
+  if(!svg||!preparedJob.value||!canPrintSpread(contactFace.value,index,props.pages.count,props.singlePage))return
+  const page=props.pages.paper(index),dimensions=size(page),at=page.bedPlacement
+  if(page.spread?.side!=='upper'||!at?.rotated||at.turn!=='left')return
+  const host=document.createElementNS('http://www.w3.org/2000/svg','g')
+  host.setAttribute('visibility','hidden')
+  host.setAttribute('transform',sheetTransform(dimensions,at))
+  svg.append(host)
+  try{
+    setPlotterInk(host,props.pages,index)
+    const error=placementProblem(inkBounds(host),dimensions,at,profile.value,page)
+    if(error)return {error}
+    const rect=onBed({x:0,y:0,...dimensions},dimensions,at)
+    const job=pageJob(host,index,rect,'upper',paperTopReach(page.format))
+    return {strokes:job.strokes,raw:JSON.stringify(job)}
+  }catch(e){return {error:e instanceof Error?e.message:String(e)}}
+  finally{host.remove()}
+})
+watch(()=>plotter.value?.page,n=>{
+  const state=plotter.value
+  if(n&&state?.spread?.leftParked&&state.spread.leftPage===props.index+1&&n===props.index+2){
+    selectedPrintStep.value='print'
+    emit('turn',n-1)
+  }
+})
 const showPaperTop=computed(()=>printWizard.value&&tab.value==='manual'&&printStep.value==='paper')
 const marker=computed(()=>{
   if(settingReference.value||calibratingPen.value)return
@@ -498,8 +530,8 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <title>{{penNote}}</title>
         <g v-if="guidePen" class="placement-label" aria-hidden="true">
           <path d="M-54 0h43m-6-4 6 4-6 4M0 45v-34m-4 6 4-6 4 6" fill="none" stroke="#17645b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
-          <rect x="-131" y="-28" width="106" height="20" rx="4" fill="#19383e"/>
-          <text x="-78" y="-14" text-anchor="middle" fill="#f0faf8" font-size="11" font-weight="600">Правый упор</text>
+          <rect x="-174" y="-28" width="149" height="20" rx="4" fill="#19383e"/>
+          <text x="-99" y="-14" text-anchor="middle" fill="#f0faf8" font-size="11" font-weight="600">Верхний правый упор</text>
         </g>
         <circle r="5.3" fill="#a3e6d9" fill-opacity=".55" stroke="#216c69" stroke-width="1" :class="{'pen-pulse':guidePen}"/>
         <circle r="1.3" fill="#163d42"/>
@@ -516,10 +548,10 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <template v-else-if="printing&&tab==='manual'">{{pageHeading}}{{pageDoc.spread?(pageDoc.spread.side==='upper'?' · сверху на столе':' · снизу на столе'):''}}</template>
       <template v-else>{{tab==='ruler'?'Крест — ноль сетки, точка — ориентир кончика':showSheet?'Сетка стола · клетка 10 мм':'210 × 300 мм · клетка 10 мм'}}</template>
       <span v-if="showSheet" class="pen-note">{{penNote}}</span>
-      <span v-if="showSheet&&unreachableOuter>.05" class="pen-note">У наружного края {{mm(unreachableOuter)}} мм вне хода пера.<template v-if="unreachableWriting"> Из них {{unreachableWriting}}</template></span>
-      <span v-if="showSheet&&pageDoc.format==='a4'&&pageReach.y>.05" class="pen-note">От верхнего края листа {{mm(pageReach.y)}} мм вне хода пера.</span>
+      <span v-if="showSheet&&!deviceSetup&&unreachableOuter>.05" class="pen-note">У наружного края {{mm(unreachableOuter)}} мм вне хода пера.<template v-if="unreachableWriting"> Из них {{unreachableWriting}}</template></span>
+      <span v-if="showSheet&&!deviceSetup&&pageDoc.format==='a4'&&pageReach.y>.05" class="pen-note">От верхнего края листа {{mm(pageReach.y)}} мм вне хода пера.</span>
     </figcaption></figure>
-      <section v-if="showSheet||calibratingPen" class="map-legend" aria-label="Обозначения схемы">
+      <section v-if="!deviceSetup&&(showSheet||calibratingPen)" class="map-legend" aria-label="Обозначения схемы">
       <h3>Обозначения схемы</h3>
       <ul class="map-key">
         <li><i class="key-blind" aria-hidden="true"/>Вне хода пера</li>
@@ -535,9 +567,9 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <template v-if="tab==='manual'">
         <PlotterControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
-          :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
+          :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :right-job="rightJob" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :turned-spread="turnedSpread"
-          @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed)=>emit('requested',job,speed)" @started="emit('started')" @rejected="emit('rejected')"
+          @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed,right)=>emit('requested',job,speed,right)" @started="emit('started')" @rejected="emit('rejected')"
           @confirm-paper="confirmPaper" @guide="guideOpen=true" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event">
           <template v-if="pageSide&&hasOffset&&problem">
             <p>Проверьте поправку печати для этой стороны.</p>
@@ -611,7 +643,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       </template>
     </section>
   </div>
-  <footer v-if="printing&&tab==='manual'" class="bed-footer">
+  <footer v-if="printing&&tab==='manual'&&!deviceSetup" class="bed-footer">
     <button v-if="doc.format!=='notebook'&&!turnedSpread" class="link-btn" :disabled="plotterBusy" @click="tab='sheet'">Настройки стола</button>
     <details v-else class="paper-tools" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open">
       <summary>Бумага и стол</summary>
