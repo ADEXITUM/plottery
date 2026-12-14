@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | Первый вход, профиль, документ исчез, импорт | `App.vue` → `data/store.ts` → `repository.ts` или `document-file.ts` | [Данные](docs/technical/data.md) |
 | Курсор, перенос, вставки, отмена | `editor/SheetWriting.vue` → `data/paragraphs.ts` → `rendering/document-layout.ts`, `editor/document-history.ts` → `editor/history.ts` | [Раскладка](docs/technical/rendering.md) |
-| Почерк, начертания, мастерская | `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
+| Почерк, начертания, мастерская | `handwriting/HandDropdown.vue`, `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
 | Лекция из ИИ, промпт, Markdown, Mermaid | `editor/LectureImport.vue` → `editor/lecture.ts` → `App.vue` | [Формат](docs/flows/lectures.md) |
 | Пауза, смена версии, прогноз | `plotter/print-session.ts`, `print-steps.ts`, `timing.ts`, `PrintStatus.vue` → `internal/plotter/page_controls.go` | [Время](docs/technical/timing.md) и [протокол](docs/technical/printing.md) |
 | Фото, схема, SVG, PDF | `editor/image/trace.worker.ts` → `labels.ts`, `trace.ts` → `rendering/image-strokes.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
@@ -48,6 +48,6 @@ go -C apps/go vet ./...
 node scripts/check-docs.mjs
 ```
 
-`npm --prefix apps/vue ci` нужен при первом развёртывании. В Windows без инструментов в PATH используй `.\scripts\studio.cmd test`, `.\scripts\studio.cmd build` и `.\scripts\build-desktop.cmd test`. Для изменения настольного пути пересобери `.\scripts\build-desktop.cmd`, затем запусти `.\scripts\build-desktop.cmd test-desktop`. Файлы заданий проверяет `.\tests\plotter\run.cmd -Check` без подключения.
+`npm --prefix apps/vue ci` нужен при первом развёртывании. В Windows без инструментов в PATH используй `.\scripts\studio.cmd test`, `.\scripts\studio.cmd build` и `.\scripts\build-desktop.cmd test`. В `build/` поддерживай один `Plottery.exe` без копий с суффиксами. Для изменения настольного пути пересобери `.\scripts\build-desktop.cmd`, затем запусти `.\scripts\build-desktop.cmd test-desktop`. Файлы заданий проверяет `.\tests\plotter\run.cmd -Check` без подключения.
 
 При пользовательском изменении обнови соответствующий сценарий и проверку. При изменении формата или границы процессов обнови техническую страницу. При новой теме добавь вход в [индекс](docs/README.md). В результате различай проверки браузера, имитацию моста, настоящий Go SIM, сборку и наблюдение на бумаге.

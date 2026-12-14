@@ -6,6 +6,11 @@ if errorlevel 1 set "PATH=%LOCALAPPDATA%\Plottery\toolchain\go1.27.4\go\bin;%PAT
 if /i "%~1"=="dev" goto development
 if /i "%~1"=="test" goto tests
 if /i "%~1"=="test-desktop" goto desktopTests
+powershell.exe -NoProfile -Command "if (Get-Process -Name Plottery -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq (Join-Path (Get-Location) 'build\Plottery.exe') }) { exit 1 }"
+if errorlevel 1 (
+  echo Close build\Plottery.exe before rebuilding.
+  exit /b 1
+)
 call scripts\studio.cmd build
 if errorlevel 1 exit /b 1
 go -C apps\go run ./cmd/studio-assets
@@ -23,9 +28,6 @@ if not exist "apps\vue\node_modules\vite\package.json" (
   call scripts\studio.cmd install
   if errorlevel 1 exit /b 1
 )
-if not exist build mkdir build
-go -C apps\go build -tags "dev,desktop" -o "..\..\build\Plottery-dev.exe" ./cmd/plottery
-if errorlevel 1 exit /b 1
 cd /d apps\vue || exit /b 1
 node dev\desktop-dev.mjs
 exit /b %errorlevel%
