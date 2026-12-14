@@ -8,7 +8,7 @@ OpenSpec здесь полезен для изменений с нескольк
 | --- | --- |
 | Как агенту работать с репозиторием, что беречь и чем проверять | [AGENTS.md](../AGENTS.md), [plottery-trace](../.agents/skills/plottery-trace/SKILL.md) |
 | Как сейчас пользоваться программой и где реализованы переходы | [Сценарии и техническая карта](README.md), код и тесты |
-| Какое поведение уже принято и должно сохраниться | [Постраничная печать](../openspec/specs/page-printing/spec.md), [документы](../openspec/specs/local-documents/spec.md), [проба USB](../openspec/specs/browser-usb-trial/spec.md) |
+| Какое поведение уже принято и должно сохраниться | [Веб-студия](../openspec/specs/web-studio/spec.md), [печать в браузере](../openspec/specs/browser-printing/spec.md), [сеанс](../openspec/specs/browser-session-lifecycle/spec.md), [офлайн](../openspec/specs/offline-studio/spec.md), [постраничная печать](../openspec/specs/page-printing/spec.md), [документы](../openspec/specs/local-documents/spec.md), [проба USB](../openspec/specs/browser-usb-trial/spec.md) |
 | Что хотим попробовать когда-нибудь | [План развития](roadmap.md) |
 | Что собираемся изменить и чем это проверим | Активные каталоги в `openspec/changes/`, команда `list` |
 
