@@ -119,6 +119,9 @@ export const useStudio = defineStore('studio',()=>{
   async function saveEntry<K extends keyof Library>(kind:K,value:Library[K]) {
     const entry=snapshot(value)
     await repository.put(kind,entry)
+    updateLibrary(kind,entry)
+  }
+  function updateLibrary<K extends keyof Library>(kind:K,entry:Library[K]) {
     const items=[...library[kind]],at=items.findIndex(item=>item.id===entry.id)
     if(at<0)items.push(entry)
     else items.splice(at,1,entry)
@@ -149,7 +152,10 @@ export const useStudio = defineStore('studio',()=>{
     if(!id)return
     const revision=++saveRevision
     documentSaving.value=true
-    const confirmed=tail.then(()=>persistDocument(id,records))
+    const confirmed=tail.then(async()=>{
+      const entry=documentUpdate(id,records)
+      if(entry)await saveEntry('documents',entry)
+    })
     tail=confirmed.catch(()=>{})
     try {
       await confirmed
@@ -159,12 +165,12 @@ export const useStudio = defineStore('studio',()=>{
       throw error
     } finally {if(revision===saveRevision)documentSaving.value=false}
   }
-  async function persistDocument(id:string,records:Records) {
+  function documentUpdate(id:string,records:Records) {
     // A missing index after a read failure is not an empty library.
     if(!documentsLoaded)throw Error('Не удалось прочитать библиотеку.')
     const previous=library.documents.find(entry=>entry.id===id)
     if(!previous||!sameDocument(previous.records,records)||previous.records.document.id!==id)
-      await saveEntry('documents',{id,updatedAt:new Date().toISOString(),records})
+      return {id,updatedAt:new Date().toISOString(),records}
   }
   async function replaceWorking(next:Records) {
     replacing=true
@@ -172,8 +178,9 @@ export const useStudio = defineStore('studio',()=>{
     try {
       await syncDocument()
       const confirmed=tail.then(async()=>{
-        if(next.document.id)await persistDocument(next.document.id,next)
-        await repository.replace(next)
+        const entry=next.document.id?documentUpdate(next.document.id,next):undefined
+        await repository.replace(next,entry)
+        if(entry)updateLibrary('documents',entry)
       })
       tail=confirmed.catch(()=>{})
       await confirmed
@@ -201,8 +208,8 @@ export const useStudio = defineStore('studio',()=>{
     next.document.id=id
     await replaceWorking(next)
   }
-  async function newDocument() {
-    const document={...blankState().document,id:crypto.randomUUID(),title:'',text:''}
+  async function newDocument(content?:Pick<Records['document'],'text'|'blocks'>) {
+    const document={...blankState().document,id:crypto.randomUUID(),title:'',text:content?.text??'',blocks:content?.blocks??[]}
     await replaceWorking(snapshot({...state,document}))
   }
   return {state,drawings,activeDrawings,activeSavedHand,library,saveError,documentSaveError,documentSaving,ready,start,openDocument,openSavedDocument,newDocument,saveHand,activateHand,restoreWork,syncDocument,saveEntry,removeEntry}

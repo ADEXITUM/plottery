@@ -34,7 +34,10 @@ test('documents retain their identity across autosaves and print copies receive 
     const repository={
       async load(kind){return {value:structuredClone(working[kind])}},
       async save(kind,_id,value){working[kind]=structuredClone(value)},
-      async replace(records){working=structuredClone(records)},
+      async replace(records,entry){
+        working=structuredClone(records)
+        if(entry)saved.set(entry.id,structuredClone(entry))
+      },
       async list(kind){return kind==='documents'?[...saved.values()]:[]},
       async put(kind,entry){if(kind==='documents')saved.set(entry.id,structuredClone(entry))},
     }

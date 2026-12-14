@@ -6,7 +6,7 @@ export const ids = {user:'local-user',handwriting:'personal-hand',document:'curr
 export interface Repository {
   load<K extends Kind>(kind:K,id:string):Promise<{value:Records[K];updatedAt?:string}>
   save<K extends Kind>(kind:K,id:string,value:Records[K]):Promise<void>
-  replace(records:Records):Promise<void>
+  replace(records:Records,entry?:Library['documents']):Promise<void>
   list<K extends keyof Library>(kind:K):Promise<Library[K][]>
   put<K extends keyof Library>(kind:K,value:Library[K]):Promise<void>
   remove(kind:keyof Library,id:string):Promise<void>
@@ -111,8 +111,11 @@ export const localRepository:Repository = {
   async save(_kind,id,value) {
     await libraryRequest('drafts','readwrite',s=>s.put({version:1,id,updatedAt:new Date().toISOString(),value}))
   },
-  async replace(records) {
-    await transaction(['drafts'],'readwrite',tx=>writeDrafts(tx,records))
+  async replace(records,entry) {
+    await transaction(entry?['documents','drafts']:['drafts'],'readwrite',tx=>{
+      if(entry)tx.objectStore('documents').put(entry)
+      writeDrafts(tx,records)
+    })
   },
   async list(kind) {
     return libraryRequest(kind,'readonly',store=>store.getAll())
