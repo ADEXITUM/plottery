@@ -1,6 +1,6 @@
 # Plottery — рабочий контекст Codex
 
-Репозиторий содержит Vue-студию и один Go-модуль для desktop, CLI и отдельной браузерной пробы. В desktop-режиме Go создаёт окно Wails, встраивает собранную Vue-студию и владеет портом. В CLI тот же модуль проверяет файлы и управляет сеансом из консоли. В пробе Web Serial портом владеет браузер, отдельный Worker запускает Go/WASM. Слова «агент плоттера» в старых материалах относятся к Go-программе.
+Основной продукт — локальная веб-студия Vue с Go/WASM. Веб-мастер загружает Worker при подключении SIM или Web Serial. IndexedDB хранит работы. Сервис-воркер готовит статическую сборку для работы без сети. Один Go-модуль также используется для desktop, CLI и отдельной браузерной пробы. В desktop-режиме Go создаёт окно Wails, встраивает собранную Vue-студию и владеет портом. В CLI тот же модуль проверяет файлы и управляет сеансом из консоли. В пробе Web Serial портом владеет браузер, отдельный Worker запускает Go/WASM. Слова «агент плоттера» в старых материалах относятся к Go-программе.
 
 Начни с [указателя проекта](docs/README.md) и открой только разделы по задаче. Для сквозной диагностики есть проектный навык [$plottery-trace](.agents/skills/plottery-trace/SKILL.md). Источники текущего поведения — исполняемый код, тесты и наблюдение в нужном режиме. [Итерации](docs/iterations.md) и `research/` описывают условия конкретных опытов.
 
@@ -24,6 +24,7 @@
 | Фото, схема, SVG, PDF | `editor/image/trace.worker.ts` → `labels.ts`, `trace.ts` → `rendering/image-strokes.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
 | Поля, A4, сгиб, смещение | `data/notebook-paper.ts` → `plotter/notebook-layout.ts` → `bed.ts` → `bed-export.ts` | [Бумага](docs/flows/paper.md) |
 | Печать, повтор, смена страницы | `plotter/PrintAction.vue` → `BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `cmd/plottery/bridge.go` → `internal/plotter/page.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
+| Веб-мастер, перенос профиля и автономная загрузка | `plotter/web.ts` → `cmd/webstudio/`, `data/library-file.ts`, `offline.ts` | [Веб-печать](docs/flows/printing.md#подключение-в-браузере) и [данные](docs/technical/data.md) |
 | Изолированный HTML для BtWriter | `cmd/webtrial/` → `internal/plotter/serial_trial.go`, `scripts/build-web-trial.mjs` от корня | [Проба Web Serial](docs/flows/web-trial.md) |
 | Обрыв USB, остановка, смена порта | `internal/plotter/` → `stop.go`, `desktop_position.go`, `desktop_calibration.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
 | Сборка или перенос пути | `scripts/`, `Makefile`, `.github/workflows/desktop-builds.yml`, `apps/vue/dev/` | [Карта](docs/technical/architecture.md) и [команды](docs/technical/development.md) |

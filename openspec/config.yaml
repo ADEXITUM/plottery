@@ -2,7 +2,7 @@ schema: spec-driven
 skillsScope: project
 context: |
   Пиши по-русски. Сохраняй структурные заголовки OpenSpec и слова SHALL/MUST, WHEN/THEN на английском.
-  Plottery — Vue-студия, общий модуль Go для CLI, Wails и отдельной Web Serial пробы.
+  Plottery — Vue-студия, общий модуль Go для веб-мастера Go/WASM, CLI, Wails и отдельной Web Serial пробы.
   Начни с AGENTS.md и docs/README.md. Читай только сценарий и контракт нужной области.
   Сверяй поведение с кодом, тестами и openspec/specs. Идеи из docs/roadmap.md ещё не реализованы.
   Физические движения требуют отдельного запроса с оператором. Для автоматических проверок используй SIM, файлы или подмену порта.
