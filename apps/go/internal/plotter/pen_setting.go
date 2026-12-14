@@ -41,32 +41,6 @@ func penSettingFor(port string) (penSetting, error) {
 	return penSetting(filepath.Join(dir, "btwriter-"+url.PathEscape(port)+".depth-mm")), nil
 }
 
-func SavedPorts() ([]string, error) {
-	dir, err := penSettingsDir()
-	if err != nil {
-		return nil, err
-	}
-	files, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return []string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var ports []string
-	for _, file := range files {
-		name := file.Name()
-		if file.IsDir() || !strings.HasPrefix(name, "btwriter-") || !strings.HasSuffix(name, ".lift-mm") {
-			continue
-		}
-		port, err := url.PathUnescape(strings.TrimSuffix(strings.TrimPrefix(name, "btwriter-"), ".lift-mm"))
-		if err == nil && savedPortName(port) {
-			ports = append(ports, port)
-		}
-	}
-	return ports, nil
-}
-
 func parsePenDepth(raw string) (float64, error) {
 	return parsePenTravel(raw, 10)
 }

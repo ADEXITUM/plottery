@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
 
 	"plottery.local/agent/internal/grbl"
 	"plottery.local/agent/internal/motion"
@@ -22,11 +20,7 @@ func (d *Service) Manual(raw string) error {
 		if req.X != nil || req.Y != nil || (req.Corner != "" && req.Corner != "TR") {
 			return errors.New("исходное положение задаётся у верхнего правого упора")
 		}
-	case "pen":
-		if !d.browser {
-			return errors.New("недоступно")
-		}
-	case "close", "forget":
+	case "pen", "close", "forget":
 	default:
 		return errors.New("неизвестная команда плоттера")
 	}
@@ -44,7 +38,10 @@ func (d *Service) Manual(raw string) error {
 			d.release()
 			return "Плоттер отключён.", nil
 		}
-		if req.Action == "pen" && p.s.contacts != nil {
+		if req.Action == "pen" {
+			if p.s.contacts == nil {
+				return "", errors.New("нужен USB-плоттер")
+			}
 			clear(p.s.contacts)
 			p.s.trialDepth = 0
 			return "Касания сброшены для всех сторон. Проверьте след новой ручки.", nil
@@ -52,9 +49,6 @@ func (d *Service) Manual(raw string) error {
 		if req.Action == "forget" {
 			if d.name == simulatorName {
 				return "", errors.New("у симулятора задана собственная система координат")
-			}
-			if err := d.invalidatePosition(); err != nil {
-				return "", err
 			}
 			p.bound, p.down = false, false
 			return "Сохранённый отсчёт сброшен.", nil
@@ -66,10 +60,6 @@ func (d *Service) Manual(raw string) error {
 			return "", motionError(err)
 		}
 		p.bindAt(sheet.UpperRightStop, true)
-		if err := d.rememberPosition(); err != nil {
-			p.bound = false
-			return "", fmt.Errorf("не удалось запомнить положение ручки: %w", err)
-		}
 		return "Положение у верхнего правого упора сохранено.", nil
 	})
 }
@@ -85,11 +75,6 @@ func (p *manualPanel) departure(clip sheet.Clip) error {
 }
 
 func (d *Service) prepareMove() error {
-	if d.name != simulatorName {
-		if err := d.invalidatePosition(); err != nil {
-			return err
-		}
-	}
 	return motionError(d.panel.s.checkPosition())
 }
 
@@ -113,7 +98,7 @@ func (d *Service) Park(clip sheet.Clip) error {
 		if p == nil || !p.bound {
 			return "", errors.New("положение ручки на столе неизвестно. Автопоиск верхнего правого упора на этой плате отключён")
 		}
-		if !clip.Allows(sheet.DesktopPark) || !p.s.corners.inside(sheet.DesktopPark) {
+		if !clip.Allows(sheet.PagePark) || !p.s.corners.inside(sheet.PagePark) {
 			return "", errors.New("парковка вверху справа перекрыта зажимом или находится за пределами хода")
 		}
 		if err := p.departure(clip); err != nil {
@@ -121,38 +106,17 @@ func (d *Service) Park(clip sheet.Clip) error {
 		}
 		if d.name == simulatorName {
 			p.s.lift = -1
-		} else if d.volatile {
-			if !d.liftReady || p.s.lift == 0 {
-				return "", errors.New("сначала подтвердите подъём")
-			}
-		} else {
-			lift, err := p.s.liftSetting.load()
-			if err != nil || lift == 0 || math.Abs(lift) > 5 {
-				return "", errors.New("для переезда нужен сохранённый подъём ручки")
-			}
-			base, err := penSettingFor(d.settingsPort)
-			if err != nil {
-				return "", err
-			}
-			for _, face := range sheet.PaperFaces {
-				depth, err := base.forFace(face).load()
-				if err != nil {
-					return "", err
-				}
-				if depth*lift > 0 {
-					return "", errors.New("сохранённый подъём направлен в сторону письма. Переезд отменён")
-				}
-			}
-			p.s.lift = lift
+		} else if !d.liftReady || p.s.lift == 0 {
+			return "", errors.New("сначала подтвердите подъём")
 		}
 		d.checked = [32]byte{}
 		if err := d.prepareMove(); err != nil {
 			return "", err
 		}
-		if err := p.moveRaised(sheet.DesktopPark); err != nil {
+		if err := p.moveRaised(sheet.PagePark); err != nil {
 			return "", motionError(err)
 		}
-		p.at, p.down = sheet.DesktopPark, false
-		return "Ручка поднята в парковке X200 Y30.", d.rememberPosition()
+		p.at, p.down = sheet.PagePark, false
+		return "Ручка поднята в парковке X200 Y30.", nil
 	})
 }

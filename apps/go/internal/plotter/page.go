@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"plottery.local/agent/internal/motion"
@@ -24,7 +23,7 @@ func (d *Service) startPage(raw string, print bool, speed string) error {
 	if err != nil {
 		return err
 	}
-	if job.Version != 2 || job.Home == nil || *job.Home != sheet.DesktopPark || job.UprightHatch {
+	if job.Version != 2 || job.Home == nil || *job.Home != sheet.PagePark || job.UprightHatch {
 		return errors.New("для печати страницы нужно свободное место для парковки вверху справа (X200 Y30)")
 	}
 	hash := sha256.Sum256([]byte(raw))
@@ -75,7 +74,7 @@ func (d *Service) runPage(job *sheet.Job, hash [32]byte, print bool, speed strin
 		}
 		if !print {
 			d.checked = hash
-			return message, d.rememberPosition()
+			return message, nil
 		}
 	}
 	return d.writeAndPark(job, depth)
@@ -88,14 +87,8 @@ func (d *Service) pageDepth(face string, print bool) (float64, error) {
 		depth, s.lift = 2, -1
 	} else if s.contacts != nil {
 		depth = s.contacts[face]
-	} else if d.volatile {
-		depth = s.trialDepth
 	} else {
-		base, err := penSettingFor(d.settingsPort)
-		if err != nil {
-			return 0, err
-		}
-		depth = s.loadPageCalibration(base, face, io.Discard)
+		depth = s.trialDepth
 	}
 	if print && depth == 0 && s.lift != 0 {
 		return 0, errors.New("укажите измеренное касание бумаги на этапе «Печать»")
@@ -133,13 +126,13 @@ func (d *Service) approachStart(first sheet.Point, print bool) (string, error) {
 	p := d.panel
 	s := p.s
 	if print {
-		park := p.origin.Target(sheet.DesktopPark, 0)
+		park := p.origin.Target(sheet.PagePark, 0)
 		if !near(s.current, park) {
 			if err := s.travelTo(park); err != nil {
 				return "", motionError(err)
 			}
 		}
-		p.at, p.down = sheet.DesktopPark, false
+		p.at, p.down = sheet.PagePark, false
 		d.mu.Lock()
 		d.logLocked("Исходная точка подтверждена: X200 Y30, ручка поднята.")
 		d.mu.Unlock()
@@ -182,5 +175,5 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 		return "", motionError(fmt.Errorf("возврат в парковку не подтверждён: %w", err))
 	}
 	p.at, p.down = park.Grid, false
-	return fmt.Sprintf("Печать завершена. Штрихов %d из %d. Ручка поднята, парковка X200 Y30 подтверждена контроллером.", len(job.Strokes), len(job.Strokes)), d.rememberPosition()
+	return fmt.Sprintf("Печать завершена. Штрихов %d из %d. Ручка поднята, парковка X200 Y30 подтверждена контроллером.", len(job.Strokes), len(job.Strokes)), nil
 }

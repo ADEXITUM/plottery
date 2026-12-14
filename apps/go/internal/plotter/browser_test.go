@@ -14,7 +14,7 @@ func TestWebSessionLimitsAndFaces(t *testing.T) {
 		p := &movementLog{ReadWriteCloser: newSimulator()}
 		d := NewBrowserService(p, nil)
 		t.Cleanup(d.Close)
-		if d.Connect(port, "") == nil || d.ConnectUSB(10, 10) == nil {
+		if d.ConnectUSB(10, 10) == nil {
 			t.Fatal("unconfirmed limits")
 		}
 		if s := settle(t, d, d.ConnectUSB(width, 281)); s.Bound || s.LiftReady || s.Port != port || len(p.lines) != 0 {

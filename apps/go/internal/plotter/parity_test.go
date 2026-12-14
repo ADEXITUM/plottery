@@ -24,7 +24,7 @@ func TestMotionParity(t *testing.T) {
 	p := &movementLog{}
 	d := &Service{open: func(port string) (io.ReadWriteCloser, error) {
 		var err error
-		p.ReadWriteCloser, err = openPlotter(port)
+		p.ReadWriteCloser, err = simulatorPort(port)
 		return p, err
 	}}
 	bindSim(t, d)

@@ -1,4 +1,4 @@
-// Command agent runs the Plottery console. The Wails application lives in cmd/plottery.
+// Command agent runs the Plottery console.
 package main
 
 import (

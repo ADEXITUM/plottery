@@ -28,19 +28,19 @@
 
 | Вопрос | Основной материал | Где начинается код |
 | --- | --- | --- |
-| Кто запускает окно, где граница Vue и Go, чем отличаются CLI, Vite и Wails | [Архитектура и карта модулей](technical/architecture.md) | [main.ts](../apps/vue/src/main.ts), [cmd/plottery/main.go](../apps/go/cmd/plottery/main.go), [main.go](../apps/go/main.go) |
-| Чем собирать, какие тесты запускать, как проверить новый путь | [Разработка и выпуск](technical/development.md) | [Makefile](../Makefile), [workflow](../.github/workflows/desktop-builds.yml) |
+| Как работают Vue, Worker, Go/WASM и CLI | [Архитектура и карта модулей](technical/architecture.md) | [main.ts](../apps/vue/src/main.ts), [cmd/webstudio/main_js.go](../apps/go/cmd/webstudio/main_js.go), [main.go](../apps/go/main.go) |
+| Чем собирать, какие тесты запускать, как проверить новый путь | [Разработка и выпуск](technical/development.md) | [Makefile](../Makefile), [workflow](../.github/workflows/web.yml) |
 | Где живут черновик, почерк, тетради, история, калибровки | [Данные и совместимость](technical/data.md) | [model.ts](../apps/vue/src/data/model.ts), [store.ts](../apps/vue/src/data/store.ts), [pen_setting.go](../apps/go/internal/plotter/pen_setting.go) |
 | Как текст и картинки становятся страницами, затем миллиметрами и точками | [Раскладка и рендеринг](technical/rendering.md) | [pages.ts](../apps/vue/src/rendering/pages.ts), [sheet-job.ts](../apps/vue/src/plotter/sheet-job.ts) |
 | Как оценить время страницы и сравнить число подъёмов | [Время печати и расчёты](technical/timing.md) | [timing.ts](../apps/vue/src/plotter/timing.ts), [PrintStatus.vue](../apps/vue/src/plotter/PrintStatus.vue), [image-strokes.ts](../apps/vue/src/rendering/image-strokes.ts) |
-| Что передаётся между процессами, когда печать считается завершённой, откуда берётся сигнал | [Протокол печати](technical/printing.md) | [desktop.ts](../apps/vue/src/plotter/desktop.ts), [plotter_service.go](../apps/go/internal/plotter/plotter_service.go) |
+| Что передаётся между процессами, когда печать считается завершённой, откуда берётся сигнал | [Протокол печати](technical/printing.md) | [controller.ts](../apps/vue/src/plotter/controller.ts), [plotter_service.go](../apps/go/internal/plotter/plotter_service.go) |
 
 ## Проверочные материалы и память проекта
 
 - [Печать в браузере и конкуренты](../research/ux/web-and-competition.md) разбирает опыт Go WASM в Chrome, границы Web Serial, writing-plotter и публичные возможности Basuratti.
 
 - [Проверка интерфейса](ux-review.md) описывает прохождение сценариев новичками, проблемы, исправления и запуск браузерного теста.
-- [Устройство Go](technical/go.md) показывает, как пройти от точки входа до движения, добавить команду, изменить расчёт и проверить границу Wails.
+- [Устройство Go](technical/go.md) показывает, как пройти от точки входа до движения, добавить команду, изменить расчёт и проверить обмен сообщениями с Worker.
 
 - [Контрольный лист A4](../tests/plotter/a4/README.md) содержит пять меток и линию для сверки масштаба. [Пробы на развороте](../tests/plotter/README.md) содержат 14 файлов. Для проверки их геометрии без USB есть режим `-Check`.
 - [История решений](iterations.md) объясняет происхождение требований и ограничения ранних версий. [Первые испытания](../research/ux/paper-trials.md) фиксируют конкретные установки и числа. Для текущих настроек используйте мастер.

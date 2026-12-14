@@ -1,6 +1,6 @@
 # Plottery — рабочий контекст Codex
 
-Основной продукт — локальная веб-студия Vue с Go/WASM. Веб-мастер загружает Worker при подключении SIM или Web Serial. IndexedDB хранит работы. Сервис-воркер готовит статическую сборку для работы без сети. Один Go-модуль также используется для desktop, CLI и отдельной браузерной пробы. В desktop-режиме Go создаёт окно Wails, встраивает собранную Vue-студию и владеет портом. В CLI тот же модуль проверяет файлы и управляет сеансом из консоли. В пробе Web Serial портом владеет браузер, отдельный Worker запускает Go/WASM. Слова «агент плоттера» в старых материалах относятся к Go-программе.
+Основной продукт — локальная веб-студия Vue с Go/WASM. Веб-мастер загружает Worker при подключении SIM или Web Serial. IndexedDB хранит работы. Сервис-воркер готовит статическую сборку для работы без сети. Общий Go-модуль используется также в CLI и отдельной HTML-пробе. Портом в браузере владеет Web Serial.
 
 Начни с [указателя проекта](docs/README.md) и открой только разделы по задаче. Для сквозной диагностики есть проектный навык [$plottery-trace](.agents/skills/plottery-trace/SKILL.md). Источники текущего поведения — исполняемый код, тесты и наблюдение в нужном режиме. [Итерации](docs/iterations.md) и `research/` описывают условия конкретных опытов.
 
@@ -23,27 +23,27 @@
 | Пауза, смена версии, прогноз | `plotter/print-session.ts`, `print-steps.ts`, `timing.ts`, `PrintStatus.vue` → `internal/plotter/page_controls.go` | [Время](docs/technical/timing.md) и [протокол](docs/technical/printing.md) |
 | Фото, схема, SVG, PDF | `editor/image/trace.worker.ts` → `labels.ts`, `trace.ts` → `rendering/image-strokes.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
 | Поля, A4, сгиб, смещение | `data/notebook-paper.ts` → `plotter/notebook-layout.ts` → `bed.ts` → `bed-export.ts` | [Бумага](docs/flows/paper.md) |
-| Печать, повтор, смена страницы | `plotter/PrintAction.vue` → `BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `cmd/plottery/bridge.go` → `internal/plotter/page.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
+| Печать, повтор, смена страницы | `plotter/PrintAction.vue` → `BedDialog.vue` → `PlotterControls.vue` → `controller.ts` → `web.ts` → `cmd/webstudio/main_js.go` → `internal/plotter/page.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
 | Веб-мастер, перенос профиля и автономная загрузка | `plotter/web.ts` → `cmd/webstudio/`, `data/library-file.ts`, `offline.ts` | [Веб-печать](docs/flows/printing.md#подключение-в-браузере) и [данные](docs/technical/data.md) |
 | Изолированный HTML для BtWriter | `cmd/webtrial/` → `internal/plotter/serial_trial.go`, `scripts/build-web-trial.mjs` от корня | [Проба Web Serial](docs/flows/web-trial.md) |
-| Обрыв USB, остановка, смена порта | `internal/plotter/` → `stop.go`, `desktop_position.go`, `desktop_calibration.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
-| Сборка или перенос пути | `scripts/`, `Makefile`, `.github/workflows/desktop-builds.yml`, `apps/vue/dev/` | [Карта](docs/technical/architecture.md) и [команды](docs/technical/development.md) |
+| Обрыв USB, остановка, смена порта | `internal/plotter/` → `stop.go`, `positioning.go`, `calibration.go`, `stroke.go` | [Диагностика](docs/flows/troubleshooting.md) |
+| Сборка или перенос пути | `scripts/`, `Makefile`, `.github/workflows/web.yml` | [Карта](docs/technical/architecture.md) и [команды](docs/technical/development.md) |
 
 ## Работа с Go
 
-- [Карта Go](docs/technical/go.md) ведёт от `main.go` через `internal/cli` и от `cmd/plottery/main.go` через Wails. `internal/plotter` владеет сеансом. Формат листа в `internal/sheet`, расчёт траектории в `internal/motion`, протокол устройства в `internal/grbl`.
-- Точечный тест печати запускай в `./internal/plotter` относительно модуля. При изменении API [обнови и проверь типы](docs/technical/development.md#изменение-моста-wails). Методы для Vue принадлежат `Desktop`. Служебные методы `Service` напрямую не публикуются.
+- [Карта Go](docs/technical/go.md) ведёт от `main.go` через `internal/cli` и от `cmd/webstudio/main_js.go` через Worker. `internal/plotter` владеет сеансом. Формат листа в `internal/sheet`, расчёт траектории в `internal/motion`, протокол устройства в `internal/grbl`.
+- Точечный тест печати запускай в `./internal/plotter` относительно модуля. При изменении сообщений обновляй диспетчер, `plotter/protocol.ts` и `plotter/web.ts` вместе.
 - Для правок интерфейса воспроизведи нужную строку [проверки UX](docs/ux-review.md). Проверь новый и существующий профиль и переход с компактного экрана.
 
 ## Инварианты
 
 - По умолчанию используется «Студия». «Классика» выбирается в профиле. Макет не должен менять печатную геометрию. При изменении хранилища проверь [восстановление записей](docs/technical/data.md#что-происходит-при-сбое-записи) до первого `syncDocument`.
-- `.plottery-doc.json` переносит редактируемые `Records`. `.plottery.json` описывает физические штрихи одной страницы. У браузерного сообщения поле `page` с нуля, у задания `page.number` и истории номер с единицы.
+- `.plottery-doc.json` переносит редактируемые `Records`. `.plottery.json` описывает физические штрихи одной страницы. В редакторе индекс с нуля, у задания `page.number` и истории номер с единицы.
 - Разворот определяется первой стороной и индексом. Слева `lower`, справа `upper`. Для прямой тетради `upright-left/right`. Поправка задаётся в координатах читаемой страницы до поворота. Модель стола одна — [internal/sheet/bed-model.json](apps/go/internal/sheet/bed-model.json).
 - Предпросмотр и печать используют общую раскладку. Проверяй реальную SVG-геометрию в DOM. Ввод хранит позиции UTF-16, перо обрабатывает NFC. Не теряй исходные позиции при изменении нормализации.
 - Один запуск печатает одну страницу. Подтверждение укладки, проверка старта и запуск различаются. Прогресс `sent === strokes` ещё допускает движение. Успех требует подтверждённой парковки. При `paused` запуск остаётся активным. После парковки `reminder` напоминает о готовности каждой страницы. `turnPage` просит перелистнуть после правой при наличии следующей страницы. Одиночная печать сохраняет номер и сторону, `page.single` в задании и `singlePage` в статусе исключают переход дальше.
-- Для сопоставления статуса и архива используется SHA-256 точных байтов задания. Сверяй `run`, `phase`, `busy` и `jobDigest`. При смене Wails API обновляй TypeScript и Go совместно.
-- Загруженные через `import.meta.glob` скрипты, `go:embed`, файлы с тегами сборки и суффиксами ОС, данные CLI и исследовательские импорты проверяй до удаления. Не редактируй сгенерированные `dist/`, `studio.zip` и `build/` вручную.
+- Для сопоставления статуса и архива используется SHA-256 точных байтов задания. Сверяй `run`, `phase`, `busy` и `jobDigest`.
+- Загруженные через `import.meta.glob` скрипты, `go:embed`, файлы с тегами сборки и суффиксами ОС, данные CLI и исследовательские импорты проверяй до удаления. Не редактируй сгенерированные `dist/`, `build/` вручную.
 - Для проверки кода используй временный профиль, SIM или файлы без порта. `scripts/plottery-sheet.cmd` по умолчанию открывает COM3. Физические пробы выполняются по отдельному запросу с оператором. Не удаляй пользовательские работы, калибровки и личные файлы из `local/`.
 
 ## Проверки из корня
@@ -56,6 +56,6 @@ go -C apps/go vet ./...
 node scripts/check-docs.mjs
 ```
 
-`npm --prefix apps/vue ci` нужен при первом развёртывании. В Windows без инструментов в PATH используй `.\scripts\studio.cmd test`, `.\scripts\studio.cmd build` и `.\scripts\build-desktop.cmd test`. В `build/` поддерживай один `Plottery.exe` без копий с суффиксами. Для изменения настольного пути пересобери `.\scripts\build-desktop.cmd`, затем запусти `.\scripts\build-desktop.cmd test-desktop`. Файлы заданий проверяет `.\tests\plotter\run.cmd -Check` без подключения.
+`npm --prefix apps/vue ci` нужен при первом развёртывании. В Windows без инструментов в PATH используй `.\scripts\studio.cmd test`, `.\scripts\studio.cmd build` и `.\scripts\studio.cmd test-go`. Для проверки сайта используй `.\scripts\studio.cmd web` на localhost:4317, временный профиль Chrome и [сценарии проверки](docs/technical/development.md#проверки). Файлы заданий проверяет `.\tests\plotter\run.cmd -Check` без подключения.
 
-При пользовательском изменении обнови соответствующий сценарий и проверку. При изменении формата или границы процессов обнови техническую страницу. При новой теме добавь вход в [индекс](docs/README.md). В результате различай проверки браузера, имитацию моста, настоящий Go SIM, сборку и наблюдение на бумаге.
+При пользовательском изменении обнови соответствующий сценарий и проверку. При изменении формата или границы процессов обнови техническую страницу. При новой теме добавь вход в [индекс](docs/README.md). В результате различай проверки браузера, имитацию Worker и USB, настоящий Go SIM, сборку и наблюдение на бумаге.

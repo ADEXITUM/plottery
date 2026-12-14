@@ -238,7 +238,7 @@ func (o TrialOptions) Run(name string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	port, err := openMovementController(name)
+	port, err := grbl.Open(name)
 	if err != nil {
 		return err
 	}

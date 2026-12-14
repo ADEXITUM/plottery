@@ -18,10 +18,6 @@ import (
 	"plottery.local/agent/internal/sheet"
 )
 
-func (d *Service) connect(name string) error {
-	return d.Connect(name, "")
-}
-
 func settle(t *testing.T, d *Service, err error) Status {
 	t.Helper()
 	if err != nil {
@@ -42,19 +38,19 @@ func settle(t *testing.T, d *Service, err error) Status {
 
 func bindSim(t *testing.T, d *Service) {
 	t.Helper()
-	if s := settle(t, d, d.connect(simulatorName)); s.Port != simulatorName || !s.Simulated || !s.Bound || s.Checked {
+	if s := settle(t, d, d.ConnectSimulator()); s.Port != simulatorName || !s.Simulated || !s.Bound || s.Checked {
 		t.Fatal(s)
 	}
 }
 
-func TestDesktopPrintAndPark(t *testing.T) {
-	d := &Service{open: openPlotter}
+func TestServicePrintAndPark(t *testing.T) {
+	d := &Service{open: simulatorPort}
 	bindSim(t, d)
 	if err := d.Manual(`{"action":"bind","corner":"TL"}`); err == nil {
 		t.Fatal("unexpected second reference corner")
 	}
 	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"lower","page":{"number":2,"total":3},"strokes":[[[45,50],[46,55]],[[48,54],[50,52]]]}`
-	if s := d.Status(); s.X == sheet.DesktopPark.X && s.Y == sheet.DesktopPark.Y {
+	if s := d.Status(); s.X == sheet.PagePark.X && s.Y == sheet.PagePark.Y {
 		t.Fatal("expected off-park simulator start", s)
 	}
 	if s := settle(t, d, d.PrintPage(job, "standard")); s.X != 200 || s.Y != 30 || !s.Bound || s.Checked || s.Sent != 2 || s.Page != 2 || s.Pages != 3 || s.Face != "lower" || !strings.Contains(s.Message, "парковка") {
@@ -88,12 +84,12 @@ func (p *unplugPort) Write(b []byte) (int, error) {
 	return p.simulatedPort.Write(b)
 }
 
-func TestDesktopAbortAndReconnect(t *testing.T) {
+func TestServiceAbortAndReconnect(t *testing.T) {
 	raw, err := os.ReadFile("../../../../tests/plotter/jobs/text-lower.plottery.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The fixture is a historical CLI job. Print its strokes with the desktop parking point.
+	// The fixture is a historical CLI job. Print its strokes with the studio parking point.
 	var job map[string]json.RawMessage
 	if err = json.Unmarshal(raw, &job); err != nil {
 		t.Fatal(err)
@@ -154,9 +150,9 @@ func TestDesktopAbortAndReconnect(t *testing.T) {
 	}
 }
 
-func TestDesktopBusyAndIdleDisconnect(t *testing.T) {
+func TestServiceBusyAndIdleDisconnect(t *testing.T) {
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return nil, errors.New("порт занят") }}
-	if s := settle(t, d, d.connect("COM3")); s.Port != "" || s.Phase != "error" {
+	if s := settle(t, d, d.ConnectUSB(205, 281)); s.Port != "" || s.Phase != "error" {
 		t.Fatal(s)
 	}
 	port := &unplugPort{simulatedPort: newSimulator()}
@@ -231,7 +227,7 @@ func TestFinishedStrokesDoNotConfirmFailedParking(t *testing.T) {
 
 func TestSpreadTurnAfterParking(t *testing.T) {
 	signals := make(chan struct{}, 8)
-	d := &Service{open: openPlotter, notifyPageTurn: func() { signals <- struct{}{} }}
+	d := &Service{open: simulatorPort, notifyPageTurn: func() { signals <- struct{}{} }}
 	bindSim(t, d)
 	for _, step := range []struct {
 		face, page  string
@@ -253,7 +249,7 @@ func TestSpreadTurnAfterParking(t *testing.T) {
 		if s.SinglePage != single || (single && (s.Page != 2 || s.Pages != 3)) {
 			t.Fatal(step, s)
 		}
-		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y)) {
+		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != sheet.PagePark.X || s.Y != sheet.PagePark.Y)) {
 			t.Fatal(step, s)
 		}
 		if step.print {
@@ -275,38 +271,12 @@ func TestSpreadTurnAfterParking(t *testing.T) {
 	}
 }
 
-func TestMacSerialProfile(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	const port = "/dev/cu.wchusbserial-A10"
-	for _, invalid := range []string{"/dev/tty", "/dev/cu.x/other", "/dev/cu.", "../cu.test", "/dev/cu.x\n"} {
-		if savedPortName(invalid) {
-			t.Fatal("accepted invalid port", invalid)
-		}
-	}
-	base, err := penSettingFor(port)
-	if err != nil {
-		t.Fatal(err)
-	}
-	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
-	if err = lift.save(-1.5); err != nil {
-		t.Fatal(err)
-	}
-	ports, err := SavedPorts()
-	if err != nil || !slices.Equal(ports, []string{port}) {
-		t.Fatal(ports, err)
-	}
-	_, path, err := loadCorners(port)
-	if err != nil || !strings.Contains(path, "wchusbserial-A10") {
-		t.Fatal(path, err)
-	}
-}
+func TestServiceCalibratesPenFromFreshProfile(t *testing.T) {
+	const name = "Web Serial"
 
-func TestDesktopCalibratesPenFromFreshProfile(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	const name = "COM12"
 	port := &recordingPort{simulatedPort: newSimulator()}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	if s := settle(t, d, d.connect(name)); s.LiftReady || s.Bound {
+	if s := settle(t, d, d.ConnectUSB(205, 281)); s.LiftReady || s.Bound {
 		t.Fatal(s)
 	}
 	settle(t, d, d.Manual(referenceTR))
@@ -328,34 +298,33 @@ func TestDesktopCalibratesPenFromFreshProfile(t *testing.T) {
 	if s := settle(t, d, d.SavePenLift(-1.5)); s.LiftReady || s.Phase != "error" {
 		t.Fatal("confirmation accepted a superseded trial", s)
 	}
-	base, err := penSettingFor(name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := base.forFace("lower").save(2); err != nil {
-		t.Fatal(err)
-	}
+	d.panel.s.contacts["lower"] = 2
+
 	if s := settle(t, d, d.SavePenLift(1.5)); !s.LiftReady || s.LiftTrial != 0 || s.Down {
 		t.Fatal(s)
 	}
-	if v, err := base.forFace("lower").load(); err != nil || v != 0 {
-		t.Fatal("incompatible contact was retained", v, err)
+	if d.panel.s.contacts["lower"] != 0 {
+		t.Fatal("incompatible contact was retained")
 	}
+
 	before := len(port.moves)
 	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "error" || len(port.moves) != before {
 		t.Fatal("print started without paper contact", s)
 	}
 	distance := 2.0
+	settle(t, d, d.ProbePaperContact(`{"face":"upper",`+trialCircle[1:], distance))
+	before = len(port.moves)
 	if _, err := d.PaperContact(name, "upper", &distance); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := base.forFace("upper").load(); err != nil || v != -distance || len(port.moves) != before {
-		t.Fatal("contact must use the opposite direction and avoid motion", v, err)
+	if d.panel.s.contacts["upper"] != -distance || len(port.moves) != before {
+		t.Fatal("contact must use the opposite direction and avoid motion")
 	}
+
 	if s := settle(t, d, d.CheckStart(referenceJob)); !s.Checked || s.Down {
 		t.Fatal(s)
 	}
-	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "print" || s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y {
+	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "print" || s.Down || s.X != sheet.PagePark.X || s.Y != sheet.PagePark.Y {
 		t.Fatal(s)
 	}
 }
@@ -376,11 +345,11 @@ func (p *liftProbePort) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func TestDesktopStoppedLiftDiscardsTrialAndReference(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+func TestServiceStoppedLiftDiscardsTrialAndReference(t *testing.T) {
+
 	port := &liftProbePort{simulatedPort: newSimulator(), started: make(chan struct{}, 1)}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.ConnectUSB(205, 281))
 	settle(t, d, d.Manual(referenceTR))
 	if err := d.ProbePenLift(-1.5); err != nil {
 		t.Fatal(err)
@@ -394,11 +363,7 @@ func TestDesktopStoppedLiftDiscardsTrialAndReference(t *testing.T) {
 	if s := settle(t, d, nil); s.Phase != "liftStopped" || s.LiftReady || s.LiftTrial != 0 || s.Bound || s.Port != "" {
 		t.Fatal(s)
 	}
-	if file, _ := restingFile(); file == "" {
-		t.Fatal("missing test settings directory")
-	} else if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("interrupted probe left a rest position", err)
-	}
+
 }
 
 func (p *recordingPort) Write(b []byte) (int, error) {
@@ -414,7 +379,7 @@ func (p *recordingPort) Write(b []byte) (int, error) {
 	return n, err
 }
 
-func TestDesktopPrintSpeedOnWire(t *testing.T) {
+func TestServicePrintSpeedOnWire(t *testing.T) {
 	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":0},"paper":[[30,25],[200,290]],"home":[200,30],"strokes":[[[45,50],[46,55]]]}`
 	port := &recordingPort{simulatedPort: newSimulator()}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
@@ -430,7 +395,7 @@ func TestDesktopPrintSpeedOnWire(t *testing.T) {
 		{"standard", []string{"F3000", "F1800", "F600"}},
 	} {
 		port.feeds = nil
-		if s := settle(t, d, d.PrintPage(job, tc.speed)); s.Phase != "print" || s.Sent != 1 || s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y {
+		if s := settle(t, d, d.PrintPage(job, tc.speed)); s.Phase != "print" || s.Sent != 1 || s.Down || s.X != sheet.PagePark.X || s.Y != sheet.PagePark.Y {
 			t.Fatal(s)
 		}
 		for _, want := range tc.want {
@@ -446,79 +411,6 @@ func TestDesktopPrintSpeedOnWire(t *testing.T) {
 	}
 }
 
-func TestDesktopSamePlotterOnNewPort(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	settings, err := penSettingFor("COM3")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = settings.forFace("upper").save(2); err != nil {
-		t.Fatal(err)
-	}
-	lift := penSetting(strings.TrimSuffix(string(settings), ".depth-mm") + ".lift-mm")
-	if err = lift.save(-1); err != nil {
-		t.Fatal(err)
-	}
-	ports, err := SavedPorts()
-	if err != nil || len(ports) != 1 || ports[0] != "COM3" {
-		t.Fatal(ports, err)
-	}
-	port := &recordingPort{simulatedPort: newSimulator()}
-	d := &Service{open: func(name string) (io.ReadWriteCloser, error) {
-		if name != "COM12" {
-			return nil, errors.New("wrong physical port")
-		}
-		return port, nil
-	}}
-	if s := settle(t, d, d.Connect("COM12", "COM3")); s.Port != "COM12" || s.Bound || s.Simulated {
-		t.Fatal(s)
-	}
-	if s := settle(t, d, d.Manual(`{"action":"bind","corner":"TR","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]]}`)); !s.Bound {
-		t.Fatal(s)
-	}
-	if len(port.moves) != 0 {
-		t.Fatal("connection or binding moved the pen", port.moves)
-	}
-	if d.Manual(`{"action":"move","x":65,"y":65}`) == nil {
-		t.Fatal("desktop accepted a manual move")
-	}
-	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","strokes":[[[45,50],[46,55]]]}`
-	if s := settle(t, d, d.CheckStart(job)); !s.Checked {
-		t.Fatal(s)
-	}
-	want := []grbl.Position{{0, 0, -1}, {-168, 28, -1}}
-	if !slices.Equal(port.moves, want) {
-		t.Fatal("preview must lift, go directly to the first point and hold clearance", port.moves)
-	}
-
-	if s := settle(t, d, d.PrintPage(job, "standard")); s.Phase == "error" || s.X != 200 || s.Y != 30 {
-		t.Fatal(s)
-	}
-	if s := settle(t, d, d.Manual(`{"action":"close"}`)); s.Port != "" || s.Strokes != 0 {
-		t.Fatal(s)
-	}
-	// Unexpected coordinates invalidate the previous position. Rebind only at the upper-right stop.
-	port = &recordingPort{simulatedPort: newSimulator()}
-	port.pos = grbl.Position{73, 11, 0}
-	settle(t, d, d.Connect("COM12", "COM3"))
-	if d.Manual(`{"action":"bind","corner":"park"}`) == nil || d.Manual(`{"action":"bind","x":200,"y":30}`) == nil {
-		t.Fatal("accepted an alternate calibration point")
-	}
-	if s := settle(t, d, d.Manual(`{"action":"bind"}`)); !s.Bound || s.X != sheet.UpperRightStop.X || s.Y != sheet.UpperRightStop.Y || len(port.moves) != 0 {
-		t.Fatal(s, port.moves)
-	}
-	if s := settle(t, d, d.CheckStart(job)); !s.Checked {
-		t.Fatal(s)
-	}
-	if s := settle(t, d, d.PrintPage(job, "standard")); s.Phase != "print" || port.pos != (grbl.Position{60, 19, 0}) {
-		t.Fatal(s, port.pos)
-	}
-	d.StopMotion()
-	if s := d.Status(); s.Phase != "print" || !s.Bound {
-		t.Fatal("idle stop changed completed job", s)
-	}
-}
-
 func eventsInOrder(value string, events ...string) bool {
 	for _, event := range events {
 		_, tail, found := strings.Cut(value, event)
@@ -530,8 +422,8 @@ func eventsInOrder(value string, events ...string) bool {
 	return true
 }
 
-func TestDesktopStopOnlyActiveMotion(t *testing.T) {
-	d := &Service{open: openPlotter}
+func TestServiceStopOnlyActiveMotion(t *testing.T) {
+	d := &Service{open: simulatorPort}
 	bindSim(t, d)
 	d.StopMotion()
 	if s := d.Status(); s.Phase != "connect" || !s.Bound {
@@ -550,16 +442,12 @@ func TestDesktopStopOnlyActiveMotion(t *testing.T) {
 const referenceJob = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","strokes":[[[45,50],[46,55]]]}`
 
 func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	base, _ := penSettingFor("COM12")
-	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
-	if err := lift.save(-1); err != nil {
-		t.Fatal(err)
-	}
+
 	port := &recordingPort{simulatedPort: newSimulator()}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.ConnectUSB(205, 281))
 	settle(t, d, d.Manual(`{"action":"bind"}`))
+	d.liftReady, d.panel.s.lift = true, -1
 	const geometry = `,"paper":[[0,11.5],[210,308.5]],"inkTop":24.5,"clip":{"edge":"none","depth":0}}`
 	if err := d.ProbePaperContact(`{"center":[8.5,280]`+geometry, 1.4); err == nil || len(port.moves) != 0 {
 		t.Fatal("accepted a circle extending outside pen reach", err, port.moves)
@@ -571,7 +459,7 @@ func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
 	start := d.panel.origin
 	status := settle(t, d, d.ProbePaperContact(probe, 1.4))
 	if status.Phase != "contact" || !status.Bound || status.Down || status.TurnPage ||
-		status.X != sheet.DesktopPark.X || status.Y != sheet.DesktopPark.Y || port.pos != start.Target(sheet.DesktopPark, 0) {
+		status.X != sheet.PagePark.X || status.Y != sheet.PagePark.Y || port.pos != start.Target(sheet.PagePark, 0) {
 		t.Fatal(status, port.pos)
 	}
 	center := start.Target(sheet.Point{X: 13, Y: 295}, 1.4)
@@ -588,122 +476,12 @@ func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
 	if len(ink) != 17 || ink[0] != ink[len(ink)-1] {
 		t.Fatal("circle did not close", ink)
 	}
-	if loose, err := d.PaperContact("COM12", "", nil); err != nil || loose != 0 {
+	if loose, err := d.PaperContact("Web Serial", "", nil); err != nil || loose != 0 {
 		t.Fatal("trial must not save a contact measurement", loose, err)
 	}
 }
 
-func TestUprightNotebookContactAndOldPosition(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	base, _ := penSettingFor("COM12")
-	if err := base.forFace("lower").save(2); err != nil {
-		t.Fatal(err)
-	}
-	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
-	if err := lift.save(-1); err != nil {
-		t.Fatal(err)
-	}
-	path, _ := restingFile()
-	if err := os.WriteFile(path, []byte(`{"version":1,"port":"COM12","table":[216,22,0],"work":[0,0,0]}`), 0600); err != nil {
-		t.Fatal(err)
-	}
-	port := &recordingPort{simulatedPort: newSimulator()}
-	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	if s := settle(t, d, d.connect("COM12")); s.Bound || len(port.moves) != 0 {
-		t.Fatal("restored the old table origin", s)
-	}
-	settle(t, d, d.Manual(`{"action":"bind"}`))
-	for i, face := range []string{"upright-left", "upright-right"} {
-		job := strings.Replace(referenceJob, `"upper"`, `"`+face+`"`, 1)
-		before := len(port.moves)
-		if s := settle(t, d, d.PrintPage(job, "standard")); s.Phase != "error" || len(port.moves) != before {
-			t.Fatal("inherited an unrelated contact", s)
-		}
-		depth := 0.6 + float64(i)
-		if _, err := d.PaperContact("COM12", face, &depth); err != nil {
-			t.Fatal(err)
-		}
-		if saved, err := d.PaperContact("COM12", face, nil); err != nil || saved != depth || len(port.moves) != before {
-			t.Fatal("saving contact moved the pen or lost the setting", saved, err)
-		}
-		if s := settle(t, d, d.CheckStart(job)); !s.Checked || s.Down {
-			t.Fatal(s)
-		}
-		if s := settle(t, d, d.PrintPage(job, "standard")); s.Phase != "print" || s.Face != face || s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y {
-			t.Fatal(s)
-		}
-	}
-}
-
 const referenceTR = `{"action":"bind","corner":"TR","clip":{"edge":"left","depth":23},"paper":[[30,25],[200,290]]}`
-
-func TestRetainedPhysicalPositionAcrossPowerAndApplicationRestarts(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	depth, _ := penSettingFor("COM12")
-	if err := depth.forFace("upper").save(2); err != nil {
-		t.Fatal(err)
-	}
-	lift := penSetting(strings.TrimSuffix(string(depth), ".depth-mm") + ".lift-mm")
-	if err := lift.save(-1); err != nil {
-		t.Fatal(err)
-	}
-	var port *recordingPort
-	open := func(string) (io.ReadWriteCloser, error) { return port, nil }
-	setup := func(at grbl.Position) *Service {
-		port = &recordingPort{simulatedPort: newSimulator()}
-		port.pos = at
-		d := &Service{open: open}
-		settle(t, d, d.connect("COM12"))
-		return d
-	}
-	d := setup(grbl.Position{42, -30, 0})
-	if d.Status().Bound || len(port.moves) > 0 {
-		t.Fatal("assumed a physical origin on first use")
-	}
-	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "error" || len(port.moves) > 0 {
-		t.Fatal("unknown origin accepted", s)
-	}
-	settle(t, d, d.Manual(`{"action":"bind"}`))
-	settle(t, d, d.Manual(`{"action":"close"}`))
-	d = setup(grbl.Position{42, -30, 0})
-	if s := d.Status(); !s.Bound || s.X != sheet.UpperRightStop.X || s.Y != sheet.UpperRightStop.Y || len(port.moves) != 0 {
-		t.Fatal("first reference must survive reconnect without motion", s, port.moves)
-	}
-	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "print" || port.pos != (grbl.Position{29, -22, 0}) {
-		t.Fatal(s, port.pos)
-	}
-	settle(t, d, d.Manual(`{"action":"close"}`))
-	d = setup(grbl.Position{}) // same parked carriage after the controller zeroed WPos
-	if s := d.Status(); !s.Bound || s.X != 200 || s.Y != 30 || len(port.moves) > 0 {
-		t.Fatal("did not restore parked carriage", s)
-	}
-	settle(t, d, d.CheckStart(referenceJob))
-	if s := d.Status(); s.X != 45 || s.Y != 50 {
-		t.Fatal(s)
-	}
-	settle(t, d, d.Manual(`{"action":"close"}`))
-	d = setup(grbl.Position{}) // restarted with pen still at the first stroke
-	if s := d.Status(); !s.Bound || s.X != 45 || s.Y != 50 || s.Checked {
-		t.Fatal("assumed parked at restart", s)
-	}
-	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "print" || port.pos != (grbl.Position{155, -20, 1}) {
-		t.Fatal(s, port.pos)
-	}
-	want := []grbl.Position{{155, -20, 0}, {155, -20, 1}}
-	if len(port.moves) < len(want) {
-		t.Fatal(port.moves)
-	}
-	for i := range want {
-		if port.moves[i] != want[i] {
-			t.Fatal("missing raised route through park", port.moves)
-		}
-	}
-	settle(t, d, d.Manual(`{"action":"close"}`))
-	d = setup(grbl.Position{77, 99, 0})
-	if s := d.Status(); s.Bound || len(port.moves) > 0 {
-		t.Fatal("unexplained WPos change accepted", s)
-	}
-}
 
 type dropOnFirstMove struct {
 	*unplugPort
@@ -719,29 +497,20 @@ func (p *dropOnFirstMove) Write(b []byte) (int, error) {
 }
 
 func TestNoPreviousReferenceAfterUnpluggingDuringMotion(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	base, _ := penSettingFor("COM12")
-	lift := penSetting(strings.TrimSuffix(string(base), ".depth-mm") + ".lift-mm")
-	if err := lift.save(-1); err != nil {
-		t.Fatal(err)
-	}
+
 	port := &dropOnFirstMove{unplugPort: &unplugPort{simulatedPort: newSimulator()}}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.ConnectUSB(205, 281))
 	settle(t, d, d.Manual(referenceTR))
-	file, _ := restingFile()
-	if _, err := os.Stat(file); err != nil {
-		t.Fatal(err)
-	}
+	d.liftReady, d.panel.s.lift = true, -1
+
 	port.armed = true
 	if s := settle(t, d, d.CheckStart(referenceJob)); s.Phase != "error" || s.Bound || !port.unplug.Load() {
 		t.Fatal(s)
 	}
-	if _, err := os.Stat(file); !errors.Is(err, os.ErrNotExist) {
-		t.Fatal("stale reference", err)
-	}
+
 	port = &dropOnFirstMove{unplugPort: &unplugPort{simulatedPort: newSimulator()}}
-	if s := settle(t, d, d.connect("COM12")); s.Bound {
+	if s := settle(t, d, d.ConnectUSB(205, 281)); s.Bound {
 		t.Fatal("lost position restored", s)
 	}
 }
@@ -791,20 +560,7 @@ func TestChangedReferenceDuringStopIsNotReused(t *testing.T) {
 	}
 }
 
-func TestForeignPlotterCannotInheritRestingPosition(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
-	id := "usb-one"
-	d := &Service{identify: func(string) string { return id }, open: func(string) (io.ReadWriteCloser, error) { return newSimulator(), nil }}
-	settle(t, d, d.connect("COM3"))
-	settle(t, d, d.Manual(referenceTR))
-	settle(t, d, d.Manual(`{"action":"close"}`))
-	id = "usb-two"
-	if s := settle(t, d, d.connect("COM3")); s.Bound {
-		t.Fatal("replaced device inherited position", s)
-	}
-}
-
-func TestDesktopParkingIsIndependentOfPage(t *testing.T) {
+func TestServiceParkingIsIndependentOfPage(t *testing.T) {
 	port := &recordingPort{simulatedPort: newSimulator()}
 	port.pos = grbl.Position{-45, 35, 0}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
@@ -828,27 +584,21 @@ func TestDesktopParkingIsIndependentOfPage(t *testing.T) {
 	}
 }
 
-func TestDesktopParkRejectsLiftTowardsPaper(t *testing.T) {
-	t.Setenv("LOCALAPPDATA", t.TempDir())
+func TestServiceParkRequiresTestedLift(t *testing.T) {
+
 	port := &recordingPort{simulatedPort: newSimulator()}
 	d := &Service{open: func(string) (io.ReadWriteCloser, error) { return port, nil }}
-	settle(t, d, d.connect("COM12"))
+	settle(t, d, d.ConnectUSB(205, 281))
 	settle(t, d, d.Manual(referenceTR))
-	base, _ := penSettingFor("COM12")
-	if err := base.forFace("lower").save(6); err != nil {
-		t.Fatal(err)
-	}
-	if err := d.panel.s.liftSetting.save(1.5); err != nil {
-		t.Fatal(err)
-	}
+
 	if s := settle(t, d, d.Park(sheet.Clip{Edge: "left", Depth: 23})); s.Phase != "error" || len(port.moves) > 0 {
-		t.Fatal("wrong-direction Z caused motion", s, port.moves)
+		t.Fatal("unconfirmed Z caused motion", s, port.moves)
 	}
 }
 
 func TestPauseAtLiftAndResumeOrStop(t *testing.T) {
 	for _, stop := range []bool{false, true} {
-		d := NewService(nil)
+		d := NewBrowserService(nil, nil)
 		bindSim(t, d)
 		job := strings.Replace(referenceJob, "[[[45,50],[46,55]]]", "[[[45,50],[46,55]],[[50,56],[55,60]],[[55,60],[65,65]]]", 1)
 		d.wire.Lock()
@@ -888,7 +638,7 @@ func TestPauseAtLiftAndResumeOrStop(t *testing.T) {
 }
 
 func TestSingleContourHasProgressBeforeItsLift(t *testing.T) {
-	d := NewService(nil)
+	d := NewBrowserService(nil, nil)
 	bindSim(t, d)
 	defer d.Close()
 	job := strings.Replace(referenceJob, "[46,55]", strings.Repeat("[46,55],[47,56],", 30)+"[46,55]", 1)

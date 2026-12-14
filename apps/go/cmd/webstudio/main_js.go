@@ -22,7 +22,8 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 		if a.Index(0).String() == "Web Serial" {
 			return nil, d.ConnectUSB(a.Index(1).Float(), a.Index(2).Float())
 		}
-		return nil, d.Connect(a.Index(0).String(), "")
+		if a.Index(0).String()!="SIM"{return nil,errors.New("неизвестное подключение")}
+ return nil,d.ConnectSimulator()
 	case "ProbePenLift":
 		return nil, d.ProbePenLift(a.Index(0).Float())
 	case "SavePenLift":

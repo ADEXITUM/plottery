@@ -2,16 +2,16 @@
 
 [Указатель](../README.md) · [Архитектура](architecture.md) · [Протокол печати](printing.md) · [Работа из консоли](../../apps/go/README.md)
 
-Откройте [main.go](../../apps/go/main.go), если команда пришла из консоли. Для кнопки в студии начните с [cmd/plottery/main.go](../../apps/go/cmd/plottery/main.go) и [bridge.go](../../apps/go/cmd/plottery/bridge.go). Чтобы разобраться только в ходе печати, перейдите прямо в [page.go](../../apps/go/internal/plotter/page.go). Читайте его сверху вниз до `writeAndPark`. Разбирать формулы для этого не требуется.
+[CLI](../../apps/go/main.go) и [диспетчер Worker](../../apps/go/cmd/webstudio/main_js.go) используют общий пакет операций плоттера. [NewBrowserService](../../apps/go/internal/plotter/browser.go) получает транспорт и сигнал напоминания на одно подключение.
 
-Для [пробы без Wails](../flows/web-trial.md) начните с [main_js.go](../../apps/go/cmd/webtrial/main_js.go). Этот вход собирается под `GOOS=js GOARCH=wasm` и отдельно проверяется в Chrome.
+Для [автономной пробы](../flows/web-trial.md) начните с [main_js.go](../../apps/go/cmd/webtrial/main_js.go). Этот вход собирается под `GOOS=js GOARCH=wasm` и отдельно проверяется в Chrome.
 
 ## Как связаны пакеты
 
 ```mermaid
 flowchart TD
   C["main.go · CLI"] --> A["internal/cli"]
-  W["cmd/plottery · Wails"] --> P["internal/plotter"]
+  W["cmd/webstudio · WASM"] --> P["internal/plotter"]
   B["cmd/webtrial · WASM"] --> P
   A --> P
   A --> S["internal/sheet"]
@@ -37,18 +37,18 @@ go -C apps/go doc ./internal/motion Planner
 | Поля задания, зажим, допуск, нужно ли переворачивать лист | [sheet.Read и Job.Validate](../../apps/go/internal/sheet/job.go), [spread.go](../../apps/go/internal/sheet/spread.go), [модель](../../apps/go/internal/sheet/bed_model.go) | `go -C apps/go test ./internal/sheet` и Vue `sheet-job.test.mjs` |
 | Координаты, высота, скорость, порядок сегментов | [Origin.Target и Planner](../../apps/go/internal/motion/planner.go), [Path.Move](../../apps/go/internal/motion/path.go) | [Тесты без устройства](../../apps/go/internal/motion/planner_test.go) |
 | Полученный статус выглядит невозможным | [grbl.ParseStatus](../../apps/go/internal/grbl/status.go) → [motion.CheckStatus](../../apps/go/internal/motion/status.go) | `TestStatusMustLieOnAnAlreadySentSegment` проверяет всю тройку XYZ и границу уже отправленных команд |
-| Порт, прошивка, пропало устройство | [ports.go](../../apps/go/internal/plotter/ports.go), [connection.go](../../apps/go/internal/plotter/connection.go), [grbl.Probe](../../apps/go/internal/grbl/probe.go), [controller.go](../../apps/go/internal/plotter/controller.go) | `TestDesktopBusyAndIdleDisconnect` и [ответы контроллера](../../apps/go/internal/grbl/probe_test.go) |
-| Повторное подключение и настройки пера | [desktop_position.go](../../apps/go/internal/plotter/desktop_position.go), [desktop_calibration.go](../../apps/go/internal/plotter/desktop_calibration.go), [contact.go](../../apps/go/internal/plotter/contact.go), [pen_setting.go](../../apps/go/internal/plotter/pen_setting.go) | `TestDesktopSamePlotterOnNewPort` и `TestForeignPlotterCannotInheritRestingPosition` |
-| Стоп, потеря отсчёта, выход из приложения | [stop.go](../../apps/go/internal/plotter/stop.go), [shutdown.go](../../apps/go/internal/plotter/shutdown.go), [lifecycle.go](../../apps/go/cmd/plottery/lifecycle.go) | `TestDesktopStopOnlyActiveMotion` и `TestCloseConfirmation` |
+| Порт и прошивка | [connection.go](../../apps/go/internal/plotter/connection.go) и [web.ts](../../apps/vue/src/plotter/web.ts) | Подмена USB в Chrome |
+| Привязка и касания | [positioning.go](../../apps/go/internal/plotter/positioning.go) и [calibration.go](../../apps/go/internal/plotter/calibration.go) | TestWebSessionLimitsAndFaces |
+| Остановка и обрыв | [stop.go](../../apps/go/internal/plotter/stop.go) | TestNoPreviousReferenceAfterUnpluggingDuringMotion |
 
-## Одна страница из Wails
+## Одна страница из браузера
 
-1. `Desktop.PrintPageAtSpeed` передаёт исходную JSON-строку и выбранную скорость в `Service.PrintPage`. `CheckStart` использует ту же проверку с отдельной фазой `preview`. В `startPage` проверяются формат, требуемая парковка и режим. Хеш вычисляется по входной строке.
-2. [Service.start](../../apps/go/internal/plotter/plotter_service.go) под `mu` резервирует операцию и увеличивает `run`. `execute` получает `wire` на время работы с контроллером. Этот же замок нужен фоновому мониторингу. Возврат из метода Wails означает принятие запроса. Текущий результат приходит через `Status` и события.
+1. `PrintPageAtSpeed` передаёт исходную JSON-строку и выбранную скорость в `Service.PrintPage`. `CheckStart` использует ту же проверку с отдельной фазой `preview`. В `startPage` проверяются формат, требуемая парковка и режим. Хеш вычисляется по входной строке.
+2. [Service.start](../../apps/go/internal/plotter/plotter_service.go) под `mu` резервирует операцию и увеличивает `run`. `execute` получает `wire` на время работы с контроллером. Этот же замок нужен фоновому мониторингу. Возврат из диспетчера Worker означает принятие запроса. Текущий результат приходит через `Status` и события.
 3. `runPage` проверяет привязку и границы, выбирает подачу на время операции, загружает касание для нужной стороны и готовит движение. `publishPage` связывает страницу со статусом. Только совпадение с ранее проверенным заданием при поднятой ручке позволяет использовать проверенную точку.
 4. `approachStart` подводит поднятую ручку. При проверке начала операция заканчивается здесь. При печати `writeAndPark` строит путь через `Planner.WritingPath`. Последняя точка этого пути находится **над последним штрихом**.
 5. [stream](../../apps/go/internal/plotter/stroke.go) наполняет окно контроллера и проверяет отчёты. Затем отдельный `travelTo` подтверждает возврат. Увидеть `sent == strokes` можно ещё до парковки. При отказе возврата проверьте `TestFinishedStrokesDoNotConfirmFailedParking`.
-6. `finishLocked` публикует результат. При парковке после печати [page_controls.go](../../apps/go/internal/plotter/page_controls.go) включает напоминание. `Job.NeedsPageTurn` отдельно определяет необходимость перелистнуть. Там же в `page_controls.go` ищите паузу на границе штрихов и продолжение. Vue сопоставляет задание с архивом и предлагает следующий шаг. [Работа с несколькими страницами](../flows/printing.md#несколько-страниц).
+6. После подтверждённой парковки [page_controls.go](../../apps/go/internal/plotter/page_controls.go) включает напоминание. `Job.NeedsPageTurn` отдельно определяет необходимость перелистнуть. Уведомление слышно через Web Audio.
 
 ## Консоль и оператор
 
@@ -66,7 +66,4 @@ go -C apps/go doc ./internal/motion Planner
 
 ## Решения по стеку
 
-- **Один модуль, два процесса.** Обе программы используют общий код калибровки, проверки файла и движения. Запускать CLI как фоновый сервер для Wails не требуется. Два процесса не могут одновременно управлять одним портом. Единственная команда подготовки ресурсов [studio-assets](../../apps/go/cmd/studio-assets/main.go) создаёт архив Vue и на Windows встраиваемый ресурс значка.
-- **Зависимости создаются при запуске.** `NewService` подключает открытие порта и определение USB, обработчик звука приходит из ОС. У пакета `plotter` нет импорта Wails. [SIM](../../apps/go/internal/plotter/simulator.go) и тестовые транспорты передают данные через те же интерфейсы чтения и записи. Для внедрения этих зависимостей достаточно функций и интерфейсов Go.
-- **Wails v2 и Vite.** Пакет `main` настольного приложения сохраняет адрес `window.go.main.Desktop` при переносе файлов. `Bind` получает только адаптер. Релиз использует встроенный архив, разработка на Windows подключается к Vite с отдельным профилем. [Теги, сборка и проверка TypeScript](development.md#изменение-моста-wails).
-- **Обычный браузер.** Передача документа из Vite через временный файл остаётся отдельным локальным сценарием. Получатель имеет один входящий слот. Пока предыдущая работа не открылась, следующую лучше не отправлять. [Граница процессов](printing.md).
+Go владеет проверкой задания, планировщиком и подтверждением парковки. Диспетчер передаёт исходную строку страничного задания. Сравнение Go SIM с WASM описано в [проверках](development.md#проверки).

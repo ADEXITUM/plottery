@@ -7,6 +7,8 @@ import (
 	"io"
 	"os"
 	"os/signal"
+
+	"plottery.local/agent/internal/grbl"
 	"strings"
 	"time"
 
@@ -26,7 +28,7 @@ func (q Queue) Run(portName string) error {
 	jobs := q.Jobs
 	ctx, done := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer done()
-	port, err := openMovementController(portName)
+	port, err := grbl.Open(portName)
 	if err != nil {
 		return err
 	}

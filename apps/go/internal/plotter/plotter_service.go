@@ -56,22 +56,12 @@ type Service struct {
 	wire           sync.Mutex // sole owner of the serial protocol, including idle polling
 	port           io.ReadWriteCloser
 	name           string
-	settingsPort   string
-	volatile       bool // no file system or persistent reference
-	browser        bool
-	usbID          string
-	identify       func(string) string
 	panel          *manualPanel
 	checked        [32]byte
 	liftReady      bool
 	liftTrial      float64
 	open           func(string) (io.ReadWriteCloser, error)
 	notifyPageTurn func()
-}
-
-// NewService owns a single port. The desktop adapter provides the OS notification.
-func NewService(notifyPageTurn func()) *Service {
-	return &Service{open: openPlotter, identify: usbIdentity, notifyPageTurn: notifyPageTurn}
 }
 
 func (d *Service) Status() Status {
@@ -92,7 +82,7 @@ func (d *Service) release() {
 	if d.port != nil {
 		_ = d.port.Close()
 	}
-	d.name, d.settingsPort, d.usbID, d.port, d.panel, d.checked = "", "", "", nil, nil, [32]byte{}
+	d.name, d.port, d.panel, d.checked = "", nil, nil, [32]byte{}
 	d.liftReady, d.liftTrial = false, 0
 }
 func (d *Service) publishPosition() {
@@ -109,7 +99,7 @@ func (d *Service) publishPosition() {
 	}
 }
 
-// A request transfers ownership to the Go worker before returning to the WebView.
+// A request transfers ownership to the Go worker before returning to the caller.
 func (d *Service) start(phase string, work func(context.Context) (string, error)) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

@@ -35,7 +35,7 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 	}
 	line = append(line, line[0])
 	job := sheet.Job{Version: 2, Device: "BtWriter", Space: "grid-mm-right-down",
-		Paper: probe.Paper, Clip: probe.Clip, InkTop: probe.InkTop, Home: &sheet.DesktopPark, Strokes: [][]sheet.Point{line}}
+		Paper: probe.Paper, Clip: probe.Clip, InkTop: probe.InkTop, Home: &sheet.PagePark, Strokes: [][]sheet.Point{line}}
 	if err := job.Validate(); err != nil {
 		return err
 	}
@@ -53,14 +53,9 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 		}
 		s := p.s
 		lift := s.lift
-		var err error
-		if !d.volatile {
-			lift, err = s.liftSetting.load()
-		}
-		if err != nil || !(math.Abs(lift) >= .1 && math.Abs(lift) <= 5) {
+		if !(math.Abs(lift) >= .1 && math.Abs(lift) <= 5) {
 			return "", errors.New("для пробы нужен сохранённый подъём ручки")
 		}
-		s.lift = lift
 		depth := -math.Copysign(distance, lift)
 		d.checked = [32]byte{}
 		if err := d.prepareMove(); err != nil {
@@ -72,19 +67,17 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 		p.at, p.down = line[0], false
 		writeFeed, zFeed := s.writeFeed, s.zFeed
 		s.writeFeed, s.zFeed = touchFeed, touchFeed
-		err = s.stream(s.planner().WritingPath(&job, p.origin, depth), nil)
+		err := s.stream(s.planner().WritingPath(&job, p.origin, depth), nil)
 		s.writeFeed, s.zFeed = writeFeed, zFeed
 		if err != nil {
 			return "", motionError(err)
 		}
-		if err := s.travelTo(p.origin.Target(sheet.DesktopPark, 0)); err != nil {
+		if err := s.travelTo(p.origin.Target(sheet.PagePark, 0)); err != nil {
 			return "", motionError(err)
 		}
-		p.at, p.down = sheet.DesktopPark, false
-		if d.volatile {
-			s.trialDepth, s.trialFace = depth, probe.Face
-		}
-		return "Ручка в парковке. Проверьте, замкнулся ли пробный кружок.", d.rememberPosition()
+		p.at, p.down = sheet.PagePark, false
+		s.trialDepth, s.trialFace = depth, probe.Face
+		return "Ручка в парковке. Проверьте, замкнулся ли пробный кружок.", nil
 	})
 }
 
@@ -123,9 +116,6 @@ func (d *Service) ProbePenLift(lift float64) error {
 		if err := s.move(start, touchFeed); err != nil {
 			return "", motionError(err)
 		}
-		if err := d.rememberPosition(); err != nil {
-			return "", err
-		}
 		d.liftTrial = lift
 		return "Ручка вернулась на исходную высоту. Подтвердите направление подъёма.", nil
 	})
@@ -140,33 +130,9 @@ func (d *Service) SavePenLift(lift float64) error {
 		if err := p.s.checkPosition(); err != nil {
 			return "", motionError(err)
 		}
-		if d.volatile {
-			clear(p.s.contacts)
-			p.s.lift, p.s.trialDepth = lift, 0
-			d.liftReady, d.liftTrial = true, 0
-			return "Подъём подтверждён до отключения.", nil
-		}
-		base, err := penSettingFor(d.settingsPort)
-		if err != nil {
-			return "", err
-		}
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		for _, face := range sheet.PaperFaces {
-			setting := base.forFace(face)
-			depth, err := setting.load()
-			if err != nil || depth*lift > 0 {
-				if err := setting.save(0); err != nil {
-					return "", err
-				}
-			}
-		}
-		if err := p.s.liftSetting.save(lift); err != nil {
-			return "", err
-		}
-		p.s.lift = lift
+		clear(p.s.contacts)
+		p.s.lift, p.s.trialDepth = lift, 0
 		d.liftReady, d.liftTrial = true, 0
-		return "Подъём ручки сохранён.", nil
+		return "Подъём подтверждён до отключения.", nil
 	})
 }

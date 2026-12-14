@@ -31,6 +31,6 @@ const Tolerance = 0.08 // mm; status rounding and XY step resolution
 var UpperRightStop = Point{X: Bed.TipRight, Y: Bed.TipTop}
 
 // Parking inside the upper-right work area leaves clearance from both switches.
-var DesktopPark = Point{X: 200, Y: 30}
+var PagePark = Point{X: 200, Y: 30}
 var NotebookPark = Point{X: 30, Y: 30}
 var NotebookTop = Point{X: 30, Y: Bed.TipTop + 1}

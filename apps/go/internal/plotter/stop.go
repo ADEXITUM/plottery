@@ -162,16 +162,10 @@ func (d *Service) interruptedResult(phase string, interrupted bool, err error) (
 			err = errors.Join(fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr), err)
 		} else if cleanCancel && motion && phase != "lift" && frozen != nil && d.panel.bound {
 			kept = d.recoverStop(*frozen)
-			if kept {
-				err = d.rememberPosition()
-			}
 		}
 	}
 	d.checked = [32]byte{}
 	if !kept {
-		if motion && d.panel != nil && d.panel.bound && d.name != simulatorName {
-			err = errors.Join(err, d.invalidatePosition())
-		}
 		d.release()
 	}
 

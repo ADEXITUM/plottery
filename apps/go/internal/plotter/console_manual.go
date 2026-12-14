@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"os/signal"
+
+	"plottery.local/agent/internal/grbl"
 )
 
 func RunManual(portName string, input io.Reader, output io.Writer) error {
 	ctx, done := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer done()
-	port, err := openMovementController(portName)
+	port, err := grbl.Open(portName)
 	if err != nil {
 		return err
 	}

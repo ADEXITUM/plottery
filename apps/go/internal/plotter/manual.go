@@ -121,7 +121,7 @@ func (p *manualPanel) action(r manualRequest) (err error) {
 	if r.Action == "park" {
 		pt = sheet.NotebookPark
 		if rightPark {
-			pt = sheet.DesktopPark
+			pt = sheet.PagePark
 		}
 	}
 	if (r.Action == "park" || r.Action == "move") && (!p.job.Clip.Allows(pt) || (p.fromCorner && !p.s.corners.inside(pt))) {

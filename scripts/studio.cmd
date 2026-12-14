@@ -3,6 +3,12 @@ setlocal
 cd /d "%~dp0..\apps\vue" || exit /b 1
 where go.exe >nul 2>nul
 if errorlevel 1 set "PATH=%LOCALAPPDATA%\Plottery\toolchain\go1.27.4\go\bin;%PATH%"
+if /i "%~1"=="test-go" (
+  go -C ..\go test ./...
+  if errorlevel 1 exit /b 1
+  go -C ..\go vet ./...
+  exit /b
+)
 where npm.cmd >nul 2>nul
 if errorlevel 1 set "PATH=%LOCALAPPDATA%\Plottery\toolchain\node-v24.14.0-win-x64;%PATH%"
 where npm.cmd >nul 2>nul

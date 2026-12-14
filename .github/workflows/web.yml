@@ -1,0 +1,28 @@
+name: Web studio
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/vue/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/go/go.mod
+          cache-dependency-path: apps/go/go.sum
+      - run: make install
+      - run: make test
+      - run: make build
+      - run: node scripts/check-web-motion.mjs
+      - run: node scripts/check-docs.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plottery-web
+          path: apps/vue/dist
+          if-no-files-found: error
