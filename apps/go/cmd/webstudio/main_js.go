@@ -22,8 +22,10 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 		if a.Index(0).String() == "Web Serial" {
 			return nil, d.ConnectUSB(a.Index(1).Float(), a.Index(2).Float())
 		}
-		if a.Index(0).String()!="SIM"{return nil,errors.New("неизвестное подключение")}
- return nil,d.ConnectSimulator()
+		if a.Index(0).String() != "SIM" {
+			return nil, errors.New("неизвестное подключение")
+		}
+		return nil, d.ConnectSimulator()
 	case "ProbePenLift":
 		return nil, d.ProbePenLift(a.Index(0).Float())
 	case "SavePenLift":
@@ -42,6 +44,8 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 		return nil, d.Park(sheet.Clip{Edge: a.Index(0).String(), Depth: a.Index(1).Float()})
 	case "CheckStart":
 		return nil, d.CheckStart(a.Index(0).String())
+	case "PrintSpread":
+		return nil, d.PrintSpread(a.Index(0).String(), a.Index(1).String(), a.Index(2).String(), func(s plotter.Status) { sendStatus(s, nil) })
 	case "PrintPageAtSpeed":
 		return nil, d.PrintPage(a.Index(0).String(), a.Index(1).String())
 	case "SetPaused":
@@ -57,6 +61,15 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 	return nil, nil
 }
 
+func sendStatus(s plotter.Status, reply map[string]any) {
+	if reply == nil {
+		reply = map[string]any{}
+	}
+	data, _ := json.Marshal(s)
+	reply["state"] = string(data)
+	post(reply)
+}
+
 func main() {
 	port := webserial.New()
 	d := plotter.NewBrowserService(port, func() { post(map[string]any{"bell": true}) })
@@ -68,12 +81,7 @@ func main() {
 			return
 		}
 		last = s
-		if reply == nil {
-			reply = map[string]any{}
-		}
-		data, _ := json.Marshal(s)
-		reply["state"] = string(data)
-		post(reply)
+		sendStatus(s, reply)
 	}
 	js.Global().Set("onmessage", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		m := args[0].Get("data")

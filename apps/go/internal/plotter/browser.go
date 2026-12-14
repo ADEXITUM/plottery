@@ -22,7 +22,7 @@ func NewBrowserService(port io.ReadWriteCloser, notify func()) *Service {
 	return &Service{notifyPageTurn: notify, open: func(name string) (io.ReadWriteCloser, error) {
 		switch name {
 		case simulatorName:
-			return simulatorPort(name)
+			return simulatorPort(), nil
 		case "Web Serial":
 			return port, nil
 		}

@@ -44,7 +44,7 @@ func bindSim(t *testing.T, d *Service) {
 }
 
 func TestServicePrintAndPark(t *testing.T) {
-	d := &Service{open: simulatorPort}
+	d := NewBrowserService(nil, nil)
 	bindSim(t, d)
 	if err := d.Manual(`{"action":"bind","corner":"TL"}`); err == nil {
 		t.Fatal("unexpected second reference corner")
@@ -227,7 +227,7 @@ func TestFinishedStrokesDoNotConfirmFailedParking(t *testing.T) {
 
 func TestSpreadTurnAfterParking(t *testing.T) {
 	signals := make(chan struct{}, 8)
-	d := &Service{open: simulatorPort, notifyPageTurn: func() { signals <- struct{}{} }}
+	d := NewBrowserService(nil, func() { signals <- struct{}{} })
 	bindSim(t, d)
 	for _, step := range []struct {
 		face, page  string
@@ -423,7 +423,7 @@ func eventsInOrder(value string, events ...string) bool {
 }
 
 func TestServiceStopOnlyActiveMotion(t *testing.T) {
-	d := &Service{open: simulatorPort}
+	d := NewBrowserService(nil, nil)
 	bindSim(t, d)
 	d.StopMotion()
 	if s := d.Status(); s.Phase != "connect" || !s.Bound {

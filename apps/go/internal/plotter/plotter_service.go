@@ -11,35 +11,36 @@ import (
 )
 
 type Status struct {
-	Port           string  `json:"port"`
-	Phase          string  `json:"phase"`
-	Message        string  `json:"message"`
-	Busy           bool    `json:"busy"`
-	Bound          bool    `json:"bound"`
-	Down           bool    `json:"down"`
-	Run            uint64  `json:"run"`
-	Simulated      bool    `json:"simulated"`
-	OperationLog   string  `json:"operationLog"`
-	Returning      bool    `json:"returning"`
-	TurnPage       bool    `json:"turnPage"`
-	Checked        bool    `json:"checked"`
-	LiftReady      bool    `json:"liftReady"`
-	LiftTrial      float64 `json:"liftTrial"`
-	JobDigest      string  `json:"jobDigest"`
-	X              float64 `json:"x"`
-	Y              float64 `json:"y"`
-	Page           int     `json:"page"`
-	Pages          int     `json:"pages"`
-	SinglePage     bool    `json:"singlePage"`
-	Face           string  `json:"face"`
-	PausePending   bool    `json:"pausePending"`
-	Paused         bool    `json:"paused"`
-	ElapsedSeconds int     `json:"elapsedSeconds"`
-	Reminder       bool    `json:"reminder"`
-	Sent           int     `json:"sent"`
-	Strokes        int     `json:"strokes"`
-	AcceptedMoves  int     `json:"acceptedMoves"`
-	TotalMoves     int     `json:"totalMoves"`
+	Spread         SpreadStatus `json:"spread"`
+	Port           string       `json:"port"`
+	Phase          string       `json:"phase"`
+	Message        string       `json:"message"`
+	Busy           bool         `json:"busy"`
+	Bound          bool         `json:"bound"`
+	Down           bool         `json:"down"`
+	Run            uint64       `json:"run"`
+	Simulated      bool         `json:"simulated"`
+	OperationLog   string       `json:"operationLog"`
+	Returning      bool         `json:"returning"`
+	TurnPage       bool         `json:"turnPage"`
+	Checked        bool         `json:"checked"`
+	LiftReady      bool         `json:"liftReady"`
+	LiftTrial      float64      `json:"liftTrial"`
+	JobDigest      string       `json:"jobDigest"`
+	X              float64      `json:"x"`
+	Y              float64      `json:"y"`
+	Page           int          `json:"page"`
+	Pages          int          `json:"pages"`
+	SinglePage     bool         `json:"singlePage"`
+	Face           string       `json:"face"`
+	PausePending   bool         `json:"pausePending"`
+	Paused         bool         `json:"paused"`
+	ElapsedSeconds int          `json:"elapsedSeconds"`
+	Reminder       bool         `json:"reminder"`
+	Sent           int          `json:"sent"`
+	Strokes        int          `json:"strokes"`
+	AcceptedMoves  int          `json:"acceptedMoves"`
+	TotalMoves     int          `json:"totalMoves"`
 }
 
 type Service struct {
@@ -110,6 +111,7 @@ func (d *Service) start(phase string, work func(context.Context) (string, error)
 	d.cancel, d.done = cancel, make(chan struct{})
 	d.silenceLocked()
 	d.state.Run++
+	d.state.Spread = SpreadStatus{}
 	d.state.ElapsedSeconds = 0
 	if phase == "print" {
 		d.state.Sent, d.state.Strokes = 0, 0

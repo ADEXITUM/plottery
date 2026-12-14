@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"strings"
 
 	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
@@ -16,15 +15,9 @@ func (d *Service) PrintPage(raw, speed string) error { return d.startPage(raw, t
 
 // Validate before reserving the port. The exact byte sequence identifies a checked start.
 func (d *Service) startPage(raw string, print bool, speed string) error {
-	if speed != "standard" && speed != "fast" {
-		return errors.New("выберите обычную или быструю скорость печати")
-	}
-	job, err := sheet.Read(strings.NewReader(raw))
+	job, err := readPage(raw, speed)
 	if err != nil {
 		return err
-	}
-	if job.Version != 2 || job.Home == nil || *job.Home != sheet.PagePark || job.UprightHatch {
-		return errors.New("для печати страницы нужно свободное место для парковки вверху справа (X200 Y30)")
 	}
 	hash := sha256.Sum256([]byte(raw))
 	phase := "preview"
@@ -166,7 +159,9 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 	lastLine := job.Strokes[len(job.Strokes)-1]
 	p.at, p.down = lastLine[len(lastLine)-1], false
 	d.mu.Lock()
-	d.state.PausePending = false
+	if !d.state.Spread.beforeRight() {
+		d.state.PausePending = false
+	}
 	d.state.Returning = true
 	d.publishPosition()
 	d.logLocked(fmt.Sprintf("Последний штрих X%.2f Y%.2f. Контроллер подтвердил подъём. Возврат в парковку.", p.at.X, p.at.Y))

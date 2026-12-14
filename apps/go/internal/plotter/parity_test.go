@@ -22,10 +22,9 @@ func (p *movementLog) Write(b []byte) (int, error) {
 
 func TestMotionParity(t *testing.T) {
 	p := &movementLog{}
-	d := &Service{open: func(port string) (io.ReadWriteCloser, error) {
-		var err error
-		p.ReadWriteCloser, err = simulatorPort(port)
-		return p, err
+	d := &Service{open: func(string) (io.ReadWriteCloser, error) {
+		p.ReadWriteCloser = simulatorPort()
+		return p, nil
 	}}
 	bindSim(t, d)
 	defer d.Close()

@@ -11,7 +11,7 @@ import (
 func (d *Service) SetPaused(run uint64, pause bool) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if run != d.state.Run || !d.state.Busy || d.state.Phase != "print" || d.state.Returning {
+	if run != d.state.Run || !d.state.Busy || d.state.Phase != "print" || (d.state.Returning && !d.state.Spread.beforeRight() && !d.state.Paused) {
 		return errors.New("эта печать уже недоступна")
 	}
 	if pause {
