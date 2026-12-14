@@ -18,8 +18,7 @@ const $ = id => document.getElementById(id)
 const label = document.querySelector('label')
 const input = document.querySelector('input')
 const bar = document.querySelector('progress')
-const encode = text => new TextEncoder().encode(text)
-const delay = ms => new Promise(resolve => setTimeout(resolve, ms))
+/* TRANSPORT */
 let session
 
 function show(step, title, hint, canLeave = false) {
@@ -130,20 +129,10 @@ async function receive(c, m) {
   if (m.error) return finish(c, 'error', m.error)
   if (m.ready) {
     clearTimeout(c.timer)
-    readPort(c)
+    readPort(c,message=>finish(c,'error',message))
     command(c, 'connect')
   } else if (typeof m.write === 'string') {
-    try {
-      const timer = setTimeout(() => finish(c, 'error', 'Нет ответа от USB при записи.'), 1900)
-      try {
-        await c.writer.write(encode(m.write))
-      } finally {
-        clearTimeout(timer)
-      }
-      if (!c.closed) c.worker.postMessage({ kind: 'sent', ok: true })
-    } catch (err) {
-      finish(c, 'error', 'Ошибка записи USB. ' + err.message)
-    }
+    await writeSerial(c,m.write,message=>finish(c,'error',message))
   } else if (m.state) {
     const s = JSON.parse(m.state)
     if (!c.pending || s.run <= c.lastRun) return
@@ -165,18 +154,6 @@ async function receive(c, m) {
   }
 }
 
-async function readPort(c) {
-  try {
-    while (!c.closed) {
-      const { value, done } = await c.reader.read()
-      if (done) throw Error('Порт закрылся.')
-      if (!c.closed) c.worker.postMessage({ kind: 'bytes', bytes: value })
-    }
-  } catch (err) {
-    finish(c, 'error', 'Потеряна связь по USB. ' + err.message)
-  }
-}
-
 async function connect() {
   if (session) return
   const c = session = { lastRun: 0 }
@@ -185,12 +162,7 @@ async function connect() {
   try {
     c.port = await navigator.serial.requestPort()
     show('USB', 'Открываем порт…', 'Подготавливаем локальный модуль печати.')
-    await c.port.open({ baudRate: 115200, dataBits: 8, stopBits: 1, parity: 'none', flowControl: 'none' })
-    c.open = true
-    await c.port.setSignals({ dataTerminalReady: false, requestToSend: false })
-    await delay(1000)
-    c.reader = c.port.readable.getReader()
-    c.writer = c.port.writable.getWriter()
+    await openSerial(c)
     const source = JSON.parse($('runtime').textContent) + '\nself.onmessage = ' + bootstrap.toString()
     c.url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }))
     c.worker = new Worker(c.url)
@@ -208,10 +180,6 @@ async function connect() {
   }
 }
 
-function hold(c) {
-  if (c.moving && c.writer) return c.writer.write(encode('!')).catch(() => {})
-}
-
 async function finish(c, result, message) {
   if (c.closed) return
   c.closed = true
@@ -224,15 +192,7 @@ async function finish(c, result, message) {
     $('alert').hidden = false
     $('alert').textContent = message || 'Нет подтверждения от плоттера.'
   }
-  const cleanup = async () => {
-    await hold(c)
-    await c.reader?.cancel().catch(() => {})
-    c.reader?.releaseLock()
-    c.writer?.releaseLock()
-    if (c.open) await c.port.close()
-  }
-  const closed = await Promise.race([cleanup().then(() => true, () => false), delay(4000).then(() => false)])
-  if (!closed) {
+  if (!await closeSerial(c)) {
     $('hint').textContent += '\nЗакрытие порта не подтверждено. Проверьте устройство и закройте вкладку.'
     return
   }

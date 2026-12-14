@@ -1,6 +1,32 @@
+import {openSerial,writeSerial,readPort,closeSerial} from './serial.js'
 import Engine from './engine.worker.js?worker'
 import type {PlotterCommands} from './desktop'
 import type {PlotterStatus} from './bridge'
+
+interface SerialSession {
+  port:unknown
+  worker:Worker
+  release:()=>void
+  closed:boolean
+  moving:boolean
+}
+type SerialNavigator=Navigator & {serial?:{requestPort():Promise<unknown>}}
+const serial=()=> (navigator as SerialNavigator).serial
+export function usbSupported(){
+  return !!(window.isSecureContext&&serial()?.requestPort&&navigator.locks)
+}
+async function claimPort(){
+  if(!usbSupported())throw Error('Нужен Chrome или Edge на компьютере и защищённое соединение.')
+  let port:unknown
+  try{port=await serial()!.requestPort()}
+  catch(e){throw Error(e instanceof DOMException&&e.name==='NotFoundError'?'Выбор порта отменён.':'Нет разрешения на USB. Проверьте настройки браузера.')}
+  return new Promise<{port:unknown;release:()=>void}>((resolve,reject)=>{
+    void navigator.locks.request('plottery-usb',{ifAvailable:true},lock=>{
+      if(!lock)throw Error('Плоттер занят другой вкладкой. Завершите сеанс в ней.')
+      return new Promise<void>(release=>resolve({port,release}))
+    }).catch(reject)
+  })
+}
 
 let audio:AudioContext|undefined
 function bell(){
@@ -15,8 +41,26 @@ function bell(){
 
 export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void):PlotterCommands{
   let worker:Worker|undefined,last:PlotterStatus|undefined,offset=0,id=0
+  let usb:SerialSession|undefined,connecting=false
+  function beforeUnload(e:BeforeUnloadEvent){
+    if(usb?.moving){e.preventDefault();e.returnValue=true}
+  }
+  function leave(){
+    if(usb)fail('Вкладка закрыта. Проверьте остановку и подключитесь заново.')
+  }
   const requests=new Map<number,{resolve:(value:any)=>void;reject:(e:Error)=>void}>()
   function close(reason:string){
+    window.removeEventListener('beforeunload',beforeUnload)
+    window.removeEventListener('pagehide',leave)
+    if(usb){
+      const session=usb
+      usb=undefined
+      session.closed=true
+      void closeSerial(session).then(closed=>{
+        if(closed)session.release()
+        else problem('Закрытие USB не подтверждено. Проверьте плоттер и закройте вкладку.')
+      })
+    }
     worker?.terminate()
     worker=undefined
     for(const request of requests.values())request.reject(Error(reason))
@@ -31,13 +75,23 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     problem(message)
   }
   async function connect(port:string){
-    if(worker)throw Error('Дождитесь отключения плоттера')
-    if(port!=='SIM')throw Error('Выберите симулятор')
+    if(worker||connecting)throw Error('Дождитесь отключения плоттера')
+    connecting=true
+    try{await start(port)}finally{connecting=false}
+  }
+  async function start(port:string){
     if(window.AudioContext){
       audio??=new AudioContext()
       void audio.resume().catch(()=>{})
     }
-    const current=worker=new Engine()
+    const claimed=port==='SIM'?undefined:await claimPort()
+    try{worker=new Engine()}catch(e){claimed?.release();throw e}
+    const current=worker
+    if(claimed){
+      usb={...claimed,worker:current,closed:false,moving:false}
+      window.addEventListener('beforeunload',beforeUnload)
+      window.addEventListener('pagehide',leave)
+    }
     offset=last?.run??0
     const ready=new Promise<void>((resolve,reject)=>{
       requests.set(0,{resolve,reject})
@@ -45,11 +99,17 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
       current.onmessage=({data:m})=>{
         if(current!==worker)return
         if(m.fatal)return fail(m.fatal)
+        if(usb&&typeof m.write==='string'){
+          const session=usb
+          void writeSerial(session,m.write,(reason:string)=>{if(session===usb)fail(reason)})
+          return
+        }
         if(m.bell)return bell()
         if(m.ready){requests.delete(0);resolve();return}
         if(m.state){
           const status:PlotterStatus=JSON.parse(m.state)
           status.run+=offset
+          if(usb)usb.moving=status.busy&&['lift','park','preview','print','contact','stopping'].includes(status.phase)
           last=status
           publish(status)
         }
@@ -64,11 +124,21 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     })
     const timer=setTimeout(()=>{if(current===worker)fail('Модуль печати не отвечает')},20000)
     try{await ready}finally{clearTimeout(timer)}
+    if(usb){
+      const session=usb
+      try{await openSerial(session)}catch(e){
+        close('USB недоступен')
+        throw Error('Не удалось открыть порт. Проверьте кабель и закройте другие программы. '+String(e))
+      }
+      if(session!==usb)return
+      void readPort(session,(reason:string)=>{if(session===usb)fail(reason)})
+    }
     return call<void>('Connect',port)
   }
   function call<T>(method:keyof PlotterCommands,...args:unknown[]){
     return new Promise<T>((resolve,reject)=>{
       if(!worker)return reject(Error('Подключите плоттер'))
+      if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed'].includes(method))usb.moving=true
       requests.set(++id,{resolve,reject})
       worker.postMessage({method,args,id})
     })

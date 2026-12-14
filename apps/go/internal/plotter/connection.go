@@ -48,7 +48,7 @@ func (d *Service) Connect(name, settingsPort string) error {
 			s.corners = cornerProfile{sheet.Bed.TipRight - sheet.Bed.TipLeft, sheet.Bed.TipBottom - sheet.Bed.TipTop}
 		}
 		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
-		if d.volatile {
+		if d.volatile && name != simulatorName {
 			return "BtWriter отвечает. Отсчёт нужно подтвердить вручную.", nil
 		}
 		if name == simulatorName {

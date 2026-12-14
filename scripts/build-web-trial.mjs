@@ -20,6 +20,7 @@ try {
   const source = name => read(join(cwd, 'cmd/webtrial', name))
   const html = source('trial.html')
     .replace('/* SCRIPT */', () => source('trial.js'))
+    .replace('/* TRANSPORT */', () => read(join(root,'apps/vue/src/plotter/serial.js')).replace(/^export /gm,''))
     .replace('__RUNTIME__', () => JSON.stringify(runtime).replaceAll('<', '\\u003c'))
     .replace('__WASM__', () => gzipSync(readFileSync(target), { level: 9 }).toString('base64'))
     .replace('GO_LICENSE', () => read(join(goroot, 'LICENSE')))

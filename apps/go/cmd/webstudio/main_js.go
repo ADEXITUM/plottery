@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"plottery.local/agent/internal/webserial"
 	"syscall/js"
 	"time"
 
@@ -18,10 +19,7 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 	a := m.Get("args")
 	switch m.Get("method").String() {
 	case "Connect":
-		if a.Index(0).String() != "SIM" {
-			return nil, errors.New("выберите симулятор")
-		}
-		return nil, d.Connect("SIM", "")
+		return nil, d.Connect(a.Index(0).String(), "")
 	case "Manual":
 		return nil, d.Manual(a.Index(0).String())
 	case "Park":
@@ -44,7 +42,8 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 }
 
 func main() {
-	d := plotter.NewService(func() { post(map[string]any{"bell": true}) })
+	port := webserial.New()
+	d := plotter.NewBrowserService(port, func() { post(map[string]any{"bell": true}) })
 	go d.Monitor(context.Background())
 	var last plotter.Status
 	publish := func(reply map[string]any) {
@@ -62,6 +61,9 @@ func main() {
 	}
 	js.Global().Set("onmessage", js.FuncOf(func(_ js.Value, args []js.Value) any {
 		m := args[0].Get("data")
+		if port.Receive(m) {
+			return nil
+		}
 		go func() {
 			result, err := dispatch(d, m)
 			reply := map[string]any{"id": m.Get("id").Int(), "value": result}

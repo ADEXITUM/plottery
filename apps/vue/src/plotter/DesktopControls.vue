@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
+import {usbSupported} from './web'
 import {desktop} from './shell'
 import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
 import type {BedProfile,PenPoint} from '../data/model'
@@ -147,7 +148,13 @@ function preventHeldActivation(event:KeyboardEvent){
           <p class="hint">Проверьте укладку, печать и парковку без подключения плоттера. Результат появится в истории с пометкой «Симуляция».</p>
           <button class="primary" :disabled="busy" @click="run(()=>api.Connect('SIM',''))">Подключить симулятор</button>
         </template>
-        <p v-else-if="!desktop">Для подключения нужен Web Serial.</p>
+        <template v-else-if="!desktop">
+          <p v-if="!usbSupported()" role="alert">Нет доступа к Web Serial. Откройте студию в Chrome или Edge на компьютере через HTTPS или localhost. Симулятор доступен без USB.</p>
+          <template v-else>
+            <p>Выберите BtWriter. Сначала проверим контроллер без движения. Привязка и настройки ручки действуют до отключения.</p>
+            <button class="primary" :disabled="busy" @click="run(()=>api.Connect('Web Serial',''))">Выбрать USB-порт</button>
+          </template>
+        </template>
         <template v-else>
           <div class="input-row">
             <label class="field" for="print-port">Порт плоттера</label>
