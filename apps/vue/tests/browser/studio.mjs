@@ -72,6 +72,28 @@ async function createPage(bridge){
   const button=name=>page.getByRole('button',{name,exact:true})
   return {page,button,click:name=>button(name).click()}
 }
+async function onboarding(){
+  const {page,click}=await createPage(false)
+  await page.setViewportSize({width:390,height:844})
+  await click('Как это работает')
+  const title=page.locator('.studio-guide h2')
+  assert.equal(await title.innerText(),'Подготовьте текст')
+  await click('Дальше')
+  await click('Дальше')
+  await click('Закрыть знакомство')
+  await click('Как начать')
+  assert.equal(await title.innerText(),'Подключите плоттер')
+  await click('Назад')
+  assert.equal(await title.innerText(),'Выберите бумагу')
+  await click('Дальше')
+  await click('Дальше')
+  await click('Перейти к печати')
+  await page.getByText('Как печатать?',{exact:true}).waitFor()
+  await page.keyboard.press('Escape')
+  await click('Как начать')
+  assert.equal(await title.innerText(),'Подготовьте текст')
+  await page.close()
+}
 async function hands(){
   const {page,click}=await createPage(false)
   await click('Начать с чистого листа')
@@ -553,6 +575,7 @@ async function stopping(){
   await page.close()
 }
 try{
+  await onboarding()
   await hands()
   await imageRoutes()
   await changePen()

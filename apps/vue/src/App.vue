@@ -59,7 +59,7 @@ const firstVisit=ref(false)
 const saveProblem=computed(()=>store.documentSaveError||store.saveError)
 const newDesign=useLocalOption('plottery.new-design',true)
 watch(newDesign,value=>{document.documentElement.dataset.design=value?'studio':'classic'},{immediate:true})
-const profileView=ref<ProfileView|null>(null), current=ref(0), selected=ref(''), guideOpen=ref(false)
+const profileView=ref<ProfileView|null>(null), current=ref(0), selected=ref(''), guideOpen=ref(false), guideStep=ref(0)
 const styleSource=ref<'editor'|'add'|'welcome'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
@@ -594,7 +594,7 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
-<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>
 <ProfilePanel v-model:design="newDesign" v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>

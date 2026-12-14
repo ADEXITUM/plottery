@@ -32,7 +32,7 @@ async function wizard(context=undefined,unsupported=false,sample='text'){
     await click(p,'Весь документ с начала')
   }else await click(p,'Печать на плоттере')
   await click(p,'Плоттер USB')
-  if(!unsupported)await p.getByRole('checkbox',{name:/Ход от правого/}).check()
+  if(!unsupported)assert.equal(await p.getByLabel('Ход влево от упора, мм').isVisible(),false)
   return p
 }
 async function connections(){
@@ -41,13 +41,13 @@ async function connections(){
   await absent.close()
   const p=await wizard()
   await p.setViewportSize({width:390,height:844})
+  await p.getByText('Настроить ход каретки').click()
   const width=p.getByLabel('Ход влево от упора, мм')
   const normal=await width.inputValue()
   await width.fill('10')
   await p.getByText(/парковка недоступна/).waitFor()
   assert.ok(await button(p,'Выбрать USB-порт').isDisabled())
   await width.fill(normal)
-  await p.getByRole('checkbox',{name:/Ход от правого/}).check()
   await mode(p,{cancel:true})
   await choose(p)
   await p.getByText(/Выбор порта отменён/).waitFor()
@@ -60,6 +60,9 @@ async function connections(){
   const a=await wizard()
   await choose(a)
   await button(a,'Запомнить положение').waitFor()
+  await a.getByText(/крайнее правое верхнее положение/).waitFor()
+  assert.doesNotMatch(await a.locator('.workflow-main').innerText(),/X\d|Y\d|мм/)
+  assert.ok((await writes(a)).every(x=>!x.startsWith('G')))
   const b=await wizard(a.context())
   await b.setViewportSize({width:360,height:790})
   await choose(b)

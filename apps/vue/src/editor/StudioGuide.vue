@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {nextTick,onMounted,ref} from 'vue'
+import {penOrigin} from '../plotter/instructions'
 import Icon from '../components/Icon.vue'
 import {engine} from '../handwriting/engine'
 import {useStudio} from '../data/store'
@@ -11,12 +12,15 @@ const emit=defineEmits<{close:[];create:[];opened:[];paper:[];print:[];handwriti
 const steps=[
   {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Работа сохраняется автоматически и появится в «Моих документах».'},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
-  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите «Плоттер USB» и порт. Для первого отсчёта доведите каретку до упора вправо и вверх. Перо оставьте поднятым.',tip:'Для пробы без USB выберите «Симулятор». Если нужен только файл, в редакторе откройте «Экспорт».'},
+  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите «Плоттер USB» и порт. '+penOrigin,tip:'Для пробы без USB выберите «Симулятор». Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
 ]
-const index=ref(props.firstVisit?-1:0),modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>()
-async function turn(n:number) {
+const step=defineModel<number>('step',{required:true})
+const index=ref(props.firstVisit?-1:step.value),modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>()
+async function turn(n:number,event:MouseEvent) {
+  if(event.detail>1)return
   index.value=n
+  step.value=Math.max(0,n)
   await nextTick()
   heading.value?.focus()
 }
@@ -73,7 +77,7 @@ onMounted(()=>{
       </div>
       <p class="guide-tip">Работы сохраняются автоматически в разделе «Мои документы» на этом устройстве.</p>
       <footer>
-        <button class="link-btn" @click="turn(0)">Как это работает</button>
+        <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
       </footer>
     </template>
@@ -84,11 +88,11 @@ onMounted(()=>{
     <p class="guide-tip">{{steps[index].tip}}</p>
     <button v-if="index===0" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
     <footer>
-      <button v-if="index||firstVisit" class="quiet" @click="turn(index-1)"><Icon name="back"/>Назад</button>
+      <button v-if="index||firstVisit" class="quiet" @click="turn(index-1,$event)"><Icon name="back"/>Назад</button>
       <button v-else class="link-btn" @click="emit('close')">К редактору</button>
-      <button v-if="index+1<steps.length" class="primary" @click="turn(index+1)">Дальше<Icon name="next"/></button>
-      <button v-else-if="readyToPrint" class="primary" @click="emit('print')">Перейти к печати<Icon name="next"/></button>
-      <button v-else class="primary" @click="emit('paper')">Выбрать бумагу<Icon name="next"/></button>
+      <button v-if="index+1<steps.length" class="primary" @click="turn(index+1,$event)">Дальше<Icon name="next"/></button>
+      <button v-else-if="readyToPrint" class="primary" @click="if($event.detail<=1){step=0;emit('print')}">Перейти к печати<Icon name="next"/></button>
+      <button v-else class="primary" @click="if($event.detail<=1){step=0;emit('paper')}">Выбрать бумагу<Icon name="next"/></button>
     </footer>
     </template>
   </dialog>
