@@ -1,5 +1,5 @@
 import {computed,nextTick,onBeforeUnmount,ref,useTemplateRef,watch,type Ref} from 'vue'
-import {plotter,dismissedPlotterRun} from './desktop'
+import {plotter,dismissedPlotterRun} from './controller'
 
 export const printSteps=[{id:'device',label:'Плоттер'},{id:'paper',label:'Укладка бумаги'},{id:'print',label:'Печать'}] as const
 type PrintStep=typeof printSteps[number]['id']

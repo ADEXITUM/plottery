@@ -10,7 +10,7 @@ export function useSheetZoom(compact:Ref<boolean>, mode:()=> 'edit'|'paper'|'exp
     try{
       const saved=localStorage.getItem(name)
       if(saved==='fit'||saved==='large')zoomed.value=saved==='large'
-    }catch{ /* Storage can be disabled in a private WebView. */ }
+    }catch{ /* Storage can be disabled in a private browsing session. */ }
   },{immediate:true,flush:'sync'})
   function toggleZoom(){
     zoomed.value=!zoomed.value

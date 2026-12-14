@@ -7,28 +7,25 @@ const url=new URL(process.argv[2]??'http://localhost:5173/')
 assert.ok(['localhost','127.0.0.1','[::1]'].includes(url.hostname))
 
 // The stub stays busy until the test explicitly confirms parking.
-function stubDesktop(){
-  const listeners=new Map()
+function stubPrintWorker(){
+  let worker
   let status={run:0,phase:'',port:'',x:213,y:22,busy:false,bound:false,liftReady:false,jobDigest:''}
   function publish(change) {
     status={...status,...change}
-    listeners.get('plotter:status')?.({...status})
+    worker?.onmessage({data:{state:JSON.stringify(status)}})
   }
-  window.runtime={EventsOn(name,fn){listeners.set(name,fn);return ()=>listeners.delete(name)}}
   window.pagesSent=[]
-  window.useCalibratedStub=()=>publish({run:1,phase:'connect',port:'test-only',bound:true,simulated:false,liftReady:true})
+  window.useCalibratedStub=()=>{window.calibrated=true}
   window.contactActions=[]
   window.writing=()=>{window.startWritingInstead=true}
 
   window.finishParking=()=>publish({
     busy:false,returning:false,reminder:true,sent:status.strokes,turnPage:!status.singlePage&&status.face==='upper'&&status.page<status.pages,
   })
-  window.go={main:{Desktop:{
-    Ports:async()=>[],SavedPlotterPorts:async()=>[],TakeBrowserPrint:async()=>'',
-    Status:async()=>({...status}),
+  const commands={
     async Connect(port){
       if(port!=='SIM')throw Error('Only SIM is available')
-      publish({run:1,phase:'connect',port,bound:true,simulated:true,liftReady:true})
+      publish({run:1,phase:'connect',port:window.calibrated?"test-only":port,bound:true,simulated:!window.calibrated,liftReady:true})
     },
     PaperContact:async()=>3,
     async ProbePaperContact(probe,value){
@@ -54,19 +51,33 @@ function stubDesktop(){
     },
     async AcknowledgePage(run){if(status.run===run)publish({reminder:false})},
     async Stop(){publish({phase:'stopped',busy:false,returning:false,message:'Очередь печати очищена.'})},
-  }}}
+  }
+  const NativeWorker=window.Worker
+  window.Worker=class {
+    constructor(url,options){
+      if(!String(url).includes('engine.worker'))return new NativeWorker(url,options)
+      worker=this
+      queueMicrotask(()=>this.onmessage({data:{ready:true}}))
+    }
+    async postMessage({method,args,id}){
+      try{
+        const value=await commands[method](...args)
+        this.onmessage({data:{id,value}})
+      }catch(e){this.onmessage({data:{id,error:String(e)}})}
+    }
+    terminate(){worker=undefined}
+  }
 }
 
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL??'chrome',headless:true})
 const errors=[]
 let newDesign=true
-async function createPage(bridge){
+async function createPage(stub){
   const page=await browser.newPage({viewport:{width:1280,height:860}})
   page.setDefaultTimeout(10000)
   page.setDefaultTimeout(8000)
   page.on('pageerror',error=>errors.push(error.message))
-  await page.route('**/api/desktop-print',route=>route.abort())
-  if(bridge)await page.addInitScript(stubDesktop)
+  if(stub)await page.addInitScript(stubPrintWorker)
   if(!newDesign)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','0'))
   await page.goto(url.href)
   const button=name=>page.getByRole('button',{name,exact:true})
@@ -230,7 +241,7 @@ async function backupAfterFailure(storage){
 async function browserTransfer(){
   const {page,click}=await createPage(false)
   const requests=[]
-  page.on('request',r=>{if(r.url().includes('/api/desktop-print'))requests.push(r.url())})
+  page.on('request',r=>{if(r.url().includes('/api/'))requests.push(r.url())})
   await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText(Array(75).fill('Строка').join('\n'))
@@ -464,6 +475,7 @@ async function changePen(){
   await button('К печати примера').waitFor()
   await page.evaluate(()=>window.useCalibratedStub())
   await click('К печати примера')
+  await click('Подключить симулятор')
   await placement(page,'sheet')
   await click('Бумага уложена · к печати')
   await click('Сменить ручку · проверить касание')

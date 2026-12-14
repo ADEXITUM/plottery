@@ -11,7 +11,7 @@ const vite=await createServer({
   optimizeDeps:{noDiscovery:true,include:[]},logLevel:'error',
 })
 after(()=>vite.close())
-const {acceptStatus,plotter,jobDigest}=await vite.ssrLoadModule('/src/plotter/desktop.ts')
+const {acceptStatus,plotter,jobDigest}=await vite.ssrLoadModule('/src/plotter/controller.ts')
 const {usePrintArchive}=await vite.ssrLoadModule('/src/plotter/print-archive.ts')
 const {useStudio}=await vite.ssrLoadModule('/src/data/store.ts')
 

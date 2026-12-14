@@ -1,7 +1,7 @@
 import {shallowRef,watch,type InjectionKey,type ShallowRef} from 'vue'
 import {snapshot,useStudio} from '../data/store'
 import type {PrintCopy,Records} from '../data/model'
-import {plotter,jobDigest} from './desktop'
+import {plotter,jobDigest} from './controller'
 
 interface Series {id:string;page:number;count:number;seconds:number;run:number;simulated:boolean}
 export const printSeries:InjectionKey<ShallowRef<Series|undefined>>=Symbol('printSeries')

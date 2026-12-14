@@ -1,7 +1,6 @@
 import {openSerial,writeSerial,readPort,closeSerial} from './serial.js'
 import Engine from './engine.worker.js?worker'
-import type {PlotterCommands} from './desktop'
-import type {PlotterStatus} from './bridge'
+import type {PlotterCommands,PlotterStatus} from './protocol'
 
 interface SerialSession {
   port:unknown
@@ -169,7 +168,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     }
     return call<void>('Connect',port,width,height)
   }
-  function call<T>(method:keyof PlotterCommands,...args:unknown[]){
+  function call<T>(method:'Connect'|Exclude<keyof PlotterCommands,'connectUSB'|'connectSimulator'|'Status'>,...args:unknown[]){
     return new Promise<T>((resolve,reject)=>{
       if(!worker)return reject(Error('Подключите плоттер'))
       if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed'].includes(method)){
@@ -182,9 +181,8 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     })
   }
   return {
-    Ports:async()=>[],SavedPlotterPorts:async()=>[],
     Status:async()=>{if(!last)throw Error('Нет статуса плоттера');return last},
-    Connect:port=>port==='SIM'?connect(port):Promise.reject(Error('Подтвердите ход осей перед подключением USB')),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
+    connectSimulator:()=>connect('SIM'),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
     ProbePenLift:n=>call('ProbePenLift',n),SavePenLift:n=>call('SavePenLift',n),
     PaperContact:(port,face)=>call('PaperContact',port,face),
     ProbePaperContact:(raw,n)=>call('ProbePaperContact',raw,n),

@@ -1,14 +1,11 @@
 import {shallowRef} from 'vue'
 
-import type {Desktop,PlotterStatus} from './bridge'
+import type {PlotterStatus} from './protocol'
 import {webPlotter,previousInterruption} from './web'
-import {desktop,observeDesktopStatus} from './shell'
-export type {PlotterPort} from './bridge'
 
-export type PlotterCommands=Omit<Desktop,'SaveFile'|'ClipboardImage'|'TakeBrowserPrint'> & {connectUSB?:(width:number,height:number)=>Promise<void>}
-export const commands:PlotterCommands=desktop??webPlotter(s=>{acceptStatus(s);bridgeError.value=''},message=>{bridgeError.value=message})
+export const commands=webPlotter(s=>{acceptStatus(s);bridgeError.value=''},message=>{bridgeError.value=message})
 export const plotter=shallowRef<PlotterStatus>()
-export const bridgeError=shallowRef('')
+export const bridgeError=shallowRef(previousInterruption())
 export function silencePage(){
   if(plotter.value?.reminder)void commands?.AcknowledgePage(plotter.value.run).catch(e=>{bridgeError.value=String(e)})
 }
@@ -20,7 +17,7 @@ export async function jobDigest(raw:string) {
   return Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
 }
 
-// A requested snapshot and a pushed event can cross on the WebView bridge.
+// A requested snapshot and a pushed event can cross on the worker channel.
 export function acceptStatus(next:PlotterStatus) {
   const last=plotter.value
   if(last){
@@ -35,10 +32,3 @@ export function acceptStatus(next:PlotterStatus) {
   }
   plotter.value=next
 }
-export function observePlotter() {
-  if(!desktop){bridgeError.value=previousInterruption();return ()=>{}}
-  const off=observeDesktopStatus(s=>{acceptStatus(s);bridgeError.value=''})
-  void commands.Status().then(acceptStatus).catch(e=>{bridgeError.value=String(e)})
-  return off
-}
-

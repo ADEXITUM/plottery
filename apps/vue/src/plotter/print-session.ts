@@ -1,15 +1,13 @@
-import {provide,computed,reactive,ref,shallowRef,watch,onMounted,onBeforeUnmount} from 'vue'
+import {provide,computed,reactive,ref,shallowRef,watch} from 'vue'
 import {useStudio} from '../data/store'
 import type {LetterDocument,Records} from '../data/model'
-import {readDocumentFile} from '../data/document-file'
 import {typeset} from '../rendering/pages'
 import {savedRenderHand} from '../handwriting/engine'
-import {desktop,observeInbox} from './shell'
-import {observePlotter,plotter,dismissedPlotterRun,silencePage} from './desktop'
+import {plotter,dismissedPlotterRun,silencePage} from './controller'
 import {usePrintArchive,printSeries} from './print-archive'
 
 export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(index:number)=>void,
-  returnToEditor:()=>void,openHistory:()=>void,closeOverlays:()=>void){
+  returnToEditor:()=>void,openHistory:()=>void){
   const store=useStudio(),doc=store.state.document
   const bedOpen=ref(false)
   const printing=ref(false)
@@ -19,10 +17,7 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     printing.value=print
     bedOpen.value=true
   }
-  const stopObserving=observePlotter()
-  onBeforeUnmount(stopObserving)
-  const browserPrint=shallowRef<ReturnType<typeof readDocumentFile>>(),browserPage=ref(0)
-  let lastPrintSource:Records|undefined,restoredLocal:Records|undefined
+  const printCopy=shallowRef<Records>(),copyPage=ref(0)
   const {track:trackPrint,series,resetSeries}=usePrintArchive()
   provide(printSeries,series)
   const localPrinting=shallowRef<{id:LetterDocument['id'];before:number;page:number}>()
@@ -38,12 +33,10 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     if(job&&status&&status.run>job.before&&!status.busy)localPrinting.value=undefined
   },{flush:'sync'})
   const printedEditorRecords=shallowRef('')
-  function rememberPrint(source?:ReturnType<typeof readDocumentFile>){
+  function rememberPrint(source?:Records){
     // A series can continue from a local snapshot after edits. Keep the link to
     // the editable original for every subsequent page, even with the wizard closed.
-    const fromLocal=source&&source===restoredLocal
-    lastPrintSource=fromLocal?undefined:source
-    printedEditorRecords.value=fromLocal?JSON.stringify(source):source?'':requestedPrintRecords
+    printedEditorRecords.value=source?JSON.stringify(source):requestedPrintRecords
     requestedPrintRecords=''
   }
   function dismissPrevious(){
@@ -67,48 +60,28 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   function showPrintHistory(){
     silencePage()
     bedOpen.value=false
-    browserPrint.value=undefined
+    printCopy.value=undefined
     openHistory()
   }
   function resumePrint(){
     returnToEditor()
     const index=(plotter.value?.page??1)-1
-    restoredLocal=printedEditorRecords.value&&printedEditorRecords.value!==JSON.stringify(store.state)
+    const saved=printedEditorRecords.value&&printedEditorRecords.value!==JSON.stringify(store.state)
       ?reactive(JSON.parse(printedEditorRecords.value) as Records):undefined
-    const saved=lastPrintSource??restoredLocal
     singlePage.value=!!plotter.value?.singlePage
     if(saved){
-      browserPrint.value=saved
-      browserPage.value=index
+      printCopy.value=saved
+      copyPage.value=index
     }else{
       turnPage(index)
       showBed(true,singlePage.value)
     }
   }
-  const browserPages=computed(()=>{
-    const r=browserPrint.value
+  const copyPages=computed(()=>{
+    const r=printCopy.value
     if(!r)return
     return typeset(r.document,savedRenderHand(r.handwriting),r.user.bed)
   })
-  async function receiveBrowserPrint() {
-    try {
-      const raw=await desktop?.TakeBrowserPrint()
-      if(!raw)return
-      const records=readDocumentFile(raw)
-      resetSeries()
-      bedOpen.value=false;closeOverlays()
-      if(plotter.value?.phase==='print'&&!plotter.value.busy)dismissPrevious()
-      browserPrint.value=reactive(records)
-      const request=JSON.parse(raw)
-      singlePage.value=request.singlePage===true
-      browserPage.value=Math.min(Math.max(0,Number(request.page)||0),browserPages.value!.count-1)
-    } catch(e){browserPrint.value=undefined;printProblem.value=String(e)}
-  }
-  let stopInbox:(()=>void)|undefined
-  onMounted(()=>{
-    stopInbox=observeInbox(receiveBrowserPrint)
-  })
-  onBeforeUnmount(()=>stopInbox?.())
   async function printCurrent(scope:'document'|'page') {
     const single=scope==='page'
     const index=single?indexNow():0
@@ -118,10 +91,9 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     turnPage(index)
     showBed(true,single)
   }
-  const printProblem=ref('')
   return {
-    bedOpen,printing,singlePage,showBed,browserPrint,browserPage,browserPages,
+    bedOpen,printing,singlePage,showBed,printCopy,copyPage,copyPages,
     trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
-    resumePrint,printCurrent,printProblem,editedSincePrint,continueEdited,
+    resumePrint,printCurrent,editedSincePrint,continueEdited,
   }
 }

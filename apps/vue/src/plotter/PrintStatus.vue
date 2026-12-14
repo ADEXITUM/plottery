@@ -3,7 +3,7 @@ import {computed,ref,watch,inject} from 'vue'
 import Icon from '../components/Icon.vue'
 import {printSeries} from './print-archive'
 import {duration} from './timing'
-import {commands,plotter,bridgeError,silencePage,dismissedPlotterRun} from './desktop'
+import {commands,plotter,bridgeError,silencePage,dismissedPlotterRun} from './controller'
 const props=defineProps<{compact?:boolean;hideFinished?:boolean}>()
 const emit=defineEmits<{resume:[]}>()
 const s=plotter,observedRun=ref<number>()

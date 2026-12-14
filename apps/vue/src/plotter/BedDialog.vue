@@ -15,10 +15,10 @@ import {notebookRedField,notebookSide,pageGrid,printOffset,redMargin,selectedNot
 import {useLocalOption} from '../data/local-option'
 import PrintAlignment from '../editor/PrintAlignment.vue'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
-import DesktopControls from './DesktopControls.vue'
+import PlotterControls from './PlotterControls.vue'
 import {printSteps,usePrintSteps,type TableTab} from './print-steps'
 import PrintStatus from './PrintStatus.vue'
-import {plotter,jobDigest,dismissedPlotterRun} from './desktop'
+import {plotter,jobDigest,dismissedPlotterRun} from './controller'
 import PlacementGuide from './PlacementGuide.vue'
 
 const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean;singlePage?:boolean}>()
@@ -533,7 +533,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
     </div>
     <section ref="focusedStepHeading" class="bed-controls">
       <template v-if="tab==='manual'">
-        <DesktopControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
+        <PlotterControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
           :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :turned-spread="turnedSpread"
@@ -543,7 +543,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
             <p>Проверьте поправку печати для этой стороны.</p>
             <PrintAlignment :doc="doc" :side="pageSide" :profile="paperProfile" expanded/>
           </template>
-        </DesktopControls>
+        </PlotterControls>
       </template>
       <template v-if="tab==='trial'||tab==='sheet'">
       <div class="dimension-pair"><label class="field">Зажим<select :value="profile.edge" @change="setEdge"><option v-for="(label,k) of edges" :key="k" :value="k">{{label}}</option></select></label>

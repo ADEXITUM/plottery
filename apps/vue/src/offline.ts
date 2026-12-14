@@ -1,8 +1,7 @@
 import {ref} from 'vue'
-import {desktop} from './plotter/shell'
 export const offlineStatus=ref('')
 export async function prepareOffline(){
-  if(!import.meta.env.PROD||desktop)return
+  if(!import.meta.env.PROD)return
   offlineStatus.value='Готовим студию для работы без сети…'
   try{
     const registration=await navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})

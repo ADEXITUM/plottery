@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
+import {computed,nextTick,onUnmounted,ref,watch} from 'vue'
 import {travel,upperRightPark,upperRightStop} from './bed'
 import {penOrigin} from './instructions'
 import {usbSupported} from './web'
-import {desktop} from './shell'
-import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
+import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun} from './controller'
 import type {BedProfile,PenPoint} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import {printSpeed} from './print-speed'
@@ -13,12 +12,10 @@ import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
 const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
-const api=commands,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
+const api=commands,error=ref(''),pending=ref(false)
 const width=ref(travel.width),height=ref(travel.height)
 const parkReachable=computed(()=>width.value>upperRightStop.x-upperRightPark.x&&height.value>upperRightPark.y-upperRightStop.y)
-const simulate=ref(!desktop)
-const savedPorts=ref<string[]>([]),settingsPort=ref('')
-const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
+const simulate=ref(true)
 const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
@@ -33,7 +30,7 @@ const nextLabel=computed(()=>{
 })
 const checked=computed(()=>plotter.value?.checked&&props.sameJob)
 const busy=computed(()=>pending.value||plotter.value?.busy)
-const liftDistance=ref<number>(desktop?1.5:1)
+const liftDistance=ref<number>(1)
 const liftReady=computed(()=>!!plotter.value?.liftReady)
 const trial=computed(()=>plotter.value?.liftTrial??0)
 const validLift=computed(()=>liftDistance.value>=.1&&liftDistance.value<=5)
@@ -110,12 +107,6 @@ async function run(fn:()=>Promise<unknown>){
   try{await fn();acceptStatus(await api.Status())}catch(e){error.value=e instanceof Error?e.message:String(e)}
   finally{pending.value=false}
 }
-async function refresh(){
-  const [available,saved]=await Promise.all([api.Ports(),api.SavedPlotterPorts()])
-  ports.value=available??[];savedPorts.value=saved??[]
-  if(!ports.value.some(p=>p.name===selected.value))selected.value=(ports.value.find(p=>p.ch340)??ports.value.find(p=>p.usb)??ports.value[0])?.name??''
-}
-onMounted(()=>{void refresh().catch(e=>{error.value=String(e)})})
 function manual(action:'bind'|'close'|'forget'){
   return run(()=>api.Manual(JSON.stringify({action})))
 }
@@ -150,39 +141,20 @@ function preventHeldActivation(event:KeyboardEvent){
         </div>
         <template v-if="simulate">
           <p class="hint">Проверьте укладку, печать и парковку без подключения плоттера. Результат появится в истории с пометкой «Симуляция».</p>
-          <button class="primary" :disabled="busy" @click="run(()=>api.Connect('SIM',''))">Подключить симулятор</button>
+          <button class="primary" :disabled="busy" @click="run(()=>api.connectSimulator())">Подключить симулятор</button>
         </template>
-        <template v-else-if="!desktop">
+        <template v-else>
           <p v-if="!usbSupported()" role="alert">Нет доступа к Web Serial. Откройте студию в Chrome или Edge на компьютере через HTTPS или localhost. Симулятор доступен без USB.</p>
           <template v-else>
             <p>Выберите BtWriter. Сначала проверим контроллер без движения. Привязка и настройки ручки действуют до отключения.</p>
-            <details>
+            <details class="travel-options">
               <summary>Настроить ход каретки</summary>
               <label class="field">Ход влево от упора, мм<input type="number" min="1" step=".1" v-model.number="width" :disabled="busy"></label>
               <label class="field">Ход вниз от упора, мм<input type="number" min="1" step=".1" v-model.number="height" :disabled="busy"></label>
             </details>
             <p v-if="!parkReachable" role="alert">При таком ходе парковка недоступна. Проверьте размеры от правого верхнего упора.</p>
-            <button class="primary" :disabled="busy||!parkReachable" @click="run(()=>api.connectUSB!(width,height))">Выбрать USB-порт</button>
+            <button class="primary" :disabled="busy||!parkReachable" @click="run(()=>api.connectUSB(width,height))">Выбрать USB-порт</button>
           </template>
-        </template>
-        <template v-else>
-          <div class="input-row">
-            <label class="field" for="print-port">Порт плоттера</label>
-            <select id="print-port" v-model="selected" @change="settingsPort=''" :disabled="busy">
-              <option v-if="!ports.length" value="" disabled>USB-порт не найден</option>
-              <option v-for="p in ports" :key="p.name" :value="p.name">{{p.name}}{{p.ch340?' · USB CH340':p.usb?' · USB':''}}</option>
-            </select>
-            <button class="refresh-port" :disabled="busy" aria-label="Обновить порты" title="Обновить порты" @click="run(refresh)"><Icon name="refresh"/></button>
-          </div>
-          <p v-if="!ports.length" class="hint">Подключите кабель USB и обновите список портов.</p>
-          <details v-if="selected&&otherPorts.length" class="transfer-port">
-            <summary>Плоттер раньше был на другом порту</summary>
-            <label class="field">Настройки плоттера<select v-model="settingsPort" :disabled="busy">
-              <option value="">Для текущего порта {{selected}}</option>
-              <option v-for="p in otherPorts" :key="p" :value="p">Использовать настройки {{p}}</option>
-            </select></label>
-          </details>
-          <button class="primary" :disabled="busy||!selected" @click="run(()=>api.Connect(selected,otherPorts.includes(settingsPort)?settingsPort:''))">Проверить и подключить</button>
         </template>
       </template>
       <template v-else-if="step==='device'&&!plotter?.bound">
@@ -246,7 +218,7 @@ function preventHeldActivation(event:KeyboardEvent){
       <h3 v-else-if="needsContact" tabindex="-1">Касание бумаги</h3>
       <template v-else>
         <h3 tabindex="-1">{{showContact?'Замена ручки и проба':'Готово к печати'}}</h3>
-        <button v-if="canSetContact&&!desktop" class="quiet" @click="run(async()=>{await api.Manual(JSON.stringify({action:'pen'}));savedContact=0;probeRun=undefined})">Новая ручка · сбросить все касания</button>
+        <button v-if="canSetContact" class="quiet" @click="run(async()=>{await api.Manual(JSON.stringify({action:'pen'}));savedContact=0;probeRun=undefined})">Новая ручка · сбросить все касания</button>
         <button v-if="canSetContact" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Сменить ручку · проверить касание'}}</button>
         <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}}</p>
         <div v-if="!showContact" class="print-actions">
@@ -270,7 +242,7 @@ function preventHeldActivation(event:KeyboardEvent){
       <p v-else>Для пробы нужно свободное место на листе и доступная парковка.</p>
       <button type="button" class="quiet" :disabled="busy||printHeld||!validContact||!probePlaced" @keydown="preventHeldActivation" @click="probeContact">Проверить касание</button>
       <p v-if="probeResult" role="status">{{plotter?.message}}</p>
-      <button type="submit" class="primary" :disabled="busy||!validContact||(!desktop&&!probeResult)">Сохранить касание</button>
+      <button type="submit" class="primary" :disabled="busy||!validContact||!probeResult">Сохранить касание</button>
       <p v-if="contactNote" class="warning" role="alert">{{contactNote}}</p>
     </form>
     <p v-if="error" class="warning" role="alert">{{error}}</p>
@@ -299,22 +271,18 @@ function preventHeldActivation(event:KeyboardEvent){
 .placement-steps li::marker{font-weight:700;color:var(--accent)}
 .device-workflow h3{font-size:1.35rem;line-height:1.2;letter-spacing:-.025em}
 .device-workflow p{font-size:.9rem;line-height:1.5;color:var(--muted)}
-.input-row{display:grid;align-items:center;grid-template-columns:minmax(0,1fr) auto;gap:.45rem}
-.input-row label{grid-column:1/-1}
-.device-workflow select{width:100%;min-height:2.65rem;padding-left:.8rem}
-.refresh-port{display:grid;place-items:center;width:2.65rem;height:2.65rem;border:1px solid var(--line);border-radius:9px;color:var(--accent)}
 .workflow-main .primary{min-height:2.8rem;width:100%;border-radius:.7rem}
 .print-actions{gap:.55rem}
 .print-actions p,.text-action{text-align:center}
 .text-action{width:fit-content;justify-self:center;color:var(--accent);font-weight:550;font-size:.88rem;padding:.5rem .3rem}
 .text-action:hover,.menu-action:hover{text-decoration:underline}
 .device-options{border-top:1px solid var(--line);padding-top:.9rem}
-.device-options>summary,.transfer-port summary,.device-menu summary,.speed-options summary{cursor:pointer;color:var(--muted);font-size:.86rem}
+.device-options>summary,.travel-options summary,.device-menu summary,.speed-options summary{cursor:pointer;color:var(--muted);font-size:.86rem}
 .speed-options>div{padding-top:.6rem}
 .connection-dot{display:inline-block;background:var(--accent);width:.45rem;height:.45rem;border-radius:50%;margin:0 .45rem .1rem .15rem}
 .device-menu{gap:.85rem;padding:.9rem 0 0 1rem}
 .menu-action{color:var(--accent);justify-self:start;text-align:left;font-size:.88rem;padding:.15rem 0}
-.device-menu details[open]>p,.device-menu details[open]>button,.transfer-port[open]>label{margin-top:.65rem}
+.device-menu details[open]>p,.device-menu details[open]>button,.travel-options[open]>label{margin-top:.65rem}
 .device-log summary{color:var(--muted);font-size:.86rem;cursor:pointer}
 .device-log pre{font:.78rem/1.5 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto;background:var(--board);padding:.7rem;border-radius:.5rem}
 </style>

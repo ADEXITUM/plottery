@@ -10,7 +10,7 @@ const button=name=>page.getByRole('button',{name,exact:true})
 const click=name=>button(name).click()
 const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
-page.on('request',r=>{if(!r.url().startsWith(url.origin)&&r.url().startsWith('http')||r.url().includes('desktop-print'))errors.push(r.url())})
+page.on('request',r=>{if(!r.url().startsWith(url.origin)&&r.url().startsWith('http')||r.url().includes('/api/'))errors.push(r.url())})
 await page.addInitScript(()=>{
   window.usbCalls=0
   Object.defineProperty(navigator,'serial',{value:{requestPort(){window.usbCalls++;throw Error('unexpected USB')}}})

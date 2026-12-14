@@ -2,7 +2,7 @@
 import {ref,shallowRef} from 'vue'
 import {useStudio,snapshot} from '../data/store'
 import {libraryFile,previewLibrary} from '../data/library-file'
-import {plotter} from '../plotter/desktop'
+import {plotter} from '../plotter/controller'
 import {offlineStatus} from '../offline'
 import {originals,type Original} from '../data/originals'
 import {saveBlob} from '../rendering/exports'

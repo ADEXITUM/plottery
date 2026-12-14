@@ -33,8 +33,7 @@ import PrintEstimate from './plotter/PrintEstimate.vue'
 import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintSession} from './plotter/print-session'
-import {desktop} from './plotter/shell'
-import {plotter} from './plotter/desktop'
+import {plotter} from './plotter/controller'
 import LectureImport from './editor/LectureImport.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -65,12 +64,10 @@ const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
 const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
 const {
-  bedOpen,printing,singlePage,showBed,browserPrint,browserPage,browserPages,
+  bedOpen,printing,singlePage,showBed,printCopy,copyPage,copyPages,
   trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
-  resumePrint,printCurrent,printProblem,editedSincePrint,continueEdited,
-}=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'),()=>{
-    guideOpen.value=false;styleSource.value=null;libraryView.value=null
-  })
+  resumePrint,printCurrent,editedSincePrint,continueEdited,
+}=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'))
 const tools=[{id:'text',name:'Текст',icon:'pen'},{id:'paper',name:'Бумага',icon:'page'},{id:'blocks',name:'Вставки',icon:'insert'}] as const
 const alignments=[
   {id:'left',name:'По левому краю',lines:'M3 4h14M3 8h9M3 12h14M3 16h7'},
@@ -270,7 +267,7 @@ onMounted(()=>{
   },message=>{pasteHint.value=message})
 })
 onBeforeUnmount(()=>stopImagePaste?.())
-watch(()=>store.ready,ready=>{if(ready&&!user.onboarded&&!browserPrint.value){
+watch(()=>store.ready,ready=>{if(ready&&!user.onboarded&&!printCopy.value){
   firstVisit.value=true
   guideOpen.value=true
 }})
@@ -368,7 +365,7 @@ async function openPaper() {
 function onDocumentOpened() {
   returnToEditor()
   paperDrafts.clear();toolsExpanded.value=false
-  printProblem.value='';error.value='';pasteHint.value=''
+  error.value='';pasteHint.value=''
   hasCaret.value=false;range.value={start:0,end:0,head:0}
   measurementError.value=''
   editing.value=true;tool.value='text';current.value=0;blockId.value='';partId.value='';selected.value=''
@@ -406,7 +403,7 @@ async function download(all=false) {
       const blob=isScan?await png(scan.value!):asBlob(vectorPage(pages.value,index,pageDoc.value,exportMode.value,user.theme,user.bed))
       saved=await saveBlob(blob,filename)
     }
-    progress.value=saved?(desktop?'Файл сохранён.':'Файл передан браузеру для скачивания.'):'Сохранение отменено.'
+    progress.value=saved?'Файл передан браузеру для скачивания.':'Сохранение отменено.'
   } catch (e) { progress.value='';error.value=e instanceof Error?e.message:'Экспорт не завершился. Попробуйте сохранить лист отдельно.' }
   finally {exporting.value=false}
 }
@@ -421,7 +418,7 @@ async function download(all=false) {
     <button class="user-button" aria-label="Профиль" @click="profileView='profile'"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
   </div>
 </div></header>
-<div v-if="!bedOpen&&!browserPrint" class="status-strip">
+<div v-if="!bedOpen&&!printCopy" class="status-strip">
   <PrintStatus compact @resume="resumePrint">
     <template v-if="editedSincePrint">
       <p>Есть правки. «Вернуться к печати» откроет прежнюю версию.</p>
@@ -458,7 +455,6 @@ async function download(all=false) {
     <p v-if="pages.absent.length">Нет начертаний для {{pages.absent.join(' ')}}. Замените символы или добавьте свои штрихи в настройках почерка.</p>
     <p v-for="issue of pages.issues" :key="issue">{{issue}}</p>
   </div>
-  <p v-if="printProblem" role="alert" class="warning">{{printProblem}}</p>
   <div class="workspace">
     <section @paste="pasteLecture" id="sheet-view" class="preview" :class="{zoomed}">
       <div v-if="editing&&!printLocked" class="writing-toolbar">
@@ -593,7 +589,7 @@ async function download(all=false) {
   </div>
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
-<BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
+<BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed)=>trackPrint(job,speed,printCopy)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
 <StudioGuide v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>

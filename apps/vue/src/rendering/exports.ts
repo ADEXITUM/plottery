@@ -3,18 +3,8 @@ import type {DocumentPages} from './document-layout'
 import { asBlob,makePage,scanned,size } from './pages'
 import {cornerSvg} from '../plotter/bed-export'
 import {centered,defaultBed} from '../plotter/bed'
-import {desktop} from '../plotter/shell'
 
 export async function saveBlob(blob:Blob,name:string) {
-  if(desktop) {
-    const encoded=await new Promise<string>((resolve,reject)=>{
-      const reader=new FileReader()
-      reader.onload=()=>resolve(String(reader.result).split(',')[1])
-      reader.onerror=()=>reject(reader.error)
-      reader.readAsDataURL(blob)
-    })
-    return desktop.SaveFile(name,encoded)
-  }
   const link=document.createElement('a')
   const url=URL.createObjectURL(blob)
   link.href=url; link.download=name; link.click()
