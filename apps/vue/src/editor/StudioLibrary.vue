@@ -3,6 +3,7 @@ import {computed,nextTick,onMounted,ref,watch} from 'vue'
 import {useStudio} from '../data/store'
 import {engine} from '../handwriting/engine'
 import Icon from '../components/Icon.vue'
+import DocumentSample from './DocumentSample.vue'
 import DocumentFiles from './DocumentFiles.vue'
 import type {DocumentCopy,Library,PrintCopy} from '../data/model'
 
@@ -18,7 +19,9 @@ const handLabel=(key?:string)=>engine.families[key??'round']?.name??'Польз�
 const handName=computed(()=>store.activeSavedHand?.name??handLabel(store.state.handwriting.hand.family))
 const order=<T extends {updatedAt:string}>(entries:T[])=>[...entries].sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt))
 const matches=(text:string)=>text.toLocaleLowerCase().includes(query.value.trim().toLocaleLowerCase())
-const snippet=(item:DocumentCopy)=>item.records.document.text.trim().replace(/\s+/g,' ').slice(0,180)
+const paperLabel=({records:{document:doc}}:DocumentCopy)=>doc.format==='notebook'
+  ?doc.notebookLayout==='upright'?'Тетрадь A4':'Тетрадь'
+  :doc.format.toUpperCase()
 const hands=computed(()=>order(store.library.hands).filter(item=>matches(item.name+' '+item.author)))
 const documents=computed(()=>order(store.library.documents).filter(item=>matches(title(item)+' '+item.records.document.text)))
 const prints=computed(()=>order(store.library.prints).filter(item=>matches(title(item))))
@@ -135,7 +138,17 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
     <p v-if="view==='prints'&&!empty" class="meta">«Открыть копию» создаст отдельный документ и откроет нужную страницу. Печать запускается вручную.</p>
     <p v-if="message" class="meta" role="status">{{message}}</p>
     <p v-if="error||store.documentSaveError||store.saveError" class="warning" role="alert">{{error||store.documentSaveError||store.saveError}}</p>
-    <p v-if="empty" class="collection-empty">{{query.trim()?'По этому запросу ничего нет.':emptyText[view]}}</p>
+    <div v-if="empty" class="collection-empty">
+      <template v-if="query.trim()">
+        <span role="status">По этому запросу ничего нет.</span>
+        <button class="link-btn" @click="query=''">Сбросить поиск</button>
+      </template>
+      <template v-else>
+        <Icon :name="view==='prints'?'plot':view==='hands'?'pen':'page'"/>
+        {{emptyText[view]}}
+        <button v-if="view==='prints'" class="link-btn" @click="emit('close')">Вернуться к документу</button>
+      </template>
+    </div>
 
     <Transition name="collection-change" mode="out-in">
       <ul :key="view" class="collection-entries" :class="{tiles:view==='documents'}">
@@ -148,18 +161,19 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
           </div>
         </li>
         <li v-for="item in view==='documents'?documents:[]" :key="item.id">
-          <button class="document-tile" :disabled="busy" @click="openDocument(item)">
-            <span class="tile-paper" aria-hidden="true"><Icon name="page"/><span>{{snippet(item)}}</span></span>
+          <button class="document-tile" :aria-current="item.id===store.state.document.id?'true':undefined" :disabled="busy" @click="openDocument(item)">
+            <DocumentSample :records="item.records"/>
             <span class="tile-footer">
               <strong>{{title(item)}}</strong>
-              <small><template v-if="item.id===store.state.document.id">Открыт · </template>{{date.format(new Date(item.updatedAt))}}</small>
+              <small><b v-if="item.id===store.state.document.id">Открыт · </b>{{paperLabel(item)}} · {{date.format(new Date(item.updatedAt))}}</small>
             </span>
           </button>
         </li>
         <li v-for="item in view==='prints'?prints:[]" :key="item.id" class="entry">
           <div class="entry-text"><strong>{{title(item)}}</strong>
-            <small>{{item.simulated?'Симуляция':'Напечатано'}} · Страница {{item.page}} из {{item.pages}} · {{date.format(new Date(item.updatedAt))}}</small>
+            <small>Страница {{item.page}} из {{item.pages}} · {{date.format(new Date(item.updatedAt))}}</small>
           </div>
+          <span class="print-kind" :class="{simulated:item.simulated}">{{item.simulated?'Симуляция':'Напечатано'}}</span>
           <button class="quiet" :disabled="busy" @click="openPrint(item)">Открыть копию</button>
         </li>
       </ul>
@@ -170,7 +184,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
 <style scoped>
 .collection {width:min(1040px,calc(100% - clamp(28px,7vw,96px)));margin:clamp(24px,5vw,56px) auto 48px}
 .collection-heading {display:flex;justify-content:space-between;align-items:end;gap:14px;flex-wrap:wrap;margin-bottom:24px}
-.collection-heading h1 {font-size:clamp(1.85rem,4vw,3rem);line-height:1.1;letter-spacing:-.045em}
+.collection-heading h1 {font-size:clamp(1.55rem,3vw,2.15rem);line-height:1.1;letter-spacing:-.045em}
 .collection-heading h1:focus {outline:none}
 .text-back {display:inline-flex;gap:4px;align-items:center;padding:4px 0;margin-bottom:12px;color:var(--muted);font-size:.86rem}
 .text-back:hover {color:var(--accent)}
@@ -190,18 +204,21 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
 .collection input {padding:8px 12px;min-height:41px;max-width:100%}
 .name-form {display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .name-form label {display:grid;gap:4px;flex:1 1 140px;font-size:.86rem}
-.collection-empty {color:var(--muted);padding:18px 0}
+.collection-empty {display:grid;justify-items:center;gap:10px;color:var(--muted);padding:36px 18px;background:var(--surface);border:1px dashed var(--line);border-radius:14px;text-align:center}
+.collection-empty .icon {width:32px;height:32px;color:var(--accent)}
+.print-kind {padding:4px 9px;border-radius:6px;font-size:.82rem;color:var(--accent);background:var(--tint);font-weight:600}
+.print-kind.simulated {background:var(--board);color:var(--muted)}
+.entry-text {margin-right:auto}
 .collection-entries {list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .entry {border:1px solid var(--line);padding:14px;border-radius:12px;background:var(--surface)}
 .entry-text,.tile-footer {display:grid;gap:4px;min-width:0;overflow-wrap:anywhere}
 .entry-text small,.tile-footer small {color:var(--muted);font-size:.78rem}
-.tiles {grid-template-columns:repeat(auto-fill,minmax(min(210px,100%),1fr));gap:14px}
-.document-tile {display:grid;grid-template-rows:1fr auto;width:100%;height:100%;padding:0;text-align:left;overflow:hidden;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
+.tiles {grid-template-columns:repeat(auto-fill,minmax(min(255px,100%),1fr));gap:14px}
+.document-tile {display:grid;grid-template-rows:auto 1fr;width:100%;height:100%;align-content:start;padding:0;text-align:left;overflow:hidden;border:1px solid var(--line);border-radius:13px;background:var(--surface)}
 .document-tile:hover {border-color:var(--accent);filter:none}
-.tile-paper {display:grid;gap:8px;align-content:start;min-height:102px;padding:12px;border-bottom:1px solid var(--line);background:var(--board);color:var(--muted)}
-.tile-paper .icon {color:var(--accent)}
-.tile-paper span {font-size:.81rem;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
-.tile-footer {padding:11px 12px}
+.document-tile[aria-current] {border-color:var(--accent)}
+.tile-footer {padding:13px 15px;align-content:start}
+.tile-footer b {color:var(--accent)}
 .collection-change-enter-active,.collection-change-leave-active {transition:opacity .13s ease,transform .13s ease}
 .collection-change-enter-from,.collection-change-leave-to {opacity:0;transform:translateY(4px)}
 @media(max-width:620px) {.active-hand {grid-template-columns:1fr}.document-tools input {width:100%}}

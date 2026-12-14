@@ -40,7 +40,7 @@ function stubDesktop(){
 
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL??'chrome',headless:true})
 const errors=[]
-let newDesign=false
+let newDesign=true
 async function createPage(bridge){
   const page=await browser.newPage({viewport:{width:1280,height:860}})
   page.setDefaultTimeout(10000)
@@ -48,16 +48,15 @@ async function createPage(bridge){
   page.on('pageerror',error=>errors.push(error.message))
   await page.route('**/api/desktop-print',route=>route.abort())
   if(bridge)await page.addInitScript(stubDesktop)
-  if(newDesign)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','1'))
+  if(!newDesign)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','0'))
   await page.goto(url.href)
   const button=name=>page.getByRole('button',{name,exact:true})
   return {page,button,click:name=>button(name).click()}
 }
 async function preferences(){
   const {page,click,button}=await createPage(true)
-  const toggle=page.locator('.topbar .design-switch')
-  assert.equal(await toggle.getAttribute('aria-pressed'),'false')
-  await page.locator('.studio-guide .design-switch').click()
+  await page.locator('.welcome-sample svg').waitFor()
+  assert.equal(await page.locator('html').getAttribute('data-design'),'studio')
   await click('Открыть пример')
   await page.locator('.hand-example svg path').first().waitFor({state:'attached'})
   const text=await page.locator('#phrase').inputValue()
@@ -73,9 +72,73 @@ async function preferences(){
     await page.setViewportSize({width,height:760})
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
   }
-  await toggle.click()
+  await click('Профиль')
+  assert.equal(await button('Студия').getAttribute('aria-pressed'),'true')
+  await click('Классика')
+  await click('Закрыть профиль')
+  await page.reload()
+  await page.locator('#phrase').waitFor({state:'attached'})
+  assert.equal(await page.locator('html').getAttribute('data-design'),'classic')
   assert.equal(await page.locator('.hand-example').count(),0)
   assert.equal(await page.locator('#phrase').inputValue(),text)
+  await click('Профиль')
+  await click('Студия')
+  await click('Закрыть профиль')
+  await click('Мои документы')
+  await page.locator('.document-tile[aria-current] .sample-ink svg').waitFor()
+  const search=page.getByLabel('Поиск по документам')
+  await search.fill('документ без совпадений')
+  await click('Сбросить поиск')
+  assert.equal(await search.inputValue(),'')
+  await click('История печати')
+  await click('Вернуться к документу')
+  assert.equal(await page.locator('#phrase').inputValue(),text)
+  await page.close()
+}
+async function backupAfterFailure(storage){
+  const {page,click}=await createPage(false)
+  await click('Начать с чистого листа')
+  await page.locator('#phrase:focus').waitFor()
+  await page.evaluate(kind=>{
+    if(kind==='draft'){
+      const write=Storage.prototype.setItem
+      Storage.prototype.setItem=function(key,value){
+        if(key==='plottery.v1.document.current-letter')throw new DOMException('full','QuotaExceededError')
+        return write.call(this,key,value)
+      }
+    }else{
+      const write=IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put=function(...args){
+        if(this.name==='documents')throw new DOMException('full','QuotaExceededError')
+        return write.apply(this,args)
+      }
+    }
+  },storage)
+  const text='Текст для восстановления'
+  await page.keyboard.insertText(text)
+  await page.getByText('Проверьте сохранение',{exact:true}).waitFor()
+  const [download]=await Promise.all([page.waitForEvent('download'),click('Скачать копию')])
+  const file=await readFile(await download.path())
+  const original=JSON.parse(file).records.document
+  assert.equal(original.text,text)
+  await page.locator('.save-alert[aria-busy="false"]').waitFor()
+  // Reload clears the injected failure. Neither stale store may overwrite the other.
+  await page.reload()
+  await page.getByText('Сохранено',{exact:true}).waitFor()
+  assert.equal(await page.locator('#phrase').inputValue(),text)
+  assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('plottery.v1.document.current-letter')).value.id),original.id)
+  await page.reload()
+  await page.getByText('Сохранено',{exact:true}).waitFor()
+  assert.equal(await page.locator('#phrase').inputValue(),text)
+  const fresh=await createPage(false)
+  await fresh.click('Импортировать')
+  await fresh.page.locator('dialog[open] input[type=file]').setInputFiles({
+    name:download.suggestedFilename(),mimeType:'application/json',buffer:file
+  })
+  await fresh.page.getByRole('button',{name:/^Импортировать «/}).click()
+  await fresh.page.locator('.studio-guide').waitFor({state:'detached'})
+  assert.equal(await fresh.page.locator('#phrase').inputValue(),text)
+  await fresh.page.close()
   await page.close()
 }
 async function browserTransfer(){
@@ -105,6 +168,7 @@ async function browserTransfer(){
 async function editor(){
   const {page,click}=await createPage(false)
   await click('Открыть пример')
+  assert.equal(await page.locator('html').getAttribute('data-design'),newDesign?'studio':'classic')
   // Clicking below the last inline object must not edit the line above it.
   await click('Вставки')
   await click('Добавить дробь')
@@ -257,6 +321,8 @@ async function stopping(){
 }
 try{
   await preferences()
+  await backupAfterFailure('draft')
+  await backupAfterFailure('library')
   await browserTransfer()
   for(newDesign of [false,true]){
     await editor()

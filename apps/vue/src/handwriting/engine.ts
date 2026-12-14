@@ -9,7 +9,7 @@ import './runtime/variation.js'
 import './runtime/pen.js'
 import './runtime/profile.js'
 import './runtime/strokes.js'
-import type {Hand,Glyph,Notebook} from '../data/model'
+import type {Hand,Glyph,Notebook,Records} from '../data/model'
 export type RenderHand=Hand & {personalForms?:Record<string,Glyph>}
 
 export interface Pages { count:number; absent:string[]; text(index:number):string; flow(index:number,interactive?:boolean):SVGGElement }
@@ -31,3 +31,10 @@ declare global {
   }
 }
 export const engine = window.PocherkPen
+
+// Rebuild a saved hand without borrowing strokes from the open document.
+export function savedRenderHand({hand,notebook,libraryOnly}:Records['handwriting']):RenderHand {
+  const personalForms=window.PocherkStrokes.compile(notebook.letters)
+  for(const char of libraryOnly??[])delete personalForms[char]
+  return {...hand,personalForms}
+}

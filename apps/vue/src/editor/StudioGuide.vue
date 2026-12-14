@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import {nextTick,onMounted,ref} from 'vue'
 import Icon from '../components/Icon.vue'
-import DesignSwitch from '../components/DesignSwitch.vue'
+import {engine} from '../handwriting/engine'
+import {useStudio} from '../data/store'
 import DocumentFiles from './DocumentFiles.vue'
 
-const design=defineModel<boolean>('design',{required:true})
+const store=useStudio()
 const props=defineProps<{firstVisit:boolean;readyToPrint:boolean;choosingHandwriting:boolean}>()
 const emit=defineEmits<{close:[];create:[];opened:[];paper:[];print:[];handwriting:[]}>()
 const steps=[
@@ -19,13 +20,23 @@ async function turn(n:number) {
   await nextTick()
   heading.value?.focus()
 }
-onMounted(()=>modal.value?.showModal())
+const greeting=ref<HTMLElement>()
+onMounted(()=>{
+  if(greeting.value){
+    const {page}=engine.render('Привет! Это Plottery.',{...store.state.handwriting.hand,personalForms:store.activeDrawings})
+    greeting.value.replaceChildren(page)
+  }
+  modal.value?.showModal()
+})
 </script>
 
 <template>
   <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting}" aria-labelledby="guide-title" @cancel.prevent="emit('close')">
     <div class="guide-top"><span id="guide-title">{{index<0?'Добро пожаловать в Plottery':'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" @click="emit('close')">×</button></div>
-    <div class="guide-illustration" aria-hidden="true">
+    <div v-if="firstVisit" v-show="index<0" class="welcome-sample" aria-hidden="true">
+      <div ref="greeting"></div>
+    </div>
+    <div v-if="index>=0" class="guide-illustration" aria-hidden="true">
       <svg viewBox="0 0 220 104" fill="none">
         <g v-if="index<=0" stroke-linecap="round" stroke-linejoin="round">
           <rect x="42" y="11" width="133" height="83" rx="4" class="guide-paper"/>
@@ -53,15 +64,14 @@ onMounted(()=>modal.value?.showModal())
       </svg>
     </div>
     <template v-if="index<0">
-      <h2 ref="heading" tabindex="-1">Превратите текст в рукопись</h2>
-      <p>Наберите текст прямо на листе. Выберите почерк и сохраните результат в PDF или напечатайте на плоттере.</p>
+      <h2 ref="heading" tabindex="-1">С чего начнём?</h2>
+      <p>Пишите прямо на листе или вставьте готовый текст. Рукопись можно сохранить в PDF или напечатать на плоттере.</p>
       <div class="start-options">
         <button class="primary" autofocus @click="emit('create')"><Icon name="page"/>Начать с чистого листа</button>
         <button class="quiet" @click="emit('close')">Открыть пример</button>
         <DocumentFiles import-only @opened="emit('opened')"/>
       </div>
       <p class="guide-tip">Работы сохраняются автоматически в разделе «Мои документы» на этом устройстве.</p>
-      <DesignSwitch v-model="design"/>
       <footer>
         <button class="link-btn" @click="turn(0)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
@@ -91,6 +101,9 @@ onMounted(()=>modal.value?.showModal())
 .studio-guide.covered::backdrop {background:transparent}
 .guide-top,.guide-progress,.studio-guide>footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .guide-top {font-size:.92rem;font-weight:650}
+.welcome-sample {display:grid;place-items:center;overflow:hidden;margin:16px 0 20px;height:clamp(94px,19dvh,148px);background:radial-gradient(var(--dot) .85px,transparent 1px) 0 0/14px 14px,var(--board);border-radius:12px}
+.welcome-sample>div {width:83%;transform:rotate(-4deg);padding:8px 0 8px 5%;border-radius:4px;box-shadow:0 5px 14px #0c284e22;background:linear-gradient(90deg,transparent 8%,#faadb4 8% calc(8% + 1px),transparent calc(8% + 1px)),repeating-linear-gradient(#fffefa 0 21px,#d3e3f7 21px 22px)}
+.welcome-sample :deep(svg) {display:block;width:100%;height:clamp(48px,10dvh,76px)}
 .guide-illustration {margin:16px 0 18px;background:var(--board);border:1px solid var(--line);border-radius:12px}
 .guide-illustration svg {display:block;width:100%;height:clamp(90px,15dvh,132px)}
 .guide-paper {fill:var(--surface);stroke:var(--muted);stroke-width:1.2}
