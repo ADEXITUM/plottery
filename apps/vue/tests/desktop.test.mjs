@@ -35,12 +35,14 @@ test('only a matching completed page archives the original snapshot, once',async
   setActivePinia(createPinia())
   const store=useStudio(),entries=[]
   store.saveEntry=async(kind,entry)=>entries.push({kind,entry})
-  const track=usePrintArchive(),raw='{"page": 2, "title": "Май"}'
+  const {track,series,resetSeries}=usePrintArchive(),raw='{"page": 2, "title": "Май"}'
   const digest=createHash('sha256').update(raw).digest('hex')
   assert.equal(await jobDigest(raw),digest)
   assert.notEqual(await jobDigest(JSON.stringify(JSON.parse(raw))),digest)
   const done={run:10,phase:'print',jobDigest:digest,busy:false,simulated:true,down:false,page:2,pages:3,sent:4,strokes:4}
   plotter.value={...done,run:9}
+  done.elapsedSeconds=5
+  store.state.document.id='current'
   store.state.document.title='Original'
   await track(raw,'fast')
   store.state.document.title='Another document'
@@ -55,4 +57,14 @@ test('only a matching completed page archives the original snapshot, once',async
   assert.equal(kind,'prints')
   assert.equal(entry.records.document.title,'Original')
   assert.deepEqual([entry.digest,entry.speed,entry.simulated,entry.page,entry.pages],[digest,'fast',true,2,3])
+  assert.equal(series.value.seconds,5)
+  await track(raw,'fast')
+  plotter.value={...done,run:11,page:3,elapsedSeconds:12}
+  assert.equal(series.value.seconds,17)
+  assert.equal(series.value.count,2)
+  resetSeries()
+  assert.equal(series.value,undefined)
+  await track(raw,'fast')
+  plotter.value={...done,run:12,page:3,singlePage:true}
+  assert.equal(series.value,undefined)
 })

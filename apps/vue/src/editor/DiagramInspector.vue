@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Icon from '../components/Icon.vue'
 import {computed,ref,watch} from 'vue'
 import {addDiagramNode} from '../rendering/diagram'
 import type {DiagramBlock} from '../data/model'
@@ -61,7 +62,7 @@ function reverse() {
         <label class="check"><input type="checkbox" v-model="edge.arrow">Стрелка на конце</label>
         <button v-if="edge.arrow" class="quiet" @click="reverse">Развернуть стрелку</button>
       </template>
-      <button v-if="edge || diagram.nodes.length>1" class="link-btn remove-link" @click="removePart">{{edge?'Удалить связь':'Удалить блок'}}</button>
+      <button v-if="edge || diagram.nodes.length>1" class="danger-btn remove-link" @click="removePart"><Icon name="trash"/>{{edge?'Удалить связь':'Удалить блок'}}</button>
     </template>
   </div>
 </template>

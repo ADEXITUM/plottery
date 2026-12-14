@@ -28,6 +28,7 @@ import {applyPaper,newPaper,notebookSide,paperKind,pageGrid,redMargin,selectedNo
 import BedDialog from './plotter/BedDialog.vue'
 import DocumentFiles from './editor/DocumentFiles.vue'
 import StudioLibrary,{type LibraryView} from './editor/StudioLibrary.vue'
+import PrintEstimate from './plotter/PrintEstimate.vue'
 import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintSession} from './plotter/print-session'
@@ -435,6 +436,7 @@ async function download(all=false) {
       <h1 v-else>Экспорт документа</h1>
       <div v-if="editing" class="working-details">
         <button class="paper-shortcut" :disabled="printLocked" aria-label="Выбрать бумагу" @click="openPaper"><Icon name="page"/>{{paperName}} · {{rulings[doc.ruling]}}<span aria-hidden="true">⌄</span></button>
+        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex"/>
       </div>
       <p v-else>{{doc.title || 'Без названия'}}</p>
     </div>

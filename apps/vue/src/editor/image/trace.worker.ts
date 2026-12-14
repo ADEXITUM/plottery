@@ -1,31 +1,16 @@
-import {initialThreshold,traceImage,type GrayImage,type TraceOptions} from './trace'
-import {preparePhoto,silhouette,type CropRect,type ImageMode,type ImageRegion} from './photo'
-import {joinNearby,routeImageStrokes,strokeLength} from '../../rendering/image-strokes'
+import {traceImage,type GrayImage,type TraceOptions} from './trace'
+import {preparePhoto,silhouette,type ImageMode,type ImageRegion} from './photo'
+import type {PenPoint} from '../../data/model'
+import {traceLabels,crossesBox,type LabelRegion} from './labels'
+import {groupStrokes,joinNearby,routeImageStrokes,strokeLength} from '../../rendering/image-strokes'
 
-// Apply a local threshold to the original ink before thinning.
-function prepareLabels(image:GrayImage,boxes:CropRect[]){
-  const mask=new Uint8Array(image.gray.length)
-  const raw=image.gray.slice()
-  for(const box of boxes){
-    const pixels:number[]=[]
-    for(let y=Math.floor(box.y);y<Math.min(image.height,box.y+box.height);y++)
-      for(let x=Math.floor(box.x);x<Math.min(image.width,box.x+box.width);x++)
-        pixels.push(y*image.width+x)
-    const cut=initialThreshold(Uint8Array.from(pixels,i=>raw[i]))
-    for(const i of pixels){
-      mask[i]=1
-      image.gray[i]=raw[i]<=cut?0:255
-    }
-  }
-  return mask
-}
-
-self.onmessage=(event:MessageEvent<{image:GrayImage;options:TraceOptions;region:ImageRegion;mode:ImageMode;invert:boolean;fast:boolean;gap:number;labels:CropRect[]}>)=>{
+export type RouteMode='nearby'|'groups'|'single'
+self.onmessage=(event:MessageEvent<{image:GrayImage;options:TraceOptions;region:ImageRegion;mode:ImageMode;invert:boolean;fast:boolean;gap:number;labels:LabelRegion[];labelLevel:number;strategy:RouteMode}>)=>{
   try {
     const {image,options,region,mode,invert}=event.data
     const labels=mode==='ink'&&region.kind==='all'?event.data.labels:[]
     const prepared=mode==='silhouette'?undefined:preparePhoto(image,region,mode,invert)
-    if(prepared&&labels?.length)options.preserve=prepareLabels(prepared,labels)
+    if(prepared&&labels?.length)Object.assign(options,traceLabels(prepared,labels,invert,event.data.labelLevel))
     const result=prepared?traceImage(prepared,options):silhouette(region.kind==='outline'?region.points:[])
     const {drawing,offset}=result
     const protect=(line:number[][])=>!!labels?.length&&line.some(([x,y])=>labels.some(r=>
@@ -37,7 +22,17 @@ self.onmessage=(event:MessageEvent<{image:GrayImage;options:TraceOptions;region:
     const printable=kept.length?kept:outlines
     if(printable.length<outlines.length)result.omitted=(result.omitted??0)+outlines.length-printable.length
     const route=routeImageStrokes([...printable,...hatches])
-    drawing.strokes=joinNearby(route,event.data.gap,protect)
+    const boxes=labels.map(b=>({...b,x:b.x-offset[0],y:b.y-offset[1]}))
+    const blocked=(a:PenPoint,b:PenPoint)=>boxes.some(box=>crossesBox(a,b,box))
+    const bridges:PenPoint[][]=[]
+    const strategy=mode==='silhouette'?'nearby':event.data.strategy
+    if(strategy==='groups')drawing.strokes=groupStrokes(route,protect,blocked,bridges)
+    else if(strategy==='single'){
+      const free=route.filter(line=>!protect(line))
+      const joined=joinNearby(routeImageStrokes(free),Infinity,protect,blocked,Infinity,bridges)
+      drawing.strokes=[...joined,...route.filter(protect)]
+    }else drawing.strokes=joinNearby(route,event.data.gap,protect,blocked,1600,bridges)
+    result.bridges=bridges
     result.joined=route.length-drawing.strokes.length
     self.postMessage(result)
   }

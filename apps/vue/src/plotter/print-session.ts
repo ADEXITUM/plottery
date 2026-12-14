@@ -1,11 +1,11 @@
-import {computed,reactive,ref,shallowRef,watch,onMounted,onBeforeUnmount} from 'vue'
+import {provide,computed,reactive,ref,shallowRef,watch,onMounted,onBeforeUnmount} from 'vue'
 import {useStudio} from '../data/store'
 import type {LetterDocument,Records} from '../data/model'
 import {readDocumentFile} from '../data/document-file'
 import {typeset} from '../rendering/pages'
 import {savedRenderHand} from '../handwriting/engine'
 import {desktop,observePlotter,plotter,dismissedPlotterRun,silencePage} from './desktop'
-import {usePrintArchive} from './print-archive'
+import {usePrintArchive,printSeries} from './print-archive'
 
 export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(index:number)=>void,
   returnToEditor:()=>void,openHistory:()=>void,closeOverlays:()=>void){
@@ -22,7 +22,8 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   onBeforeUnmount(stopObserving)
   const browserPrint=shallowRef<ReturnType<typeof readDocumentFile>>(),browserPage=ref(0)
   let lastPrintSource:Records|undefined,restoredLocal:Records|undefined
-  const trackPrint=usePrintArchive()
+  const {track:trackPrint,series,resetSeries}=usePrintArchive()
+  provide(printSeries,series)
   const localPrinting=shallowRef<{id:LetterDocument['id'];before:number;page:number}>()
   const printLocked=computed(()=>bedOpen.value&&!!localPrinting.value&&localPrinting.value.id===doc.id)
   let requestedPrintRecords=''
@@ -93,6 +94,7 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
       const raw=await desktop?.TakeBrowserPrint()
       if(!raw)return
       const records=readDocumentFile(raw)
+      resetSeries()
       bedOpen.value=false;closeOverlays()
       if(plotter.value?.phase==='print'&&!plotter.value.busy)dismissPrevious()
       browserPrint.value=reactive(records)
@@ -114,6 +116,7 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     if(desktop){
       if(plotter.value?.busy){resumePrint();return}
       if(plotter.value?.phase==='print')dismissPrevious()
+      resetSeries()
       turnPage(index)
       showBed(true,single)
       return

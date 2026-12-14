@@ -157,8 +157,8 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
           <div class="entry-text"><strong>{{item.name}}</strong><small>{{[item.author,handLabel(item.handwriting.hand.family)].filter(Boolean).join(' · ')}}</small></div>
           <div class="collection-actions">
             <button class="quiet" :disabled="busy||readOnly||store.activeSavedHand?.id===item.id" @click="useHand(item)">{{store.activeSavedHand?.id===item.id?'Выбран':'Применить'}}</button>
-            <button v-if="removeId!==item.id" class="link-btn" :disabled="busy" @click="removeId=item.id">Удалить…</button>
-            <template v-else><button class="quiet" :disabled="busy" @click="removeId=''">Отмена</button><button class="quiet" :disabled="busy" @click="remove(item.id)">Удалить {{item.name}}</button></template>
+            <button v-if="removeId!==item.id" class="danger-btn" :disabled="busy" @click="removeId=item.id"><Icon name="trash"/>Удалить…</button>
+            <template v-else><button class="quiet" :disabled="busy" @click="removeId=''">Отмена</button><button class="danger-btn" :disabled="busy" @click="remove(item.id)"><Icon name="trash"/>Удалить {{item.name}}</button></template>
           </div>
         </li>
         <li v-for="item in view==='documents'?documents:[]" :key="item.id">

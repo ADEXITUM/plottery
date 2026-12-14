@@ -2,8 +2,8 @@ import {connectedTrails} from '../../rendering/image-strokes.ts'
 import type {PenPoint,TracedDrawing} from '../../data/model'
 
 export interface GrayImage {width:number;height:number;gray:Uint8Array}
-export interface TraceOptions {threshold:number;clean:boolean;shade?:boolean;simplifyDense?:boolean;smooth?:boolean;detail?:boolean;preserve?:Uint8Array}
-export interface TracePreview {drawing:TracedDrawing;offset:PenPoint;hatchCount:number;omitted?:number;joined?:number}
+export interface TraceOptions {threshold:number;clean:boolean;shade?:boolean;simplifyDense?:boolean;smooth?:boolean;detail?:boolean;preserve?:Uint8Array;labelLines?:PenPoint[][]}
+export interface TracePreview {drawing:TracedDrawing;offset:PenPoint;hatchCount:number;omitted?:number;joined?:number;bridges?:PenPoint[][]}
 export const maxSide=896
 const maxStrokes=1200,maxVertices=24000
 
@@ -210,7 +210,7 @@ function smoothContour(chain:PenPoint[],{gray,width,height}:GrayImage) {
   })
 }
 
-export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplifyDense=false,smooth=false,detail=false,preserve}:TraceOptions):TracePreview {
+export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplifyDense=false,smooth=false,detail=false,preserve,labelLines=[]}:TraceOptions):TracePreview {
   const {width,height,gray}=image
   if(width<1||height<1||width>maxSide||height>maxSide||gray.length!==width*height) throw Error('Не удалось прочитать размеры рисунка.')
   const stride=width+2,mask=new Uint8Array(stride*(height+2)),pixels=new Int32Array(gray.length)
@@ -222,9 +222,9 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplify
   let count=0
   for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
     const i=y*width+x,g=gray[i]
-    if(g>threshold && !(mean && g<detailLimit && mean[i]-g>7)) continue
     const p=(y+1)*stride+x+1
     if(protectedPixels&&preserve?.[i])protectedPixels[p]=1
+    if(g>threshold && !(mean && g<detailLimit && mean[i]-g>7)) continue
     mask[p]=1;pixels[count++]=p
   }
   if(count>gray.length*.78) throw Error('Почти весь фон попал в штрихи. Уменьшите порог или выберите рисунок на светлом фоне.')
@@ -262,7 +262,7 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplify
     for(let i=1;i<line.length;i++)length+=Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1])
     candidates.push({line,length,index:outlineTotal++,protected:keep})
     if(!merged){
-      if(detail||preserve){
+      if(detail||preserve&&!labelLines.length){
         if(candidates.length>=maxStrokes*8||vertices>maxVertices*4)mergeAndTrim()
       }else if(candidates.length>=maxStrokes*2||vertices>maxVertices*2)trimCandidates()
     }
@@ -288,6 +288,7 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplify
     const keep=!!protectedPixels&&chain.some(([x,y])=>protectedPixels[(y+1)*stride+x+1])
     record((smooth||shade)&&!keep&&chain.length>3?smoothContour(chain,image):chain,keep)
   }
+  for(const line of labelLines)record(line,true,true)
   for(const p of live) {
     if(!degree[p]) {const [x,y]=point(p);record([[x,y],[x+.25,y]],!!protectedPixels?.[p])}
     else if(degree[p]!==2) while(edges[p]) walk(p)
@@ -295,7 +296,7 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplify
   for(const p of live) if(edges[p]) walk(p) // A closed loop has no endpoints.
   if(simplifyDense){
     if(candidates.length>maxStrokes||vertices>maxVertices){
-      if(detail||preserve)mergeAndTrim()
+      if(detail||preserve&&!labelLines.length)mergeAndTrim()
       else trimCandidates()
     }
     candidates.sort((a,b)=>a.index-b.index)

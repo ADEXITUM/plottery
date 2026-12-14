@@ -290,6 +290,8 @@ async function printing(){
     if(number===1)await click('К правой странице 2')
   }
   await page.getByText('Переверните лист',{exact:true}).waitFor()
+  await page.getByText('Страница напечатана за 9 с').waitFor()
+  await page.getByText(/Время печати серии · 18 с/).waitFor()
   assert.deepEqual(await sent(),[[1,'lower'],[2,'upper']])
   await click('История печати')
   await button('Открыть копию').nth(1).waitFor()
@@ -311,6 +313,39 @@ async function printing(){
   assert.equal(await page.getByText('Переверните лист',{exact:true}).count(),0)
   assert.deepEqual(await sent(),[[1,'lower'],[2,'upper'],[2,'upper']])
   await click('Готово')
+  await page.close()
+}
+async function imageRoutes(){
+  const {page,click,button}=await createPage(false)
+  await click('Начать с чистого листа')
+  await click('Вставки')
+  await click('Контуры по фото или рисунку')
+  const png=await page.evaluate(()=>{
+    const c=document.createElement('canvas')
+    c.width=180;c.height=75
+    const g=c.getContext('2d')
+    for(const x of [5,110])for(const y of [12,15,18,21])g.fillRect(x,y,60,1)
+    return c.toDataURL().split(',')[1]
+  })
+  await page.getByLabel('Выбрать файл рисунка').setInputFiles({name:'lines.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+  const result=page.locator('.photo-dialog .result')
+  await result.getByText('Штрихов: 8',{exact:true}).waitFor()
+  assert.match(await result.innerText(),/≈/)
+  assert.ok(await page.getByLabel('Сгладить ступеньки на кривых').isChecked())
+  await click('Плотные группы')
+  await result.getByText('Штрихов: 2',{exact:true}).waitFor()
+  await page.getByLabel(/Подсветить перемычки/).check()
+  await click('Один контур')
+  await result.getByText('Штрихов: 1',{exact:true}).waitFor()
+  await page.setViewportSize({width:360,height:780})
+  assert.ok(await page.locator('dialog[open] .photo-body').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await click('На лист')
+  await page.setViewportSize({width:1280,height:800})
+  await page.locator('.estimate b').waitFor()
+  await page.locator('.sheet-frame [data-sketch] path').first().waitFor({state:'attached'})
+  assert.equal(await page.locator('.sheet-frame [data-sketch] path').count(),1)
+  await button('Удалить рисунок').click()
+  assert.equal(await page.locator('.sheet-frame [data-sketch]').count(),0)
   await page.close()
 }
 async function changePen(){
@@ -349,6 +384,8 @@ async function editDuringPrint(){
   await click('Пауза')
   await page.getByText('На паузе · ручка поднята').waitFor()
   await page.keyboard.press('Escape')
+  const chip=await page.locator('.print-status.compact').boundingBox()
+  assert.ok(chip.width<=315&&chip.height<=120&&chip.x>900)
   await click('Продолжить')
   await click('Дальше на страницу')
   assert.equal(await page.getByLabel('Номер страницы',{exact:true}).inputValue(),'2')
@@ -358,6 +395,7 @@ async function editDuringPrint(){
   await page.keyboard.insertText('Исправлено')
   assert.match(await input.inputValue(),/Исправлено$/)
   await page.evaluate(()=>window.finishParking())
+  await page.locator('.estimate').getByText(/Весь документ/).waitFor()
   await click('Выключить сигнал')
   await button('Открыть исправленную версию для печати').waitFor()
   await click('Вернуться к печати')
@@ -422,6 +460,7 @@ async function stopping(){
   await page.close()
 }
 try{
+  await imageRoutes()
   await changePen()
   await lecture()
   await editDuringPrint()

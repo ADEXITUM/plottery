@@ -71,7 +71,7 @@
     .print-wizard .print-steps button {flex-direction:column;text-align:center;gap:3px;font-size:.8rem;padding:6px 2px}
   }
   @media(min-width:781px) {
-    .top-inner,main,.status-strip {width:min(1440px,95%)}
+    .top-inner,main {width:min(1440px,95%)}
     .workspace {grid-template-columns:clamp(302px,26vw,355px) minmax(0,1fr);gap:20px}
     .workspace aside {grid-column:1;grid-row:1;min-width:0}
     .preview {grid-column:2;grid-row:1}

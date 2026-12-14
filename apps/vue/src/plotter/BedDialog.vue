@@ -544,7 +544,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <template v-if="tab==='manual'&&desktop">
         <DesktopControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
-          :pages="pages" :single-page="singlePage" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
+          :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :placement-guide="hasPlacementGuide"
           @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed)=>emit('requested',job,speed)" @started="emit('started')" @rejected="emit('rejected')"
           @confirm-paper="confirmPaper" @guide="tab='guide'" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event">

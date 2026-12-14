@@ -1,19 +1,17 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {desktop,plotter,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
-import type {BedProfile} from '../data/model'
+import {desktop,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
+import type {BedProfile,PenPoint} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
-import {silencePage} from './desktop'
+import {printSpeed} from './print-speed'
+import {approximate,estimateSeconds} from './timing'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
-const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
+const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];placementGuide:boolean}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const simulate=ref(false)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
-const speedKey='plottery.print-speed'
-const printSpeed=ref<'standard'|'fast'>(localStorage.getItem(speedKey)==='standard'?'standard':'fast')
-watch(printSpeed,value=>localStorage.setItem(speedKey,value))
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
 const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
 const repeat=ref(false)
@@ -40,6 +38,7 @@ watch([()=>plotter.value?.port,()=>plotter.value?.bound,liftReady,()=>props.pape
   workflow.value?.querySelector<HTMLElement>('h3')?.focus({preventScroll:true})
 })
 const contactOpen=ref(false),contact=ref<number|undefined>(),savedContact=ref<number>(),contactNote=ref('')
+const estimate=computed(()=>props.strokes&&approximate(estimateSeconds(props.strokes,printSpeed.value,1,savedContact.value||5)))
 const canSetContact=computed(()=>!!plotter.value?.port&&!plotter.value.simulated&&plotter.value.bound&&liftReady.value)
 const waitingContact=computed(()=>canSetContact.value&&savedContact.value===undefined)
 const needsContact=computed(()=>canSetContact.value&&savedContact.value===0)
@@ -233,6 +232,7 @@ function preventHeldActivation(event:KeyboardEvent){
       <template v-else>
         <h3 tabindex="-1">{{showContact?'Замена ручки и проба':'Готово к печати'}}</h3>
         <button v-if="canSetContact" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Сменить ручку · проверить касание'}}</button>
+        <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}}</p>
         <div v-if="!showContact" class="print-actions">
           <button class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
           <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>

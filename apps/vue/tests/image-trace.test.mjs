@@ -2,7 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {traceImage,initialThreshold} from '../src/editor/image/trace.ts'
 import {cropBetween,preparePhoto,silhouette} from '../src/editor/image/photo.ts'
-import {routeImageStrokes,joinNearby} from '../src/rendering/image-strokes.ts'
+import {traceLabels,crossesBox} from '../src/editor/image/labels.ts'
+import {estimateSeconds,approximate,duration} from '../src/plotter/timing.ts'
+import {routeImageStrokes,joinNearby,groupStrokes} from '../src/rendering/image-strokes.ts'
 
 function image(width,height,ink) {
   const gray=Uint8Array.from({length:width*height},(_,i)=>ink(i%width,Math.floor(i/width))?30:245)
@@ -153,4 +155,47 @@ test('a label retains its dot even under speck removal',()=>{
   const opts={threshold:100,clean:true,simplifyDense:true,smooth:true}
   assert.equal(traceImage(src,opts).drawing.strokes.length,1)
   assert.equal(traceImage(src,{...opts,preserve}).drawing.strokes.length,2)
+})
+
+test('group routing can reverse strokes, preserves remote objects, and skips boxed labels',()=>{
+  const lines=[[[0,0],[20,0]],[[20,2],[0,2]],[[0,4],[20,4]],[[210,0],[220,0]],[[0,5],[2,5]]]
+  const original=structuredClone(lines),bridges=[]
+  const result=groupStrokes(lines,line=>line===lines[4],()=>false,bridges)
+  assert.equal(result.length,3)
+  assert.equal(bridges.length,2)
+  assert.deepEqual(result.flat().map(String).sort(),original.flat().map(String).sort())
+  assert.deepEqual(lines,original)
+  assert.ok(result.some(l=>l.length===6))
+  assert.ok(result.some(l=>l.length===2&&l[0][0]>=210))
+})
+test('a single trail covers every input line unless a connector crosses a label',()=>{
+  const lines=[[[0,0],[2,0]],[[7,0],[8,0]],[[100,0],[105,0]]]
+  const blocked=(a,b)=>crossesBox(a,b,{x:50,y:-4,width:8,height:8})
+  assert.equal(joinNearby(lines,Infinity,()=>false,()=>false,Infinity).length,1)
+  assert.equal(joinNearby(lines,Infinity,()=>false,blocked,Infinity).length,2)
+  assert.ok(!blocked([0,10],[70,10]))
+  assert.ok(blocked([55,10],[55,-10]))
+})
+test('a higher resolution crop restores a missing letter bar and dot in original coordinates',()=>{
+  const base=image(20,20,()=>false)
+  const hi=image(18,18,(x,y)=>y===9&&x>1&&x<16||x===12&&y===4)
+  const region={x:2,y:5,width:6,height:6,image:hi}
+  const labels=traceLabels(base,[region,structuredClone(region)],false,0)
+  const {drawing,offset}=traceImage(base,{threshold:150,clean:true,smooth:true,simplifyDense:true,...labels})
+  assert.equal(drawing.strokes.length,2)
+  for(const [x,y] of drawing.strokes.flat()){
+    assert.ok(x+offset[0]>=2&&x+offset[0]<8)
+    assert.ok(y+offset[1]>=5&&y+offset[1]<11)
+  }
+})
+test('estimated print time charges for each lift, length, speed, and long travel',()=>{
+  const two=[[[0,0],[1,0]],[[2,0],[3,0]]]
+  const fast=estimateSeconds(two,'fast')
+  assert.ok(estimateSeconds(two,'standard')>fast)
+  assert.ok(estimateSeconds(two,'fast',20)>fast)
+  assert.ok(estimateSeconds(two,'fast',1,8)>fast)
+  assert.ok(estimateSeconds([two.flat()],'fast')<fast)
+  assert.equal(estimateSeconds([],'fast'),0)
+  assert.equal(duration(214),'3 мин 34 с')
+  assert.equal(approximate(214),'≈ 3 мин 30 с')
 })

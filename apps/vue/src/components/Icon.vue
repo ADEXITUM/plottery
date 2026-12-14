@@ -1,6 +1,12 @@
 <script setup lang="ts">
-defineProps<{name:'pages'|'pen'|'page'|'plot'|'user'|'sun'|'moon'|'download'|'back'|'next'|'diagram'|'graph'|'fraction'|'insert'|'image'|'help'|'refresh'|'undo'|'redo'}>()
+defineProps<{name:'pages'|'pen'|'page'|'plot'|'user'|'sun'|'moon'|'download'|'back'|'next'|'diagram'|'graph'|'fraction'|'insert'|'image'|'help'|'refresh'|'undo'|'redo'|'clock'|'pause'|'play'|'stop'|'trash'|'bell'}>()
 const paths={
+  clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
+  pause:'M8 5h2v14H8zM14 5h2v14h-2z',
+  play:'M7 4v16l13-8Z',
+  stop:'M5 5h14v14H5z',
+  trash:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+  bell:'M4 17h16l-2-3V9a6 6 0 0 0-12 0v5ZM10 20a2.5 2.5 0 0 0 4 0M3 3l18 18',
   pages:'M8 3h12v15H8zM4 7v14h12M11 8h6m-6 4h6',
   undo:'M9 5 4 10l5 5m-5-5h10a5 5 0 0 1 0 10h-2',
   redo:'m15 5 5 5-5 5m5-5H10a5 5 0 0 0 0 10h2',

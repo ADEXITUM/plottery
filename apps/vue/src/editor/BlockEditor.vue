@@ -96,12 +96,13 @@ function place(block:DocumentBlock,value:string) {
       </template>
       <div v-else-if="active.kind==='fraction'" class="fraction-inputs"><label class="field">Числитель<input v-model="active.numerator" maxlength="64"></label><label class="field">Знаменатель<input v-model="active.denominator" maxlength="64"></label></div>
       <template v-else><label class="field">Координаты x; y<textarea v-model="active.points" rows="4" spellcheck="false"></textarea></label><p class="meta">По одной точке на строку, в порядке соединения.</p></template>
-      <details v-if="!active.mode||active.mode==='flow'" class="placement"><summary>Привязка · {{active.after===0?'в начале':active.after && positions[active.after-1]?'после абзаца '+active.after:'в конце'}}</summary>
+      <details v-if="!active.mode||active.mode==='flow'" class="placement"><summary>Место в тексте · {{active.after===0?'в начале':active.after && positions[active.after-1]?'после абзаца '+active.after:'в конце'}}</summary>
       <label class="field">Положение в тексте<select :value="active.after!==null && active.after<=positions.length?active.after:''" @change="place(active,($event.target as HTMLSelectElement).value)">
         <option value="">В конце текста</option><option value="0">В начале текста</option><option v-for="(pos,i) of positions" :key="i" :value="i+1">После абзаца {{i+1}} · {{pos.label}}</option>
       </select></label>
+      <p class="meta">«В начале» ставит объект перед текстом. «В конце» сдвигает его вслед за текстом. Выберите абзац, чтобы оставить объект сразу после него.</p>
       </details>
-      <button class="link-btn remove-link" @click="remove">Удалить {{active.kind==='diagram'?'схему':active.kind==='graph'?'график':active.kind==='sketch'?'рисунок':'дробь'}}</button>
+      <button class="danger-btn remove-link" @click="remove"><Icon name="trash"/>Удалить {{active.kind==='diagram'?'схему':active.kind==='graph'?'график':active.kind==='sketch'?'рисунок':'дробь'}}</button>
     </div>
   </section>
   <SketchEditor v-if="sketch!==null" :drawing="editing?.kind==='sketch'?editing.drawing:undefined" @close="sketch=null" @apply="applySketch"/>

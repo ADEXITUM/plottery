@@ -59,3 +59,6 @@ dialog{width:min(470px,94vw);max-height:80vh;padding:22px}dialog::backdrop{backg
 #notebook-pad{display:block;width:100%;margin-top:10px;border:1px solid var(--line);border-radius:9px;background:#fffefa;touch-action:none;user-select:none;cursor:crosshair}
 #notebook-status{min-height:1.4em}.notebook-tools button{font-size:.85rem}
 @media(max-width:720px){.notebook-columns{grid-template-columns:1fr;gap:18px}#notebook-paper{max-height:145px}.intro-actions{flex-wrap:wrap}.intro-actions #start-guide{font-size:.88rem}}
+
+#notebook-clear{color:#af2436;background:#fff4f5;border:1px solid #df9da6}
+#notebook-clear:hover{background:#ffe4e8;border-color:currentColor}
