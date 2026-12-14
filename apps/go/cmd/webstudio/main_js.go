@@ -1,0 +1,79 @@
+// The worker exposes page operations only. It never parses or re-encodes a job.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"syscall/js"
+	"time"
+
+	"plottery.local/agent/internal/plotter"
+	"plottery.local/agent/internal/sheet"
+)
+
+func post(m map[string]any) { js.Global().Call("postMessage", m) }
+
+func dispatch(d *plotter.Service, m js.Value) (any, error) {
+	a := m.Get("args")
+	switch m.Get("method").String() {
+	case "Connect":
+		if a.Index(0).String() != "SIM" {
+			return nil, errors.New("выберите симулятор")
+		}
+		return nil, d.Connect("SIM", "")
+	case "Manual":
+		return nil, d.Manual(a.Index(0).String())
+	case "Park":
+		return nil, d.Park(sheet.Clip{Edge: a.Index(0).String(), Depth: a.Index(1).Float()})
+	case "CheckStart":
+		return nil, d.CheckStart(a.Index(0).String())
+	case "PrintPageAtSpeed":
+		return nil, d.PrintPage(a.Index(0).String(), a.Index(1).String())
+	case "SetPaused":
+		return nil, d.SetPaused(uint64(a.Index(0).Int()), a.Index(1).Bool())
+	case "AcknowledgePage":
+		d.AcknowledgePage(uint64(a.Index(0).Int()))
+	case "Stop":
+		d.StopMotion()
+	case "Status":
+	default:
+		return nil, errors.New("неизвестная команда студии")
+	}
+	return nil, nil
+}
+
+func main() {
+	d := plotter.NewService(func() { post(map[string]any{"bell": true}) })
+	go d.Monitor(context.Background())
+	var last plotter.Status
+	publish := func(reply map[string]any) {
+		s := d.Status()
+		if s == last && reply == nil {
+			return
+		}
+		last = s
+		if reply == nil {
+			reply = map[string]any{}
+		}
+		data, _ := json.Marshal(s)
+		reply["state"] = string(data)
+		post(reply)
+	}
+	js.Global().Set("onmessage", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		m := args[0].Get("data")
+		go func() {
+			result, err := dispatch(d, m)
+			reply := map[string]any{"id": m.Get("id").Int(), "value": result}
+			if err != nil {
+				reply["error"] = err.Error()
+			}
+			publish(reply)
+		}()
+		return nil
+	}))
+	post(map[string]any{"ready": true})
+	for range time.Tick(40 * time.Millisecond) {
+		publish(nil)
+	}
+}

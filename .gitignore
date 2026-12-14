@@ -8,3 +8,5 @@ dist/
 /apps/go/cmd/plottery/icon_windows_*.syso
 /build/
 /local/
+
+/apps/vue/src/plotter/generated/

@@ -13,6 +13,12 @@
 - Windows-скрипты проверяют PATH и локальные инструменты Plottery под `%LOCALAPPDATA%\Plottery\toolchain`. На обеих платформах [cmd/studio-assets](../../apps/go/cmd/studio-assets/main.go) упаковывает `dist` стандартной библиотекой Go. Для окна нужен WebView2.
 - На Mac нужны Xcode Command Line Tools, доступный SDK и системные инструменты упаковки. На Linux из предусмотренных целей сборки приложения доступна веб-версия.
 
+## Веб-сборка и SIM
+
+Из корня с Go и Node в PATH выполните `npm --prefix apps/vue run build` и `npm --prefix apps/vue run preview`. На Windows с инструментами Plottery используйте `.\scripts\studio.cmd build` и `.\scripts\studio.cmd preview`. Перед dev и build [сборщик](../../scripts/build-web-engine.mjs) готовит WASM и среду исполнения одной версии Go. После изменения Go перезапустите dev. В браузер модуль попадает при подключении плоттера. Публикуйте весь каталог `apps/vue/dist/` по HTTPS либо на localhost.
+
+Сравнение байтов задания и всех строк движения после проверки старта выполняет `node scripts/check-web-motion.mjs`. Оно запускает один тест с Go SIM нативно и в Node с WASM. Отдельно проверьте статическую сборку командой `node apps/vue/tests/browser/web-print.mjs http://localhost:4173/` с [инструментами Chrome](../ux-review.md#воспроизводимая-проверка).
+
 ## Обычный цикл
 
 ```sh

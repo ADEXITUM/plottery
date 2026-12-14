@@ -34,7 +34,7 @@ import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintSession} from './plotter/print-session'
 import {desktop} from './plotter/shell'
-import {commands,plotter} from './plotter/desktop'
+import {plotter} from './plotter/desktop'
 import LectureImport from './editor/LectureImport.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -67,7 +67,7 @@ const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.
 const {
   bedOpen,printing,singlePage,showBed,browserPrint,browserPage,browserPages,
   trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
-  resumePrint,printCurrent,printNotice,printProblem,sendingPrint,editedSincePrint,continueEdited,
+  resumePrint,printCurrent,printProblem,editedSincePrint,continueEdited,
 }=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'),()=>{
     guideOpen.value=false;styleSource.value=null;libraryView.value=null
   })
@@ -368,7 +368,7 @@ async function openPaper() {
 function onDocumentOpened() {
   returnToEditor()
   paperDrafts.clear();toolsExpanded.value=false
-  printNotice.value='';printProblem.value='';error.value='';pasteHint.value=''
+  printProblem.value='';error.value='';pasteHint.value=''
   hasCaret.value=false;range.value={start:0,end:0,head:0}
   measurementError.value=''
   editing.value=true;tool.value='text';current.value=0;blockId.value='';partId.value='';selected.value=''
@@ -421,7 +421,7 @@ async function download(all=false) {
     <button class="user-button" aria-label="Профиль" @click="profileView='profile'"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
   </div>
 </div></header>
-<div v-if="commands&&!bedOpen&&!browserPrint" class="status-strip">
+<div v-if="!bedOpen&&!browserPrint" class="status-strip">
   <PrintStatus compact @resume="resumePrint">
     <template v-if="editedSincePrint">
       <p>Есть правки. «Вернуться к печати» откроет прежнюю версию.</p>
@@ -443,7 +443,7 @@ async function download(all=false) {
     <div v-if="editing" class="document-actions">
       <button class="quiet" :disabled="printLocked" @click="showExport"><Icon name="download"/>Экспорт</button>
       <PrintAction :index="pageIndex" :count="pages.count" :busy="!!plotter?.busy"
-        :disabled="sendingPrint||(!plotter?.busy&&!canOutput)" @resume="resumePrint" @choose="printCurrent"/>
+        :disabled="(!plotter?.busy&&!canOutput)" @resume="resumePrint" @choose="printCurrent"/>
     </div>
     <button v-else class="quiet" :disabled="exporting" @click="editing=true"><Icon name="back"/>К редактору</button>
   </header>
@@ -459,7 +459,6 @@ async function download(all=false) {
     <p v-for="issue of pages.issues" :key="issue">{{issue}}</p>
   </div>
   <p v-if="printProblem" role="alert" class="warning">{{printProblem}}</p>
-  <p v-else-if="printNotice||sendingPrint" role="status" class="meta">{{sendingPrint?'Открываем страницу в Plottery…':printNotice}}</p>
   <div class="workspace">
     <section @paste="pasteLecture" id="sheet-view" class="preview" :class="{zoomed}">
       <div v-if="editing&&!printLocked" class="writing-toolbar">
@@ -595,7 +594,7 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
-<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!commands&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>
 <ProfilePanel v-model:design="newDesign" v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>

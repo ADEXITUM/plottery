@@ -210,10 +210,7 @@ async function backupAfterFailure(storage){
 async function browserTransfer(){
   const {page,click}=await createPage(false)
   const requests=[]
-  await page.route('**/api/desktop-print',route=>{
-    requests.push(route.request().postDataJSON())
-    return route.fulfill({json:{ok:true}})
-  })
+  page.on('request',r=>{if(r.url().includes('/api/desktop-print'))requests.push(r.url())})
   await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText(Array(75).fill('Строка').join('\n'))
@@ -223,12 +220,12 @@ async function browserTransfer(){
   await number.blur()
   for(const choice of ['Только страницу 2','Весь документ с начала']){
     await click('Печать')
-    const posted=page.waitForResponse('**/api/desktop-print')
     await click(choice)
-    await posted
+    const single=choice.startsWith('Только')
+    assert.equal(await page.getByLabel(single?'Только одна страница':'Печатать со страницы').inputValue(),single?'1':'0')
+    await page.keyboard.press('Escape')
   }
-  assert.deepEqual(requests.map(r=>[r.page,r.singlePage]),[[1,true],[0,undefined]])
-  assert.deepEqual(requests[0].records,requests[1].records)
+  assert.deepEqual(requests,[])
   await page.close()
 }
 async function editor(){

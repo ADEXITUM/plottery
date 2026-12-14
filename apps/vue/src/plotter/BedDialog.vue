@@ -18,7 +18,7 @@ import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
 import {printSteps,usePrintSteps,type TableTab} from './print-steps'
 import PrintStatus from './PrintStatus.vue'
-import {commands,plotter,jobDigest,dismissedPlotterRun} from './desktop'
+import {plotter,jobDigest,dismissedPlotterRun} from './desktop'
 import PlacementGuide from './PlacementGuide.vue'
 
 const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean;singlePage?:boolean}>()
@@ -30,7 +30,7 @@ const advanced=useLocalOption('plottery.advanced')
 watch(advanced,enabled=>{
   if(!enabled&&(tab.value==='trial'||tab.value==='ruler'))tab.value='sheet'
 })
-const showSheet=computed(()=>tab.value==='sheet'||(tab.value==='manual'&&!!commands&&!calibratingPen.value))
+const showSheet=computed(()=>tab.value==='sheet'||(tab.value==='manual'&&!calibratingPen.value))
 const profile=computed(()=>props.user.bed??defaultBed),free=computed(()=>freeArea(profile.value)),strip=computed(()=>clampStrip(profile.value))
 const pageDoc=computed(()=>props.pages.paper(props.index))
 const redField=computed(()=>notebookRedField(pageDoc.value))
@@ -72,7 +72,7 @@ const paperShade=computed(()=>{
 const gridRect={x:0,y:0,...bed}
 const pageSide=computed(()=>props.doc.format==='notebook'?notebookSide(props.doc,props.index):undefined)
 const pageHeading=computed(()=>pageSide.value==='right'?'Правая страница':pageSide.value==='left'?'Левая страница':'Лист на столе')
-const printWizard=computed(()=>!!(props.printing&&commands))
+const printWizard=computed(()=>!!props.printing)
 const calibratingPen=computed(()=>printWizard.value&&tab.value==='manual'&&!!plotter.value?.bound&&
   !plotter.value.liftReady&&(!selectedPrintStep.value||selectedPrintStep.value==='device'))
 const secondSheet=computed<Rect|undefined>(()=>{
@@ -434,7 +434,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <button type="button" :aria-current="step.id===printStep?'step':undefined" :disabled="plotterBusy" @click="selectPrintStep(step.id)">{{step.label}}</button>
     </li>
   </ol>
-  <PrintStatus v-if="commands&&tab!=='manual'&&(plotterBusy||plotter?.turnPage)" compact @resume="tab='manual'"/>
+  <PrintStatus v-if="tab!=='manual'&&(plotterBusy||plotter?.turnPage)" compact @resume="tab='manual'"/>
   <div v-if="tab!=='manual'&&printing" class="back-row print-back"><button ref="backToPrint" class="link-btn" @click="tab='manual'">← К печати</button></div>
   <div v-if="advanced&&(!printing||tab!=='manual')" class="tool-picker"><label class="field">Настройки стола
     <select v-model="tab"><option value="sheet">Размещение листа</option><option value="ruler">Замеры линейки</option><option value="trial">Проверка осей на экране</option></select></label>
@@ -532,7 +532,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       </ul></section>
     </div>
     <section ref="focusedStepHeading" class="bed-controls">
-      <template v-if="tab==='manual'&&commands">
+      <template v-if="tab==='manual'">
         <DesktopControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
           :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"

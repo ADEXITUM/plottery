@@ -5,7 +5,7 @@ import {readDocumentFile} from '../data/document-file'
 import {typeset} from '../rendering/pages'
 import {savedRenderHand} from '../handwriting/engine'
 import {desktop,observeInbox} from './shell'
-import {commands,observePlotter,plotter,dismissedPlotterRun,silencePage} from './desktop'
+import {observePlotter,plotter,dismissedPlotterRun,silencePage} from './desktop'
 import {usePrintArchive,printSeries} from './print-archive'
 
 export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(index:number)=>void,
@@ -112,30 +112,16 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   async function printCurrent(scope:'document'|'page') {
     const single=scope==='page'
     const index=single?indexNow():0
-    if(commands){
-      if(plotter.value?.busy){resumePrint();return}
-      if(plotter.value?.phase==='print')dismissPrevious()
-      resetSeries()
-      turnPage(index)
-      showBed(true,single)
-      return
-    }
-    if(sendingPrint.value)return
-    sendingPrint.value=true;printProblem.value='';printNotice.value=''
-    try {
-      const response=await fetch('/api/desktop-print',{method:'POST',headers:{'Content-Type':'application/json','X-Plottery-Print':'1'},
-        body:JSON.stringify({format:'plottery-document',version:1,records:store.state,page:index,singlePage:single||undefined})})
-      if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Для печати в настольной Plottery выберите «Мои документы → Импортировать».')
-      const result=await response.json()
-      if(!response.ok)throw Error(result.error)
-      printNotice.value='Документ передан в Plottery. Продолжите в открывшемся окне.'
-    } catch(e){printProblem.value=e instanceof Error?e.message:String(e)}
-    finally{sendingPrint.value=false}
+    if(plotter.value?.busy){resumePrint();return}
+    if(plotter.value?.phase==='print')dismissPrevious()
+    resetSeries()
+    turnPage(index)
+    showBed(true,single)
   }
-  const printNotice=ref(''),printProblem=ref(''),sendingPrint=ref(false)
+  const printProblem=ref('')
   return {
     bedOpen,printing,singlePage,showBed,browserPrint,browserPage,browserPages,
     trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
-    resumePrint,printCurrent,printNotice,printProblem,sendingPrint,editedSincePrint,continueEdited,
+    resumePrint,printCurrent,printProblem,editedSincePrint,continueEdited,
   }
 }

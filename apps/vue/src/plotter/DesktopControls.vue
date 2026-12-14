@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
+import {desktop} from './shell'
 import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
 import type {BedProfile,PenPoint} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
@@ -9,8 +10,8 @@ import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
 const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
-const api=commands!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
-const simulate=ref(false)
+const api=commands,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
+const simulate=ref(!desktop)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
 const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast'];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
@@ -146,6 +147,7 @@ function preventHeldActivation(event:KeyboardEvent){
           <p class="hint">Проверьте укладку, печать и парковку без подключения плоттера. Результат появится в истории с пометкой «Симуляция».</p>
           <button class="primary" :disabled="busy" @click="run(()=>api.Connect('SIM',''))">Подключить симулятор</button>
         </template>
+        <p v-else-if="!desktop">Для подключения нужен Web Serial.</p>
         <template v-else>
           <div class="input-row">
             <label class="field" for="print-port">Порт плоттера</label>

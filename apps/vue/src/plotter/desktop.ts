@@ -1,11 +1,12 @@
 import {shallowRef} from 'vue'
 
 import type {Desktop,PlotterStatus} from './bridge'
+import {webPlotter} from './web'
 import {desktop,observeDesktopStatus} from './shell'
 export type {PlotterPort} from './bridge'
 
 export type PlotterCommands=Omit<Desktop,'SaveFile'|'ClipboardImage'|'TakeBrowserPrint'>
-export const commands:PlotterCommands|undefined=desktop
+export const commands:PlotterCommands=desktop??webPlotter(s=>{acceptStatus(s);bridgeError.value=''},message=>{bridgeError.value=message})
 export const plotter=shallowRef<PlotterStatus>()
 export const bridgeError=shallowRef('')
 export function silencePage(){
@@ -35,7 +36,7 @@ export function acceptStatus(next:PlotterStatus) {
   plotter.value=next
 }
 export function observePlotter() {
-  if(!commands)return ()=>{}
+  if(!desktop)return ()=>{}
   const off=observeDesktopStatus(s=>{acceptStatus(s);bridgeError.value=''})
   void commands.Status().then(acceptStatus).catch(e=>{bridgeError.value=String(e)})
   return off
