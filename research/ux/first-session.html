@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Первый сеанс · Plottery</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f6fc;color:#172841;font:16px/1.5 system-ui,sans-serif}
+main{max-width:830px;margin:auto;padding:26px 16px 50px}h1,h2,p{margin:0 0 12px}h1{font-size:1.8rem}h2{font-size:1.12rem}
+article{border:1px solid #d7e1f1;border-radius:16px;padding:20px;background:white;margin:14px 0}
+textarea,select,button,a{font:inherit;border:1px solid #c5d4e9;padding:9px 14px;color:#1948b7;background:white;border-radius:9px}
+textarea{width:100%;color:inherit;resize:vertical}button,a{cursor:pointer;font-weight:600;text-decoration:none;display:inline-block}
+button:hover,a:hover{background:#eff5ff}button:disabled{opacity:.6;cursor:default}
+strong,small,output{color:#2255bf}small{font-weight:700;letter-spacing:.04em}
+.primary{background:#1e50cb;color:white}.primary:hover{background:#143bb2}
+canvas{width:100%;height:auto}nav,.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+fieldset{border:0;padding:0;margin:0 0 16px;display:grid;gap:10px}fieldset button{text-align:left}
+output{font-variant-numeric:tabular-nums}#clock{font-size:2rem;margin-left:auto}table{width:100%;font-size:.9rem;text-align:left}
+td,th{padding:6px;border-bottom:1px solid #d7e1f1}.scroll{overflow:auto}[hidden]{display:none!important}
+@media(max-width:480px){article{padding:14px}button,a{padding:8px 10px}}
+</style>
+<main>
+<small>PLOTTERY · ПЕРВЫЙ СЕАНС</small>
+<section id="tasks">
+<h1>Конспект для занятия</h1>
+<p>Представьте, что завтра нужно принести рукописный конспект. Подготовьте его в Plottery. Работайте в своём темпе и говорите вслух, чего ожидаете от каждого действия.</p>
+<article>
+<h2>1. Подготовьте текст</h2>
+<p>Перенесите всю лекцию в новую работу. Оставьте лист А4, подберите читаемый почерк и скажите, когда будете довольны видом страницы.</p>
+<textarea readonly rows="8" aria-label="Текст лекции">Почему меняется длина дня
+
+На рассвете Солнце появляется у горизонта.
+Вечером оно скрывается за ним.
+Промежуток между восходом и закатом
+называют световым днём.
+
+Вращение Земли
+Земля вращается вокруг своей оси.
+Часть поверхности обращена к Солнцу.
+Там светло, а на другой стороне темно.
+За сутки освещённая область меняется.
+
+Годовой путь
+Земля движется вокруг Солнца.
+Её ось наклонена к плоскости орбиты.
+Направление оси почти не меняется за год.
+В июне северное полушарие наклонено
+в сторону Солнца, а в декабре от него.
+
+Летом
+Солнце поднимается высоко.
+Его путь над горизонтом длиннее.
+День длится дольше ночи.
+
+Зимой
+Солнце проходит низко.
+Восход наступает позже, а закат раньше.
+Световой день становится короче.
+
+Наблюдение
+Выберем одно и то же место во дворе.
+Запишем время восхода и время заката.
+Вычтем первое значение из второго.
+Будем повторять наблюдение раз в месяц.
+
+Как прочитать график
+По горизонтали идут месяцы года.
+Высота точки показывает длину дня.
+Найдите самый длинный день в ряду.
+Сравните его с зимним минимумом.
+
+Вывод
+Длина дня зависит от сезона и широты.
+Наш график показывает условный пример.</textarea>
+<nav><button class="primary" id="copy">Скопировать лекцию</button><output id="notice"></output></nav>
+</article>
+<article>
+<h2>2. Добавьте график</h2>
+<p>Поместите рисунок в конце конспекта. Проверьте, читаются ли названия всех двенадцати месяцев. Скажите, сколько времени займёт печать.</p>
+<canvas width="840" height="280" aria-label="График длины дня по месяцам"></canvas>
+<a id="download" download="Длина дня.png">Скачать рисунок PNG</a>
+</article>
+<article><h2>3. Подготовьте повтор</h2>
+<p>Представьте, что при печати испортилась вторая страница. Откройте первую и подготовьте к повторной печати только вторую. Покажите, где это видно. Для пробы используйте симулятор. Реальным плоттером управляет только оператор.</p></article>
+<a href="#observe" target="_blank" rel="noopener">Для наблюдателя</a>
+</section>
+<section hidden id="observer">
+<h1>Наблюдения</h1>
+<p>Работайте без имён и записей экрана. Получите согласие. Каждый участник впервые видит студию. Покажите задания и нажмите «Начать» одновременно. Пропущенные этапы оставляйте пустыми.</p>
+<article>
+<div class="row"><label>Группа <select id="group"><option value="A">А · исходная</option><option value="B">Б · новая</option></select></label>
+<output id="clock">00:00</output><button class="primary" id="start">Начать</button></div>
+<fieldset disabled id="events">
+<button data-mark="preview">Участник принял вид текста</button>
+<button data-mark="drawing">Рисунок размещён</button>
+<button data-mark="repeat">Выбрана только страница 2</button>
+<button data-mark="paper">Готова страница на бумаге</button>
+<div class="row"><button data-count="help">Обращения за помощью</button><button data-count="lost">Потери ориентации</button></div>
+<label>Читаемых подписей <select id="labels"><option value="">Не проверяли</option></select></label>
+<label>Итог <select id="outcome"><option value="sim">Симулятор</option><option value="paper">Печать на бумаге</option><option value="unfinished">Не завершено</option></select></label>
+<div class="row"><button id="undo">Отменить отметку</button><button id="finish" class="primary">Завершить сеанс</button></div>
+</fieldset>
+<output id="message" role="status"></output>
+</article>
+<article class="scroll"><h2>Сеансы в этой вкладке</h2>
+<p>Время указано в секундах от старта. Для бумаги учитывается только физический отпечаток после парковки.</p>
+<table><thead><tr><th>Группа</th><th>Текст</th><th>Рисунок</th><th>Повтор</th><th>Бумага</th><th>Помощь</th><th>Потери</th><th>Подписи</th><th>Итог</th></tr></thead><tbody></tbody></table>
+<p id="summary"></p>
+<button disabled id="save">Скачать CSV</button>
+<p>Скачайте результаты до закрытия вкладки. На сервер ничего не отправляется.</p>
+</article>
+</section>
+</main>
+<script>
+const q=s=>document.querySelector(s)
+const observer=location.hash==='#observe'
+q('#observer').hidden=!observer
+q('#tasks').hidden=observer
+const canvas=q('canvas'),ctx=canvas.getContext('2d')
+ctx.fillStyle='#fff'
+ctx.fillRect(0,0,840,280)
+ctx.fillStyle='#111'
+ctx.strokeStyle='#111'
+ctx.lineWidth=3
+ctx.lineJoin='round'
+ctx.textAlign='center'
+ctx.font='23px Arial'
+const months='Янв Фев Мар Апр Май Июн Июл Авг Сен Окт Ноя Дек'.split(' ')
+const levels=[8,10,12,14,16,17,16,14,12,10,8,7]
+ctx.beginPath()
+levels.forEach((level,i)=>ctx.lineTo(46+68*i,216-16*(level-6)))
+ctx.stroke()
+months.forEach((name,i)=>{
+  const x=46+68*i
+  ctx.beginPath()
+  ctx.arc(x,216-16*(levels[i]-6),4,0,Math.PI*2)
+  ctx.fill()
+  ctx.fillText(name,x,251)
+})
+q('#download').href=canvas.toDataURL('image/png')
+q('#copy').onclick=async()=>{
+  const field=q('textarea')
+  field.select()
+  try{await navigator.clipboard.writeText(field.value);q('#notice').value='Скопировано'}
+  catch{q('#notice').value='Нажмите Ctrl+C или ⌘C'}
+}
+for(let i=0;i<=12;i++)q('#labels').add(new Option(i,i))
+const rows=[],log=[]
+let since,timer
+const seconds=()=>Math.floor((performance.now()-since)/1000)
+function showClock(){
+  const s=seconds()
+  q('#clock').value=[Math.floor(s/60),s%60].map(v=>String(v).padStart(2,'0')).join(':')
+}
+function render(){
+  const result={help:0,lost:0}
+  for(const [key,value] of log)if(value===null)result[key]++;else result[key]=value
+  for(const b of document.querySelectorAll('[data-count],[data-mark]')){
+    b.dataset.title??=b.textContent
+    const value=result[b.dataset.count||b.dataset.mark]
+    b.disabled=!!b.dataset.mark&&value!=null
+    b.textContent=b.dataset.title+(value==null?'':' · '+value+(b.dataset.mark?' с':''))
+  }
+  q('#undo').disabled=!log.length
+  return result
+}
+for(const b of document.querySelectorAll('[data-count],[data-mark]'))b.onclick=()=>{
+  log.push([b.dataset.count||b.dataset.mark,b.dataset.count?null:seconds()])
+  render()
+}
+q('#undo').onclick=()=>{log.pop();render()}
+q('#start').onclick=()=>{
+  since=performance.now()
+  log.length=0
+  q('#start').disabled=q('#group').disabled=true
+  q('#events').disabled=false
+  q('#labels').value=''
+  q('#outcome').value='sim'
+  q('#message').value=''
+  render()
+  showClock()
+  timer=setInterval(showClock,500)
+}
+q('#finish').onclick=()=>{
+  const {preview='',drawing='',repeat='',paper='',help,lost}=render()
+  const end=q('#outcome').value
+  if((paper!=='')!==(end==='paper')){
+    q('#message').value='Сверьте отметку бумаги и итог сеанса.'
+    return
+  }
+  clearInterval(timer)
+  showClock()
+  const row=[q('#group').value,preview,drawing,repeat,paper,help,lost,q('#labels').value,end,seconds()]
+  rows.push(row)
+  const tr=q('tbody').insertRow()
+  for(const value of row.slice(0,-1))tr.insertCell().textContent=value===''?'—':value
+  q('#summary').textContent=['A','B'].map(g=>g+' · '+rows.filter(r=>r[0]===g).length+' из 5').join(' / ')
+  q('#events').disabled=true
+  q('#save').disabled=q('#group').disabled=q('#start').disabled=false
+  q('#message').value='Сеанс добавлен. Скачайте CSV.'
+}
+q('#save').onclick=()=>{
+  const data='group,preview_s,drawing_s,repeat_s,paper_s,help,lost,labels,outcome,elapsed_s\r\n'+rows.map(row=>row.join(',')).join('\r\n')
+  const link=document.createElement('a')
+  link.download='plottery-ux.csv'
+  link.href=URL.createObjectURL(new Blob([data],{type:'text/csv'}))
+  link.click()
+  setTimeout(()=>URL.revokeObjectURL(link.href),10000)
+}
+</script>
+</html>
