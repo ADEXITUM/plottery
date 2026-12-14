@@ -13,6 +13,13 @@ import (
 )
 
 func (d *Service) Connect(name, settingsPort string) error {
+	if d.browser && name != simulatorName {
+		return errors.New("нужно подтвердить ход плоттера")
+	}
+	return d.connectWithLimits(name, settingsPort, cornerProfile{})
+}
+
+func (d *Service) connectWithLimits(name, settingsPort string, limits cornerProfile) error {
 	if settingsPort == "" {
 		settingsPort = name
 	} else if !savedPortName(settingsPort) || name == simulatorName {
@@ -48,6 +55,10 @@ func (d *Service) Connect(name, settingsPort string) error {
 			s.corners = cornerProfile{sheet.Bed.TipRight - sheet.Bed.TipLeft, sheet.Bed.TipBottom - sheet.Bed.TipTop}
 		}
 		d.name, d.settingsPort, d.port, d.panel = name, settingsPort, port, &manualPanel{s: s}
+		if d.browser && name != simulatorName {
+			s.corners = limits
+			s.contacts = make(map[string]float64)
+		}
 		if d.volatile && name != simulatorName {
 			return "BtWriter отвечает. Отсчёт нужно подтвердить вручную.", nil
 		}

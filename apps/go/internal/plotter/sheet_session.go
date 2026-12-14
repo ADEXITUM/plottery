@@ -22,7 +22,9 @@ type sheetSession struct {
 	writeFeed      int
 	zFeed          int
 	lift           float64
-	trialDepth     float64 // valid for one transient session only
+	trialDepth     float64
+	trialFace      string
+	contacts       map[string]float64 // non-nil only in the web studio
 	penSetting     penSetting
 	liftSetting    penSetting
 	scenario       bool

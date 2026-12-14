@@ -19,7 +19,22 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 	a := m.Get("args")
 	switch m.Get("method").String() {
 	case "Connect":
+		if a.Index(0).String() == "Web Serial" {
+			return nil, d.ConnectUSB(a.Index(1).Float(), a.Index(2).Float())
+		}
 		return nil, d.Connect(a.Index(0).String(), "")
+	case "ProbePenLift":
+		return nil, d.ProbePenLift(a.Index(0).Float())
+	case "SavePenLift":
+		return nil, d.SavePenLift(a.Index(0).Float())
+	case "ProbePaperContact":
+		return nil, d.ProbePaperContact(a.Index(0).String(), a.Index(1).Float())
+	case "PaperContact":
+		return d.PaperContact(a.Index(0).String(), a.Index(1).String(), nil)
+	case "SavePaperContact":
+		n := a.Index(2).Float()
+		_, err := d.PaperContact(a.Index(0).String(), a.Index(1).String(), &n)
+		return nil, err
 	case "Manual":
 		return nil, d.Manual(a.Index(0).String())
 	case "Park":

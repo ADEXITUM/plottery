@@ -86,6 +86,8 @@ func (d *Service) pageDepth(face string, print bool) (float64, error) {
 	depth := 0.
 	if d.name == simulatorName {
 		depth, s.lift = 2, -1
+	} else if s.contacts != nil {
+		depth = s.contacts[face]
 	} else if d.volatile {
 		depth = s.trialDepth
 	} else {

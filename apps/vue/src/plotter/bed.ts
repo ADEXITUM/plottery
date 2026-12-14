@@ -4,6 +4,7 @@ import {frameInsets,notebookRedField} from '../data/notebook-paper'
 import {ascender,lineBoxHeight} from '../rendering/margins'
 import model from '../../../go/internal/sheet/bed-model.json'
 
+export const travel={width:model.tipRight-model.tipLeft,height:model.tipBottom-model.tipTop}
 export const bed={w:model.gridWidth,h:model.gridHeight,grid:model.gridPitch}
 export const defaultBed:BedProfile={edge:'none',depth:0}
 export const stand={x:0,y:0,w:model.tipLeft,h:bed.h}

@@ -22,6 +22,10 @@ func (d *Service) Manual(raw string) error {
 		if req.X != nil || req.Y != nil || (req.Corner != "" && req.Corner != "TR") {
 			return errors.New("исходное положение задаётся у верхнего правого упора")
 		}
+	case "pen":
+		if !d.browser {
+			return errors.New("недоступно")
+		}
 	case "close", "forget":
 	default:
 		return errors.New("неизвестная команда плоттера")
@@ -39,6 +43,11 @@ func (d *Service) Manual(raw string) error {
 			d.mu.Unlock()
 			d.release()
 			return "Плоттер отключён.", nil
+		}
+		if req.Action == "pen" && p.s.contacts != nil {
+			clear(p.s.contacts)
+			p.s.trialDepth = 0
+			return "Касания сброшены для всех сторон. Проверьте след новой ручки.", nil
 		}
 		if req.Action == "forget" {
 			if d.name == simulatorName {
@@ -112,6 +121,10 @@ func (d *Service) Park(clip sheet.Clip) error {
 		}
 		if d.name == simulatorName {
 			p.s.lift = -1
+		} else if d.volatile {
+			if !d.liftReady || p.s.lift == 0 {
+				return "", errors.New("сначала подтвердите подъём")
+			}
 		} else {
 			lift, err := p.s.liftSetting.load()
 			if err != nil || lift == 0 || math.Abs(lift) > 5 {

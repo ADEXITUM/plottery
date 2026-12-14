@@ -62,7 +62,7 @@ const contactProbe=computed(()=>{
   const target=contactTarget.value
   if(!target)return
   const {x,y,w,h}=paperRect.value,{edge,depth}=profile.value
-  return JSON.stringify({center:[target.x,target.y],paper:[[x,y],[x+w,y+h]],clip:{edge,depth},inkTop:inkTop.value})
+  return JSON.stringify({face:contactFace.value,center:[target.x,target.y],paper:[[x,y],[x+w,y+h]],clip:{edge,depth},inkTop:inkTop.value})
 })
 const paperShade=computed(()=>{
   const {w,h}=sheet.value,reach=pageReach.value

@@ -74,12 +74,12 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     }
     problem(message)
   }
-  async function connect(port:string){
+  async function connect(port:string,width=0,height=0){
     if(worker||connecting)throw Error('Дождитесь отключения плоттера')
     connecting=true
-    try{await start(port)}finally{connecting=false}
+    try{await start(port,width,height)}finally{connecting=false}
   }
-  async function start(port:string){
+  async function start(port:string,width:number,height:number){
     if(window.AudioContext){
       audio??=new AudioContext()
       void audio.resume().catch(()=>{})
@@ -133,7 +133,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
       if(session!==usb)return
       void readPort(session,(reason:string)=>{if(session===usb)fail(reason)})
     }
-    return call<void>('Connect',port)
+    return call<void>('Connect',port,width,height)
   }
   function call<T>(method:keyof PlotterCommands,...args:unknown[]){
     return new Promise<T>((resolve,reject)=>{
@@ -146,7 +146,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
   return {
     Ports:async()=>[],SavedPlotterPorts:async()=>[],
     Status:async()=>{if(!last)throw Error('Нет статуса плоттера');return last},
-    Connect:connect,Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
+    Connect:()=>connect('SIM'),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
     ProbePenLift:n=>call('ProbePenLift',n),SavePenLift:n=>call('SavePenLift',n),
     PaperContact:(port,face)=>call('PaperContact',port,face),
     ProbePaperContact:(raw,n)=>call('ProbePaperContact',raw,n),

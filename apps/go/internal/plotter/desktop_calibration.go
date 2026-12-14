@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"plottery.local/agent/internal/sheet"
@@ -17,12 +18,13 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 		return errors.New("укажите ход до касания от 0,1 до 10 мм")
 	}
 	var probe struct {
+		Face   string        `json:"face"`
 		Center *sheet.Point  `json:"center"`
 		Paper  []sheet.Point `json:"paper"`
 		Clip   sheet.Clip    `json:"clip"`
 		InkTop float64       `json:"inkTop"`
 	}
-	if len(raw) > 1024 || json.Unmarshal([]byte(raw), &probe) != nil || probe.Center == nil {
+	if len(raw) > 1024 || json.Unmarshal([]byte(raw), &probe) != nil || probe.Center == nil || !slices.Contains(sheet.PaperFaces, probe.Face) {
 		return errors.New("не удалось определить место пробного кружка")
 	}
 	const segments = 16
@@ -80,7 +82,7 @@ func (d *Service) ProbePaperContact(raw string, distance float64) error {
 		}
 		p.at, p.down = sheet.DesktopPark, false
 		if d.volatile {
-			s.trialDepth = depth
+			s.trialDepth, s.trialFace = depth, probe.Face
 		}
 		return "Ручка в парковке. Проверьте, замкнулся ли пробный кружок.", d.rememberPosition()
 	})
@@ -139,6 +141,7 @@ func (d *Service) SavePenLift(lift float64) error {
 			return "", motionError(err)
 		}
 		if d.volatile {
+			clear(p.s.contacts)
 			p.s.lift, p.s.trialDepth = lift, 0
 			d.liftReady, d.liftTrial = true, 0
 			return "Подъём подтверждён до отключения.", nil

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
+import {travel} from './bed'
 import {usbSupported} from './web'
 import {desktop} from './shell'
 import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
@@ -12,6 +13,8 @@ import Icon from '../components/Icon.vue'
 const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
 const api=commands,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
+const width=ref(travel.width),height=ref(travel.height),confirmed=ref(false)
+watch(()=>plotter.value?.port,()=>{confirmed.value=false})
 const simulate=ref(!desktop)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
 const otherPorts=computed(()=>savedPorts.value.filter(p=>p!==selected.value))
@@ -29,7 +32,7 @@ const nextLabel=computed(()=>{
 })
 const checked=computed(()=>plotter.value?.checked&&props.sameJob)
 const busy=computed(()=>pending.value||plotter.value?.busy)
-const liftDistance=ref<number>(1.5)
+const liftDistance=ref<number>(desktop?1.5:1)
 const liftReady=computed(()=>!!plotter.value?.liftReady)
 const trial=computed(()=>plotter.value?.liftTrial??0)
 const validLift=computed(()=>liftDistance.value>=.1&&liftDistance.value<=5)
@@ -152,7 +155,10 @@ function preventHeldActivation(event:KeyboardEvent){
           <p v-if="!usbSupported()" role="alert">Нет доступа к Web Serial. Откройте студию в Chrome или Edge на компьютере через HTTPS или localhost. Симулятор доступен без USB.</p>
           <template v-else>
             <p>Выберите BtWriter. Сначала проверим контроллер без движения. Привязка и настройки ручки действуют до отключения.</p>
-            <button class="primary" :disabled="busy" @click="run(()=>api.Connect('Web Serial',''))">Выбрать USB-порт</button>
+            <label class="field">Ход влево от упора, мм<input type="number" min="1" step=".1" v-model.number="width" @input="confirmed=false" :disabled="busy"></label>
+            <label class="field">Ход вниз от упора, мм<input type="number" min="1" step=".1" v-model.number="height" @input="confirmed=false" :disabled="busy"></label>
+            <label><input type="checkbox" v-model="confirmed" :disabled="busy"> Ход от правого верхнего упора проверен, парковка X200 Y30 свободна</label>
+            <button class="primary" :disabled="busy||!confirmed||!(width>13&&height>8)" @click="run(()=>api.connectUSB!(width,height))">Выбрать USB-порт</button>
           </template>
         </template>
         <template v-else>
@@ -240,6 +246,7 @@ function preventHeldActivation(event:KeyboardEvent){
       <h3 v-else-if="needsContact" tabindex="-1">Касание бумаги</h3>
       <template v-else>
         <h3 tabindex="-1">{{showContact?'Замена ручки и проба':'Готово к печати'}}</h3>
+        <button v-if="canSetContact&&!desktop" class="quiet" @click="run(async()=>{await api.Manual(JSON.stringify({action:'pen'}));savedContact=0;probeRun=undefined})">Новая ручка · сбросить все касания</button>
         <button v-if="canSetContact" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Сменить ручку · проверить касание'}}</button>
         <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}}</p>
         <div v-if="!showContact" class="print-actions">
@@ -263,7 +270,7 @@ function preventHeldActivation(event:KeyboardEvent){
       <p v-else>Для пробы нужно свободное место на листе и доступная парковка.</p>
       <button type="button" class="quiet" :disabled="busy||printHeld||!validContact||!probePlaced" @keydown="preventHeldActivation" @click="probeContact">Проверить касание</button>
       <p v-if="probeResult" role="status">{{plotter?.message}}</p>
-      <button type="submit" class="primary" :disabled="busy||!validContact">Сохранить касание</button>
+      <button type="submit" class="primary" :disabled="busy||!validContact||(!desktop&&!probeResult)">Сохранить касание</button>
       <p v-if="contactNote" class="warning" role="alert">{{contactNote}}</p>
     </form>
     <p v-if="error" class="warning" role="alert">{{error}}</p>

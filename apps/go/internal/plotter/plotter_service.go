@@ -57,7 +57,8 @@ type Service struct {
 	port           io.ReadWriteCloser
 	name           string
 	settingsPort   string
-	volatile       bool // serial trial has no file system or persistent reference
+	volatile       bool // no file system or persistent reference
+	browser        bool
 	usbID          string
 	identify       func(string) string
 	panel          *manualPanel

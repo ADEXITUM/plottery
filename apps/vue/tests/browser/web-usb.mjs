@@ -24,6 +24,7 @@ async function wizard(context=undefined,unsupported=false){
   }
   await click(p,'Печать на плоттере')
   await click(p,'Плоттер USB')
+  if(!unsupported)await p.getByRole('checkbox',{name:/Ход от правого/}).check()
   return p
 }
 async function connections(){
@@ -57,7 +58,24 @@ async function connections(){
   await a.context().close()
   console.log('Unsupported, cancelled, wrong firmware, exclusive access and release passed')
 }
-try{await connections()}catch(e){
+async function calibrated(){
+  const p=await wizard()
+  await choose(p)
+  await click(p,'Запомнить положение')
+  await p.getByLabel('Ход пробы, мм').fill('1')
+  await click(p,'Проверить подъём')
+  await click(p,'Да, сохранить подъём')
+  await p.getByRole('button',{name:/^Бумага уложена/}).click()
+  const depth=p.getByLabel('Ход до касания, мм')
+  await depth.fill('1')
+  assert.ok(await button(p,'Сохранить касание').isDisabled())
+  await click(p,'Проверить касание')
+  await click(p,'Сохранить касание')
+  await click(p,'Подвести к началу без касания')
+  await p.getByText('Ручка поднята над первым штрихом.').waitFor()
+  return p
+}
+try{await Promise.all([connections(),calibrated()])}catch(e){
   for(const c of browser.contexts())for(const p of c.pages())console.error((await p.locator('body').innerText()).slice(-550))
   throw e
 }finally{await browser.close()}
