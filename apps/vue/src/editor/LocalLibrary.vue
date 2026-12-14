@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {ref,shallowRef} from 'vue'
+import {offlineStatus} from '../offline'
 import {originals,type Original} from '../data/originals'
 import {saveBlob} from '../rendering/exports'
 
@@ -26,6 +27,7 @@ async function download(image:Original){
 <template>
   <details class="local-library" @toggle="inspect">
     <summary>Хранилище и перенос</summary>
+    <p v-if="offlineStatus" role="status">{{offlineStatus}}</p>
     <p class="meta">{{usage}} Очистка данных сайта удалит локальные работы.</p>
     <p v-if="persistent" class="meta">Постоянное хранение разрешено.</p>
     <button v-else class="quiet" @click="persist">Запросить постоянное хранение</button>

@@ -8,8 +8,9 @@
     "prebuild": "node ../../scripts/build-web-engine.mjs",
     "dev": "vite --host localhost",
     "check": "vue-tsc --noEmit",
+    "offline": "node ../../scripts/build-offline.mjs",
     "test": "node --experimental-strip-types --test tests/*.test.mjs",
-    "build": "npm run check && vite build",
+    "build": "npm run check && vite build && npm run offline",
     "preview": "vite preview --host localhost"
   },
   "engines": {
