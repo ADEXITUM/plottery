@@ -239,6 +239,7 @@ func TestSpreadTurnAfterParking(t *testing.T) {
 	}{
 		{"lower", `"number":1,"total":3`, true, false},
 		{"upper", `"number":2,"total":3`, false, false},
+		{"upper", `"number":2,"total":3,"single":true`, true, false},
 		{"upper", `"number":2,"total":3`, true, true},
 		{"lower", `"number":3,"total":3`, true, false},
 		{"upright-right", `"number":1,"total":2`, true, true},
@@ -248,6 +249,10 @@ func TestSpreadTurnAfterParking(t *testing.T) {
 	} {
 		job := strings.Replace(referenceJob, `"face":"upper"`, `"face":"`+step.face+`","page":{`+step.page+`}`, 1)
 		s := settle(t, d, d.startPage(job, step.print, "standard"))
+		single := strings.Contains(step.page, `"single":true`)
+		if s.SinglePage != single || (single && (s.Page != 2 || s.Pages != 3)) {
+			t.Fatal(step, s)
+		}
 		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y)) {
 			t.Fatal(step, s)
 		}

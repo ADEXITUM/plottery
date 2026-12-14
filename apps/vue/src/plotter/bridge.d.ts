@@ -25,6 +25,7 @@ export interface PlotterStatus {
   y: number
   page: number
   pages: number
+  singlePage: boolean
   face: string
   sent: number
   strokes: number

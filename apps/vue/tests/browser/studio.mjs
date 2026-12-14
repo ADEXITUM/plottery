@@ -17,7 +17,7 @@ function stubDesktop(){
   window.runtime={EventsOn(name,fn){listeners.set(name,fn);return ()=>listeners.delete(name)}}
   window.pagesSent=[]
   window.finishParking=()=>publish({
-    busy:false,returning:false,turnPage:status.face==='upper'&&status.page<status.pages,
+    busy:false,returning:false,turnPage:!status.singlePage&&status.face==='upper'&&status.page<status.pages,
   })
   window.go={main:{Desktop:{
     Ports:async()=>[],SavedPlotterPorts:async()=>[],TakeBrowserPrint:async()=>'',
@@ -32,7 +32,7 @@ function stubDesktop(){
       const jobDigest=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
       window.pagesSent.push([page.number,face])
       publish({run:status.run+1,phase:'print',busy:true,returning:true,face,page:page.number,
-        pages:page.total,strokes:strokes.length,sent:strokes.length,turnPage:false,jobDigest})
+        pages:page.total,singlePage:!!page.single,strokes:strokes.length,sent:strokes.length,turnPage:false,jobDigest})
     },
     async Stop(){publish({phase:'stopped',busy:false,returning:false,message:'Очередь печати очищена.'})},
   }}}
@@ -43,6 +43,7 @@ const errors=[]
 async function createPage(bridge){
   const page=await browser.newPage({viewport:{width:1280,height:860}})
   page.setDefaultTimeout(10000)
+  page.setDefaultTimeout(8000)
   page.on('pageerror',error=>errors.push(error.message))
   await page.route('**/api/desktop-print',route=>route.abort())
   if(bridge)await page.addInitScript(stubDesktop)
@@ -112,7 +113,9 @@ async function printing(){
   await click('Следующая страница')
   await page.waitForFunction(()=>document.querySelector('.sheet-frame').getBoundingClientRect().top>=0)
   await click('Лист целиком')
-  await click('Печать страницы 2')
+  await click('Печать')
+  await click('Только страницу 2')
+  assert.equal(await page.getByLabel('Только одна страница').inputValue(),'1')
   const firstPage=await button('К первой странице').boundingBox()
   assert.ok(firstPage.y>=0&&firstPage.y+firstPage.height<640)
   await click('К первой странице')
@@ -123,7 +126,19 @@ async function printing(){
   await click('Сохранить поправку')
   const preview=await page.locator('.sheet-frame').boundingBox()
   assert.ok(preview.y<640&&preview.y+preview.height>0)
-  await click('Печать страницы 1')
+  await click('Следующая страница')
+  await click('Печать')
+  await click('Весь документ с начала')
+  assert.equal(await page.getByLabel('Печатать со страницы').inputValue(),'0')
+  await click('Расширенный')
+  await page.getByText('Бумага и стол',{exact:true}).click()
+  await click('Настройки стола')
+  await page.getByRole('combobox',{name:'Настройки стола'}).selectOption('trial')
+  await button('Показать путь на экране').waitFor()
+  await click('Обычный')
+  assert.equal(await button('Показать путь на экране').count(),0)
+  assert.equal(await button('Сохранить файл задания').count(),0)
+  await click('← К печати')
   await click('Симулятор')
   await click('Подключить симулятор')
   await click('Тетрадь уложена')
@@ -150,6 +165,16 @@ async function printing(){
   assert.equal(await page.getByLabel('Номер страницы').inputValue(),'2')
   assert.equal((await sent()).length,2)
   assert.match(await page.getByLabel('Название документа').inputValue(),/^Копия · /)
+  await click('Печать')
+  await click('Только страницу 2')
+  await click('Тетрадь уложена')
+  await click('Напечатать страницу 2')
+  await page.getByText('Возврат в парковку',{exact:true}).waitFor()
+  await page.evaluate(()=>window.finishParking())
+  await button('Готово').waitFor()
+  assert.equal(await page.getByText('Переверните лист',{exact:true}).count(),0)
+  assert.deepEqual(await sent(),[[1,'lower'],[2,'upper'],[2,'upper']])
+  await click('Готово')
   await page.close()
 }
 async function stopping(){

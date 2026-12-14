@@ -34,10 +34,11 @@ type Page struct {
 	Number int    `json:"number"`
 	Total  int    `json:"total"`
 	Side   string `json:"side,omitempty"`
+	Single bool   `json:"single,omitempty"` // Print just this page, preserving its document number.
 }
 
 func (job *Job) NeedsPageTurn() bool {
-	if job.Page == nil || job.Page.Number >= job.Page.Total {
+	if job.Page == nil || job.Page.Single || job.Page.Number >= job.Page.Total {
 		return false
 	}
 	if job.Page.Side != "" {

@@ -5,7 +5,7 @@ import type {BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
-const props=defineProps<{makeJob:()=>string;contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
+const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];placementGuide:boolean}>()
 const api=desktop!,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const simulate=ref(false)
@@ -18,6 +18,7 @@ const emit=defineEmits<{next:[];done:[];history:[];settings:[];requested:[job:st
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
+const hasNext=computed(()=>!props.singlePage&&props.page<props.pages.count)
 const nextLabel=computed(()=>{
   const next=' · к странице '+(props.page+1)
   if(plotter.value?.turnPage)return 'Лист перевёрнут'+next
@@ -210,8 +211,8 @@ function preventHeldActivation(event:KeyboardEvent){
         <button class="primary" :disabled="busy" @click="emit('step','device')">К настройке пера</button>
       </template>
       <template v-else-if="finished">
-        <p v-if="page<pages.count&&!plotter.turnPage">{{face==='upright-left'?'Правая страница — на сетку, левая — на опору.':face==='lower'?'Оставьте разворот на месте.':side?'Уложите следующую страницу по схеме.':'Положите следующий лист на стол.'}}</p>
-        <button v-if="page<pages.count" class="primary" @click="nextPage">{{nextLabel}}</button>
+        <p v-if="hasNext&&!plotter.turnPage">{{face==='upright-left'?'Правая страница — на сетку, левая — на опору.':face==='lower'?'Оставьте разворот на месте.':side?'Уложите следующую страницу по схеме.':'Положите следующий лист на стол.'}}</p>
+        <button v-if="hasNext" class="primary" @click="nextPage">{{nextLabel}}</button>
         <button v-else class="primary" @click="emit('done')">Готово</button>
         <button class="text-action" @click="emit('holdPrint');repeat=true">Напечатать ещё раз</button>
         <button class="text-action" @click="emit('history')">История печати</button>
@@ -258,13 +259,13 @@ function preventHeldActivation(event:KeyboardEvent){
     <details v-if="plotter?.port" class="device-options">
       <summary><span class="connection-dot" aria-hidden="true"/>{{plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
       <div class="device-menu">
-        <button v-if="plotter.bound" class="menu-action" :disabled="busy||!liftReady" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
+        <button v-if="plotter.bound&&(advanced||plotter.checked||plotter.down||plotter.phase==='stopped')" class="menu-action" :disabled="busy||!liftReady" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
         <button v-if="plotter.bound&&!plotter.simulated" class="menu-action" :disabled="busy" @click="manual('forget')">Каретку сдвинули вручную</button>
         <button v-if="canSetContact&&!finished" class="menu-action" :disabled="busy" @click="contactOpen=!contactOpen">Настроить касание бумаги</button>
         <button class="menu-action" :disabled="busy" @click="manual('close')">Отключить</button>
       </div>
     </details>
-    <details v-if="plotter?.operationLog" class="device-log">
+    <details v-if="advanced&&plotter?.operationLog" class="device-log">
       <summary>{{plotter.simulated?'Журнал симулятора':'Журнал плоттера'}}</summary><pre>{{plotter.operationLog}}</pre>
     </details>
   </section>

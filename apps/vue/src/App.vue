@@ -28,9 +28,10 @@ import {applyPaper,newPaper,notebookSide,paperKind,pageGrid,redMargin,selectedNo
 import BedDialog from './plotter/BedDialog.vue'
 import DocumentFiles from './editor/DocumentFiles.vue'
 import StudioLibrary,{type LibraryView} from './editor/StudioLibrary.vue'
+import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintArchive} from './plotter/print-archive'
-import {desktop,observePlotter,plotter} from './plotter/desktop'
+import {desktop,observePlotter,plotter,dismissedPlotterRun} from './plotter/desktop'
 import {readDocumentFile} from './data/document-file'
 
 const store=useStudio(), doc=store.state.document, user=store.state.user, handwriting=store.state.handwriting
@@ -57,7 +58,12 @@ const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
 const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
 const bedOpen=ref(false)
 const printing=ref(false)
-function showBed(print=false){printing.value=print;bedOpen.value=true}
+const singlePage=ref(false)
+function showBed(print=false,single=false){
+  singlePage.value=single
+  printing.value=print
+  bedOpen.value=true
+}
 const stopObserving=observePlotter()
 onBeforeUnmount(stopObserving)
 const browserPrint=shallowRef<ReturnType<typeof readDocumentFile>>(),browserPage=ref(0)
@@ -91,12 +97,13 @@ function resumePrint(){
   const index=(plotter.value?.page??1)-1
   const saved=lastPrintSource.value??(printedEditorRecords&&printedEditorRecords!==JSON.stringify(store.state)
     ?reactive(JSON.parse(printedEditorRecords) as ReturnType<typeof readDocumentFile>):undefined)
+  singlePage.value=!!plotter.value?.singlePage
   if(saved){
     browserPrint.value=saved
     browserPage.value=index
   }else{
     turnPage(index)
-    showBed(true)
+    showBed(true,singlePage.value)
   }
 }
 const browserPages=computed(()=>{
@@ -113,7 +120,9 @@ async function receiveBrowserPrint() {
     const records=readDocumentFile(raw)
     bedOpen.value=false;guideOpen.value=false;styleSource.value=null;libraryView.value=null
     browserPrint.value=reactive(records)
-    browserPage.value=Math.min(Math.max(0,Number(JSON.parse(raw).page)||0),browserPages.value!.count-1)
+    const request=JSON.parse(raw)
+    singlePage.value=request.singlePage===true
+    browserPage.value=Math.min(Math.max(0,Number(request.page)||0),browserPages.value!.count-1)
   } catch(e){browserPrint.value=undefined;error.value=String(e)}
 }
 let stopInbox:(()=>void)|undefined
@@ -123,17 +132,25 @@ onMounted(()=>{
   void receiveBrowserPrint()
 })
 onBeforeUnmount(()=>stopInbox?.())
-async function printCurrent() {
-  if(desktop){if(plotter.value?.busy)resumePrint();else showBed(true);return}
+async function printCurrent(scope:'document'|'page') {
+  const single=scope==='page'
+  const index=single?pageIndex.value:0
+  if(desktop){
+    if(plotter.value?.busy){resumePrint();return}
+    if(plotter.value?.phase==='print')dismissedPlotterRun.value=plotter.value.run
+    turnPage(index)
+    showBed(true,single)
+    return
+  }
   if(sendingPrint.value)return
   sendingPrint.value=true;printProblem.value='';printNotice.value=''
   try {
     const response=await fetch('/api/desktop-print',{method:'POST',headers:{'Content-Type':'application/json','X-Plottery-Print':'1'},
-      body:JSON.stringify({format:'plottery-document',version:1,records:store.state,page:pageIndex.value})})
+      body:JSON.stringify({format:'plottery-document',version:1,records:store.state,page:index,singlePage:single||undefined})})
     if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Для печати в настольной Plottery выберите «Файл → Импортировать файл».')
     const result=await response.json()
     if(!response.ok)throw Error(result.error)
-    printNotice.value='Страница передана в Plottery. Выберите плоттер в открывшемся окне.'
+    printNotice.value='Документ передан в Plottery. Продолжите в открывшемся окне.'
   } catch(e){printProblem.value=e instanceof Error?e.message:String(e)}
   finally{sendingPrint.value=false}
 }
@@ -513,7 +530,8 @@ async function download(all=false) {
     </div>
     <div v-if="editing" class="document-actions">
       <button class="quiet" :disabled="printLocked" @click="showExport"><Icon name="download"/>Экспорт</button>
-      <button class="primary" :disabled="sendingPrint||(!desktop&&!canOutput)" @click="printCurrent"><Icon name="plot"/>{{plotter?.busy?'Ход печати':pages.count>1?'Печать страницы '+(pageIndex+1):'Печать на плоттере'}}</button>
+      <PrintAction :index="pageIndex" :count="pages.count" :busy="!!plotter?.busy"
+        :disabled="sendingPrint||(!desktop&&!canOutput)" @resume="resumePrint" @choose="printCurrent"/>
     </div>
     <button v-else class="quiet" :disabled="exporting" @click="editing=true"><Icon name="back"/>К редактору</button>
   </header>
@@ -668,8 +686,8 @@ async function download(all=false) {
     </aside>
   </div>
 </main>
-<BedDialog @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
-<BedDialog @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
+<BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
+<BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="browserPrint&&browserPages" :key="browserPrint.document.title" :doc="browserPrint.document" :user="browserPrint.user" :pages="browserPages" :index="browserPage" printing @turn="browserPage=$event" @requested="(job,speed)=>trackPrint(job,speed,browserPrint)" @started="rememberPrint(browserPrint)" @close="browserPrint=undefined"/>
 <StudioGuide v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="!!desktop&&canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>

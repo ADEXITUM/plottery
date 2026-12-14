@@ -39,7 +39,7 @@ async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=Strin
       <p>Ручка в парковке. Перелистните один лист.<template v-if="s.face==='upright-right'"> Левая страница — на сетку, правая — на опору.</template><template v-else> Выровняйте новый разворот.</template><template v-if="compact"> Дальше страница {{s.page+1}}.</template></p>
     </template>
     <p v-else-if="finished&&!compact">Ручка поднята и вернулась в парковку.</p>
-    <button v-if="compact&&s&&((finished&&s.page<s.pages)||(s.busy&&s.phase==='print'))" class="link-btn" @click="emit('resume')">Вернуться к печати</button>
+    <button v-if="compact&&s&&((finished&&!s.singlePage&&s.page<s.pages)||(s.busy&&s.phase==='print'))" class="link-btn" @click="emit('resume')">Вернуться к печати</button>
     <details v-if="!compact&&s?.page&&(finished||s.phase==='print')"><summary>Подробности задания</summary>
       <p>{{s.port==='SIM'?'Симулятор':'Порт '+s.port}} · Страница {{s.page}} из {{s.pages}}{{['upper','upright-right'].includes(s.face)?' · правая':['lower','upright-left'].includes(s.face)?' · левая':''}}</p>
       <p>Передано штрихов {{s.sent}} из {{s.strokes}}<template v-if="finished"> · X{{s.x}} Y{{s.y}} мм</template></p>

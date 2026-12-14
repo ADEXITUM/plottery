@@ -112,6 +112,7 @@ func (d *Service) publishPage(job *sheet.Job, hash [32]byte, print bool) {
 	}
 	d.mu.Lock()
 	d.state.Page, d.state.Pages, d.state.Face = n, total, job.Face
+	d.state.SinglePage = job.Page != nil && job.Page.Single
 	d.state.JobDigest = fmt.Sprintf("%x", hash)
 	d.state.Sent, d.state.Strokes = 0, len(job.Strokes)
 	if print {

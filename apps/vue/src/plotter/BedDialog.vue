@@ -12,6 +12,7 @@ import RulerCalibration from './RulerCalibration.vue'
 import {isA4BodyPlacement,notebookRedLineX,paperTopReach,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
 import {notebookRedField,notebookSide,pageGrid,printOffset,redMargin,selectedNotebook,setTextMargins} from '../data/notebook-paper'
+import {useLocalOption} from '../data/local-option'
 import PrintAlignment from '../editor/PrintAlignment.vue'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
@@ -19,10 +20,14 @@ import PrintStatus from './PrintStatus.vue'
 import {desktop,plotter,jobDigest,dismissedPlotterRun} from './desktop'
 import NotebookPlacementGuide from './NotebookPlacementGuide.vue'
 
-const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean}>()
+const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean;singlePage?:boolean}>()
 const emit=defineEmits<{close:[];history:[];turn:[index:number];started:[];rejected:[];requested:[job:string,speed:'standard'|'fast']}>()
 const modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>(),backToPrint=ref<HTMLButtonElement>(),ink=ref<SVGGElement>(),bounds=shallowRef<Rect>()
 const tab=ref<'sheet'|'trial'|'ruler'|'manual'|'guide'>(props.printing?'manual':'sheet')
+const advanced=useLocalOption('plottery.advanced')
+watch(advanced,enabled=>{
+  if(!enabled&&(tab.value==='trial'||tab.value==='ruler'))tab.value='sheet'
+})
 const showSheet=computed(()=>tab.value==='sheet'||tab.value==='guide'||(tab.value==='manual'&&!!desktop&&!calibratingPen.value))
 const profile=computed(()=>props.user.bed??defaultBed),free=computed(()=>freeArea(profile.value)),strip=computed(()=>clampStrip(profile.value))
 const pageDoc=computed(()=>props.pages.paper(props.index))
@@ -291,17 +296,17 @@ async function exportPlaced() {
   catch(e){jobNotice.value=String(e)}
 }
 const jobNotice=ref('')
-function currentJob() {
+function currentJob(single=false) {
   if(!ink.value||!sheetReady.value)throw Error(problem.value||'Проверьте размещение листа.')
   return {...sheetJob(ink.value,profile.value,paperRect.value,contactFace.value,upperRightPark,inkTop.value),
-    page:{number:props.index+1,total:props.pages.count,side:contactFace.value?undefined:pageSide.value}}
+    page:{number:props.index+1,total:props.pages.count,single:single||undefined,side:contactFace.value?undefined:pageSide.value}}
 }
 // The preview cross and the USB request share the exact transformed stroke list.
 const dialogReady=ref(false),preparedJob=shallowRef<ReturnType<typeof currentJob>>(),jobError=ref('')
 watchEffect(()=>{
   preparedJob.value=undefined;jobError.value=''
   if(!dialogReady.value||!props.printing||tab.value!=='manual'||!ink.value||!bounds.value||!sheetReady.value)return
-  try{preparedJob.value=currentJob()}catch(e){jobError.value=e instanceof Error?e.message:String(e)}
+  try{preparedJob.value=currentJob(props.singlePage)}catch(e){jobError.value=e instanceof Error?e.message:String(e)}
 },{flush:'post'})
 const sameJob=ref(false)
 watch([preparedJob,()=>plotter.value?.jobDigest,plotterBusy],async([job,expected,busy],_,onCleanup)=>{
@@ -309,6 +314,7 @@ watch([preparedJob,()=>plotter.value?.jobDigest,plotterBusy],async([job,expected
   let current=true
   onCleanup(()=>{current=false})
   if(!job||!expected||busy)return
+  if(plotter.value?.phase==='print'&&dismissedPlotterRun.value===plotter.value.run)return
   try{
     const digest=await jobDigest(JSON.stringify(job))
     if(current)sameJob.value=digest===expected
@@ -462,9 +468,14 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
 <template><dialog ref="modal" class="bed-dialog" :class="{'print-wizard':printWizard}" aria-labelledby="bed-title" @cancel.prevent="emit('close')">
   <header class="welcome-head"><div><h2 ref="heading" id="bed-title" tabindex="-1">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2>
     <p v-if="printing" class="print-document">{{doc.title||'Без названия'}}<template v-if="tab!=='manual'||pages.count===1"> · Страница {{index+1}} из {{pages.count}}<template v-if="printWizard&&pageSide"> · {{pageHeading.toLowerCase()}}</template></template></p>
-  </div><button class="dismiss" :aria-label="printing?'Вернуться в редактор':'Закрыть схему стола'" @click="emit('close')">×</button></header>
+  </div>
+  <div class="mode-switch" role="group" aria-label="Режим настроек">
+    <button :aria-pressed="!advanced" @click="advanced=false">Обычный</button>
+    <button :aria-pressed="advanced" @click="advanced=true">Расширенный</button>
+  </div>
+  <button class="dismiss" :aria-label="printing?'Вернуться в редактор':'Закрыть схему стола'" @click="emit('close')">×</button></header>
   <div v-if="printing&&tab==='manual'&&pages.count>1" class="print-page">
-    <label class="page-picker">Страница для печати
+    <label class="page-picker">{{singlePage?'Только одна страница':'Печатать со страницы'}}
       <select :value="index" :disabled="plotterBusy" @change="emit('turn',Number(($event.target as HTMLSelectElement).value))">
         <option v-for="n in pages.count" :key="n" :value="n-1">{{n}} из {{pages.count}}{{pageSide?(notebookSide(doc,n-1)==='left'?' · левая':' · правая'):''}}</option>
       </select>
@@ -479,7 +490,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   <PrintStatus v-if="desktop&&tab!=='manual'&&(plotterBusy||plotter?.turnPage)" compact @resume="tab='manual'"/>
   <div v-if="tab!=='manual'&&printing" class="back-row print-back"><button ref="backToPrint" class="link-btn" @click="tab='manual'">{{tab==='guide'?'← К мастеру':'← К печати'}}</button></div>
   <div v-else-if="tab==='guide'" class="back-row"><button class="link-btn" @click="tab='sheet'">← К настройкам стола</button></div>
-  <div v-if="tab!=='guide'&&(!printing||tab!=='manual')" class="tool-picker"><label class="field">Настройки стола
+  <div v-if="advanced&&tab!=='guide'&&(!printing||tab!=='manual')" class="tool-picker"><label class="field">Настройки стола
     <select v-model="tab"><option value="sheet">Размещение листа</option><option value="ruler">Замеры линейки</option><option value="trial">Проверка осей на экране</option></select></label>
   </div>
   <NotebookPlacementGuide v-if="tab==='guide'&&hasPlacementGuide&&pageDoc.spread" :side="pageDoc.spread.side" :steps="placementSteps"
@@ -582,9 +593,9 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <button v-if="printWizard&&deviceReady" class="primary" :disabled="plotterBusy" @click="finishPlacementGuide">{{pageSide?'Тетрадь уложена · к печати':'Бумага уложена · к печати'}}</button>
       </template>
       <template v-if="tab==='manual'&&desktop">
-        <DesktopControls :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
+        <DesktopControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
-          :pages="pages" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
+          :pages="pages" :single-page="singlePage" :make-job="printRequest" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :placement-guide="hasPlacementGuide"
           @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed)=>emit('requested',job,speed)" @started="emit('started')" @rejected="emit('rejected')"
           @confirm-paper="confirmPaper" @guide="tab='guide'" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event">
@@ -597,8 +608,8 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <template v-if="tab==='trial'||tab==='sheet'">
       <div class="dimension-pair"><label class="field">Зажим<select :value="profile.edge" @change="setEdge"><option v-for="(label,k) of edges" :key="k" :value="k">{{label}}</option></select></label>
         <label v-if="profile.edge!=='none'" class="field">Выступ, мм<input type="number" min="1" max="100" step=".1" :value="profile.depth" @change="setDepth"></label></div>
-      <p class="bed-free">Свободно по сетке <strong>{{free.w}} × {{free.h}} мм</strong></p>
-      <p class="meta">Без зажима кончик ручки не достаёт до первых {{stand.w}} мм слева и {{topReach}} мм сверху.</p>
+      <p v-if="advanced" class="bed-free">Свободно по сетке <strong>{{free.w}} × {{free.h}} мм</strong></p>
+      <p v-if="advanced" class="meta">Без зажима кончик ручки не достаёт до первых {{stand.w}} мм слева и {{topReach}} мм сверху.</p>
       </template>
       <RulerCalibration v-if="tab==='ruler'" :offset="offset" :default-measurement="profile.rulerOffset===undefined" @save="setOffset" @clear="setOffset()" @restore="user.bed={...profile,rulerOffset:undefined}"/>
       <template v-else-if="tab==='sheet'">
@@ -609,6 +620,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         </div>
         <PrintAlignment v-if="pageSide" :doc="doc" :side="pageSide" :profile="paperProfile" :expanded="hasOffset&&!!problem"/>
         <p v-if="paperProfile" class="meta">Замеры из профиля «{{paperProfile.name}}». Свои можно ввести через «Бумага → Без профиля».</p>
+        <template v-if="advanced">
         <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="quiet" :disabled="!!paperProfile" @click="placeNotebook">Уложить тетрадь вертикально</button>
         <div v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>
         <template v-if="pageDoc.spread&&placement.rotated&&placement.turn==='left'">
@@ -636,13 +648,15 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <button v-else class="link-btn" @click="tab='ruler'">Привязать линейку к каретке</button>
         <label v-if="doc.notebookLayout!=='upright'" class="field">Верх страницы<select :value="placement.rotated?(placement.turn??'right'):'0'" :disabled="!!paperProfile" @change="rotate"><option value="0">Вверх</option><option value="left">Влево</option><option value="right">Вправо</option></select></label>
         <button class="link-btn" :disabled="!!paperProfile" @click="delete doc.bedPlacement;delete doc.spread;placementError=''">{{doc.format==='a4'&&doc.orientation==='portrait'?'Укладка A4 по умолчанию':'Центрировать автоматически'}}</button>
+        </template>
         <p class="bed-result" :class="{warning:bounds&&problem}" role="status">
           {{problem || 'Штрихи помещаются в свободную часть сетки.'}}
         </p>
         <p v-if="!contains(gridRect,paperRect)" class="meta">Часть листа выступает за размеченный стол.</p>
         <button v-if="canFit&&!enteringStart" class="quiet" @click="fit">Подогнать поля под стол</button>
-        <button v-if="offset" class="quiet" :disabled="!canExport" @click="exportPlaced">SVG от угла каретки</button>
-        <button :class="printing?'quiet':'primary'" :disabled="!sheetReady" @click="downloadJob">Сохранить файл задания</button>
+        <p v-if="!advanced" class="meta">Для точной укладки, настройки линейки и сохранения задания выберите «Расширенный».</p>
+        <button v-if="advanced&&offset" class="quiet" :disabled="!canExport" @click="exportPlaced">SVG от угла каретки</button>
+        <button v-if="advanced" :class="printing?'quiet':'primary'" :disabled="!sheetReady" @click="downloadJob">Сохранить файл задания</button>
         <p v-if="jobNotice" class="meta" role="status">{{jobNotice}}</p>
       </template>
       <template v-else-if="tab==='trial'">
@@ -662,7 +676,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
       <summary>Бумага и стол</summary>
       <fieldset v-if="doc.format==='notebook'" :disabled="plotterBusy"><FirstNotebookPage :doc="doc" :bed="user.bed" @change="emit('turn',0);editingFirst=false"/></fieldset>
       <div class="tools-links">
-        <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'&&!pageDoc.spread?.alignToBody" class="link-btn" :disabled="plotterBusy" @click="placeSide(notebookSide(doc,index)==='left'?'lower':'upper',{alignToBody:true})">Уложить по краям корпуса</button>
+        <button v-if="advanced&&doc.format==='notebook'&&doc.notebookLayout!=='upright'&&!pageDoc.spread?.alignToBody" class="link-btn" :disabled="plotterBusy" @click="placeSide(notebookSide(doc,index)==='left'?'lower':'upper',{alignToBody:true})">Уложить по краям корпуса</button>
         <button v-if="hasPlacementGuide" class="link-btn" :disabled="plotterBusy" @click="tab='guide'">Как уложить тетрадь</button>
         <button class="link-btn" :disabled="plotterBusy" @click="tab='sheet'">Настройки стола</button>
       </div>
@@ -673,6 +687,15 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   </footer>
 </dialog></template>
 <style scoped>
+.bed-dialog>.welcome-head{display:flex;gap:12px;flex-wrap:wrap}
+.welcome-head>div:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
+.mode-switch{display:flex;align-items:center;gap:2px;padding:3px;border:1px solid var(--line);border-radius:11px;background:var(--board)}
+.mode-switch button{padding:6px 10px;border-radius:8px;font-size:.82rem;font-weight:600;color:var(--muted)}
+.mode-switch button[aria-pressed=true]{background:var(--surface);color:var(--accent);box-shadow:0 1px 4px #17282f18}
+@media(max-width:640px){
+  .mode-switch{order:1;flex-basis:100%}
+  .mode-switch button{flex:1;min-height:32px}
+}
 .bed-dialog{width:min(800px,96vw)}.bed-dialog>.welcome-head{align-items:flex-start;margin:0 0 1.25rem}
 .bed-dialog.print-wizard{width:min(1000px,96vw)}
 .bed-dialog>.welcome-head h2{font-size:clamp(1.35rem,2.6vw,1.7rem);line-height:1.15;margin:0}

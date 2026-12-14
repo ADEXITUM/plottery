@@ -30,6 +30,7 @@ type Status struct {
 	Y            float64 `json:"y"`
 	Page         int     `json:"page"`
 	Pages        int     `json:"pages"`
+	SinglePage   bool    `json:"singlePage"`
 	Face         string  `json:"face"`
 	Sent         int     `json:"sent"`
 	Strokes      int     `json:"strokes"`
