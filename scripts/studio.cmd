@@ -18,6 +18,14 @@ if not exist "node_modules\vite\package.json" (
   call npm ci --no-audit --no-fund
   if errorlevel 1 exit /b 1
 )
+if /i "%~1"=="web" (
+  if not exist "dist\sw.js" (
+    call npm run build
+    if errorlevel 1 exit /b 1
+  )
+  call npm run preview -- --port 4317 --strictPort
+  exit /b
+)
 if "%~1"=="" (
   call npm run dev
 ) else (

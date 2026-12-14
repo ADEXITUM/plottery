@@ -129,7 +129,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
         if(m.fatal)return fail(m.fatal)
         if(usb&&typeof m.write==='string'){
           const session=usb
-          void writeSerial(session,m.write,(reason:string)=>{if(session===usb)fail(reason)})
+          void writeSerial(session,m.write,(reason:string)=>{if(session===usb)fail(reason+' '+unsafe)})
           return
         }
         if(m.bell)return bell()
@@ -165,7 +165,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
         throw Error('Не удалось открыть порт. Проверьте кабель и закройте другие программы. '+String(e))
       }
       if(session!==usb)return
-      void readPort(session,(reason:string)=>{if(session===usb)fail(reason)})
+      void readPort(session,(reason:string)=>{if(session===usb)fail(reason+' '+unsafe)})
     }
     return call<void>('Connect',port,width,height)
   }
@@ -184,7 +184,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
   return {
     Ports:async()=>[],SavedPlotterPorts:async()=>[],
     Status:async()=>{if(!last)throw Error('Нет статуса плоттера');return last},
-    Connect:()=>connect('SIM'),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
+    Connect:port=>port==='SIM'?connect(port):Promise.reject(Error('Подтвердите ход осей перед подключением USB')),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
     ProbePenLift:n=>call('ProbePenLift',n),SavePenLift:n=>call('SavePenLift',n),
     PaperContact:(port,face)=>call('PaperContact',port,face),
     ProbePaperContact:(raw,n)=>call('ProbePaperContact',raw,n),

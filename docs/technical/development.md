@@ -15,7 +15,7 @@
 
 ## Веб-сборка и SIM
 
-Из корня с Go и Node в PATH выполните `npm --prefix apps/vue run build` и `npm --prefix apps/vue run preview`. На Windows с инструментами Plottery используйте `.\scripts\studio.cmd build` и `.\scripts\studio.cmd preview`. Перед dev и build [сборщик](../../scripts/build-web-engine.mjs) готовит WASM и среду исполнения одной версии Go. После изменения Go перезапустите dev. В браузер модуль попадает при подключении плоттера. Публикуйте весь каталог `apps/vue/dist/` по HTTPS либо на localhost.
+Из корня с Go и Node в PATH выполните `npm --prefix apps/vue run build` и `npm --prefix apps/vue run preview`. На Windows с инструментами Plottery используйте `.\scripts\studio.cmd build` и `.\scripts\studio.cmd preview`. Для неизменного адреса `http://localhost:4317/` используйте `.\scripts\studio.cmd web`. Эта команда собирает студию при отсутствии `dist/sw.js`, а при обновлении кода сначала запустите build. Перед dev и build [сборщик](../../scripts/build-web-engine.mjs) готовит WASM и среду исполнения одной версии Go. После изменения Go перезапустите dev. В браузер модуль попадает при подключении плоттера. Публикуйте весь каталог `apps/vue/dist/` по HTTPS либо на localhost.
 
 Сравнение байтов задания и всех строк движения после проверки старта выполняет `node scripts/check-web-motion.mjs`. Оно запускает один тест с Go SIM нативно и в Node с WASM. Отдельно проверьте статическую сборку командой `node apps/vue/tests/browser/web-print.mjs http://localhost:4173/` с [инструментами Chrome](../ux-review.md#воспроизводимая-проверка).
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
-import {travel} from './bed'
+import {travel,upperRightPark,upperRightStop} from './bed'
 import {usbSupported} from './web'
 import {desktop} from './shell'
 import {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
@@ -14,6 +14,7 @@ const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
 const api=commands,ports=ref<PlotterPort[]>([]),selected=ref(''),error=ref(''),pending=ref(false)
 const width=ref(travel.width),height=ref(travel.height),confirmed=ref(false)
+const parkReachable=computed(()=>width.value>upperRightStop.x-upperRightPark.x&&height.value>upperRightPark.y-upperRightStop.y)
 watch(()=>plotter.value?.port,()=>{confirmed.value=false})
 const simulate=ref(!desktop)
 const savedPorts=ref<string[]>([]),settingsPort=ref('')
@@ -157,8 +158,9 @@ function preventHeldActivation(event:KeyboardEvent){
             <p>Выберите BtWriter. Сначала проверим контроллер без движения. Привязка и настройки ручки действуют до отключения.</p>
             <label class="field">Ход влево от упора, мм<input type="number" min="1" step=".1" v-model.number="width" @input="confirmed=false" :disabled="busy"></label>
             <label class="field">Ход вниз от упора, мм<input type="number" min="1" step=".1" v-model.number="height" @input="confirmed=false" :disabled="busy"></label>
+            <p v-if="!parkReachable" role="alert">При таком ходе парковка недоступна. Проверьте размеры от правого верхнего упора.</p>
             <label><input type="checkbox" v-model="confirmed" :disabled="busy"> Ход от правого верхнего упора проверен, парковка X200 Y30 свободна</label>
-            <button class="primary" :disabled="busy||!confirmed||!(width>13&&height>8)" @click="run(()=>api.connectUSB!(width,height))">Выбрать USB-порт</button>
+            <button class="primary" :disabled="busy||!confirmed||!parkReachable" @click="run(()=>api.connectUSB!(width,height))">Выбрать USB-порт</button>
           </template>
         </template>
         <template v-else>

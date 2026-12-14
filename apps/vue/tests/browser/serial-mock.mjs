@@ -42,4 +42,3 @@ export function serialMock() {
   Object.defineProperty(navigator, 'serial', { value: mock })
   t.mock = navigator.serial === mock
 }
-
