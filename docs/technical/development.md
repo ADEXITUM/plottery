@@ -28,7 +28,7 @@ node scripts/check-docs.mjs
 
 [CI](../../.github/workflows/web.yml) собирает веб-артефакт. Сравнение нативного и WASM SIM проверяет SHA-256 и команды на проводе. `.\tests\plotter\run.cmd -Check` проверяет файлы без порта. [Валидация OpenSpec](../openspec.md) выполняется отдельно.
 
-Для [браузерных тестов](../../apps/vue/tests/browser/) нужен Chrome и доступный для Node модуль `playwright-core`. Пример установки без изменения манифеста — `npm --prefix apps/vue install --no-save --package-lock=false playwright-core`. Запустите preview и выполните из корня отдельные команды.
+Для [браузерных тестов](../../apps/vue/tests/browser/) нужен установленный Chrome. Пакет `playwright-core` входит в зависимости разработки. После сборки запустите `npm --prefix apps/vue run test:browser` из корня. [Сценарий](../../apps/vue/tests/browser/run.mjs) запускает собственный preview на свободном порту и временные профили. Для проверки отдельного сценария запустите preview на порту 4317 и выберите нужную команду ниже. Проверка автономной HTML-пробы запускается отдельно.
 
 ```sh
 node apps/vue/tests/browser/studio.mjs http://localhost:4317/

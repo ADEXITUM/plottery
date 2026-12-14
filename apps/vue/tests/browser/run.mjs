@@ -1,0 +1,20 @@
+import {preview} from 'vite'
+import {spawn} from 'node:child_process'
+import {once} from 'node:events'
+import {access} from 'node:fs/promises'
+
+await access('dist/sw.js')
+const host='127.0.0.1'
+const server=await preview({preview:{host,port:0,strictPort:true}})
+const url='http://'+host+':'+server.httpServer.address().port+'/'
+async function check(name){
+  console.log('Chrome · '+name)
+  const child=spawn(process.execPath,['tests/browser/'+name+'.mjs',url],{stdio:'inherit'})
+  const [code]=await once(child,'exit')
+  if(code!==0)throw Error(name+' failed')
+}
+try{
+  for(const name of ['web-print','web-data','offline','studio','web-series','web-usb'])await check(name)
+}finally{
+  await server.close()
+}

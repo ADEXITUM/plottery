@@ -51,6 +51,7 @@
 ```sh
 npm --prefix apps/vue test
 npm --prefix apps/vue run build
+npm --prefix apps/vue run test:browser
 go -C apps/go test ./...
 go -C apps/go vet ./...
 node scripts/check-docs.mjs
