@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import {nextTick,onMounted,ref} from 'vue'
+import {computed,nextTick,onMounted,ref,watchEffect} from 'vue'
 import {penOrigin} from '../plotter/instructions'
 import Icon from '../components/Icon.vue'
 import {engine} from '../handwriting/engine'
 import {useStudio} from '../data/store'
+import {lectureLine,looksFormatted,parseLecture} from './lecture'
 import DocumentFiles from './DocumentFiles.vue'
 
 const store=useStudio()
 const props=defineProps<{firstVisit:boolean;readyToPrint:boolean;choosingHandwriting:boolean}>()
-const emit=defineEmits<{close:[];create:[];opened:[];paper:[];print:[];handwriting:[]}>()
+const emit=defineEmits<{close:[];created:[];opened:[];paper:[];print:[];handwriting:[]}>()
 const steps=[
   {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Работа сохраняется автоматически и появится в «Моих документах».'},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
@@ -24,19 +25,43 @@ async function turn(n:number,event:MouseEvent) {
   await nextTick()
   heading.value?.focus()
 }
-const greeting=ref<HTMLElement>()
-onMounted(()=>{
-  if(greeting.value){
-    const {page}=engine.render('Привет! Это Plottery.',{...store.state.handwriting.hand,personalForms:store.activeDrawings})
-    greeting.value.replaceChildren(page)
-  }
-  modal.value?.showModal()
+const greeting=ref<HTMLElement>(),draft=ref(''),plain=ref(false),busy=ref(false),problem=ref('')
+const hasText=computed(()=>!!draft.value.trim())
+const formatted=computed(()=>looksFormatted(draft.value))
+const sample=computed(()=>{
+  const start=draft.value.trim().slice(0,160)
+  const text=formatted.value&&!plain.value?start.split('\n').map(lectureLine).join(' '):start
+  return Array.from(text.replace(/\s+/g,' ')).slice(0,28).join('')||'Привет! Это Plottery.'
 })
+watchEffect(()=>{
+  if(!greeting.value||index.value>=0)return
+  const {page}=engine.render(sample.value,{...store.state.handwriting.hand,personalForms:store.activeDrawings})
+  greeting.value.replaceChildren(page)
+},{flush:'post'})
+function close(){
+  if(!busy.value&&(!hasText.value||window.confirm('Закрыть без сохранения введённого текста?')))emit('close')
+}
+async function create(){
+  if(busy.value)return
+  problem.value=''
+  const text=hasText.value?draft.value:''
+  let content
+  try{content=formatted.value&&!plain.value?parseLecture(text):{text,blocks:[]}}
+  catch(e){problem.value=e instanceof Error?e.message:'Проверьте разметку текста.';return}
+  busy.value=true
+  try{
+    await store.newDocument(content)
+    emit('created')
+  }catch{
+    problem.value='Не удалось сохранить документ. Скопируйте текст и проверьте свободное место. Можно повторить попытку.'
+  }finally{busy.value=false}
+}
+onMounted(()=>modal.value?.showModal())
 </script>
 
 <template>
-  <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting}" aria-labelledby="guide-title" @cancel.prevent="emit('close')">
-    <div class="guide-top"><span id="guide-title">{{index<0?'Добро пожаловать в Plottery':'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" @click="emit('close')">×</button></div>
+  <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting,welcome:index<0}" aria-labelledby="guide-title" @cancel.prevent="close">
+    <div class="guide-top"><span id="guide-title">{{index<0?'Добро пожаловать в Plottery':'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" :disabled="busy" @click="close">×</button></div>
     <div v-if="firstVisit" v-show="index<0" class="welcome-sample" aria-hidden="true">
       <div ref="greeting"></div>
     </div>
@@ -68,15 +93,19 @@ onMounted(()=>{
       </svg>
     </div>
     <template v-if="index<0">
-      <h2 ref="heading" tabindex="-1">С чего начнём?</h2>
-      <p>Пишите прямо на листе или вставьте готовый текст. Рукопись можно сохранить в PDF или напечатать на плоттере.</p>
+      <h2 ref="heading" tabindex="-1">Попробуйте свой текст</h2>
+      <textarea v-model="draft" aria-label="Ваш текст" placeholder="Напишите пару слов или вставьте целую лекцию" rows="3" :disabled="busy" @input="problem=''" @keydown.ctrl.enter.prevent="create" @keydown.meta.enter.prevent="create"/>
+      <label v-if="formatted" class="check"><input type="checkbox" v-model="plain" :disabled="busy" @change="problem=''">Оставить исходный текст без разбора разметки</label>
+      <p v-if="problem" role="alert" class="warning">{{problem}}</p>
       <div class="start-options">
-        <button class="primary" autofocus @click="emit('create')"><Icon name="page"/>Начать с чистого листа</button>
-        <button class="quiet" @click="emit('close')">Открыть пример</button>
-        <DocumentFiles @opened="emit('opened')"/>
+        <button class="primary" autofocus :disabled="busy" @click="create"><Icon name="page"/>{{busy?'Сохраняем…':hasText?'Открыть на листе':'Начать с чистого листа'}}</button>
+        <template v-if="!hasText">
+          <button class="quiet" :disabled="busy" @click="close">Открыть пример</button>
+          <DocumentFiles :disabled="busy" @opened="emit('opened')"/>
+        </template>
       </div>
-      <p class="guide-tip">Работы сохраняются автоматически в разделе «Мои документы» на этом устройстве.</p>
-      <footer>
+      <p class="guide-tip">{{hasText?'Вы видите первые слова. Весь текст откроется в новом документе.':'Работы сохраняются в «Моих документах» в этом браузере.'}}</p>
+      <footer v-if="!hasText&&!busy">
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
       </footer>
@@ -102,6 +131,7 @@ onMounted(()=>{
 .studio-guide {width:min(450px,calc(100vw - 28px));max-height:92dvh;overflow:auto;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text)}
 .studio-guide::backdrop {background:#10212da6}
 .studio-guide.covered {opacity:0}
+.studio-guide.welcome {margin-block-start:max(4dvh,50dvh - 300px);max-height:min(92dvh,46dvh + 300px)}
 .studio-guide.covered::backdrop {background:transparent}
 .guide-top,.guide-progress,.studio-guide>footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .guide-top {font-size:.92rem;font-weight:650}
@@ -124,7 +154,13 @@ onMounted(()=>{
 .studio-guide>p {font-size:.97rem;line-height:1.5}
 .studio-guide .guide-tip {margin-top:12px;font-size:.87rem;color:var(--muted)}
 .studio-guide>footer {margin-top:22px;padding-top:15px;border-top:1px solid var(--line)}
-.start-options {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,162px),1fr));gap:8px;margin-top:20px}
+.studio-guide textarea{width:100%;resize:vertical;padding:12px 14px;font:inherit;font-size:1rem;line-height:1.45;border:1px solid var(--line);border-radius:10px;color:var(--text);background:var(--board)}
+.studio-guide textarea:focus{outline:2px solid var(--accent);outline-offset:1px}
+.studio-guide .check{margin-top:8px}
+.studio-guide .check input{flex-shrink:0}
+.start-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+@media(max-width:480px){.studio-guide{padding:16px}.studio-guide h2{font-size:1.16rem}.welcome-sample{height:100px;margin:10px 0}.start-options .quiet{padding-inline:5px;font-size:.88rem}.studio-guide>footer{gap:4px;margin-top:12px;padding-top:10px}}
+@media(max-height:620px) and (max-width:480px){.welcome-sample{height:74px;margin:6px 0}.studio-guide textarea{height:4.8em}.studio-guide>footer{margin-top:8px;padding-top:8px}}
 .start-options .primary {grid-column:1/-1}
 .studio-guide>footer {flex-wrap:wrap}
 </style>

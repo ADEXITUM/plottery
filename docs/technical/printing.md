@@ -2,7 +2,7 @@
 
 [Справочник](../README.md) · [Действия оператора](../flows/printing.md) · [Координаты](rendering.md#системы-координат) · [Тесты](development.md)
 
-[PrintAction](../../apps/vue/src/plotter/PrintAction.vue) выбирает серию с начала либо только текущую страницу. [usePrintSession](../../apps/vue/src/plotter/print-session.ts) открывает мастер в той же студии. В Go каждая страница поступает отдельной JSON-строкой.
+[PrintAction](../../apps/vue/src/plotter/PrintAction.vue) выбирает серию с начала либо одну страницу по номеру. Номер в поле начинается с единицы. В одиночном режиме компонент передаёт в printCurrent индекс с нуля. Закрытие выбора по Esc не меняет страницу. [usePrintSession](../../apps/vue/src/plotter/print-session.ts) открывает мастер в той же студии. В Go каждая страница поступает отдельной JSON-строкой.
 
 ## Браузер и Go/WASM
 

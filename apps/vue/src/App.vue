@@ -326,6 +326,16 @@ function placeBlock(id:string,after:number|null) {
   const block=doc.blocks.find(b=>b.id===id)
   if(block) {block.after=after;locateBlock(id)}
 }
+async function findMissingLetter(){
+  const missing=pages.value.firstMissing
+  if(!missing||printLocked.value)return
+  returnToEditor()
+  await nextTick()
+  preview.value?.focusWriting()
+  preview.value?.setWritingRange(missing.end,missing.start)
+  await nextTick()
+  document.getElementById('phrase')?.scrollIntoView({block:'nearest',inline:'nearest'})
+}
 function closeGuide() {
   guideOpen.value=false;firstVisit.value=false;user.onboarded=true
 }
@@ -344,13 +354,6 @@ function returnToEditor() {
 function chooseHandwriting() {
   if(printLocked.value)return
   profileView.value=null;styleSource.value='editor'
-}
-async function startBlank() {
-  closeGuide()
-  try {
-    await store.newDocument()
-    await onDocumentCreated()
-  } catch { error.value='Не удалось создать документ. Попробуйте ещё раз в разделе «Мои документы».' }
 }
 async function startWithPaper() {
   closeGuide();await openPaper()
@@ -453,6 +456,7 @@ async function download(all=false) {
   <div v-if="pages.absent.length||pages.issues.length" class="output-error" role="alert">
     <strong>Печать и экспорт недоступны</strong>
     <p v-if="pages.absent.length">Нет начертаний для {{pages.absent.join(' ')}}. Замените символы или добавьте свои штрихи в настройках почерка.</p>
+    <button v-if="pages.firstMissing" class="quiet" :disabled="printLocked" @click="findMissingLetter">Показать в тексте</button>
     <p v-for="issue of pages.issues" :key="issue">{{issue}}</p>
   </div>
   <div class="workspace">
@@ -590,7 +594,7 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
-<StudioGuide v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @create="startBlank" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :doc="doc" :hand="renderHand" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="chooseHandwriting" @workshop="profileView=$event"/>
 <ProfilePanel v-model:design="newDesign" v-if="profileView&&store.ready" :initial="profileView" @close="profileView=null" @tour="profileView=null;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>

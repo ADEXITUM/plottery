@@ -104,7 +104,12 @@ td,th{padding:6px;border-bottom:1px solid #d7e1f1}.scroll{overflow:auto}[hidden]
 <article class="scroll"><h2>Сеансы в этой вкладке</h2>
 <p>Время указано в секундах от старта. Для бумаги учитывается только физический отпечаток после парковки.</p>
 <table><thead><tr><th>Группа</th><th>Текст</th><th>Рисунок</th><th>Повтор</th><th>Бумага</th><th>Помощь</th><th>Потери</th><th>Подписи</th><th>Итог</th></tr></thead><tbody></tbody></table>
-<p id="summary"></p>
+<h2>Сравнение групп</h2>
+<p>В каждой группе запланировано пять сеансов. Для времени и подписей показаны медиана и число наблюдений в скобках. Пропущенные значения исключены. Помощь и потери суммируются по всем сеансам.</p>
+<table id="summary">
+<thead><tr><th>Группа</th><th>Завершено</th><th>Текст, с</th><th>Рисунок, с</th><th>Повтор, с</th><th>Бумага, с</th><th>Помощь</th><th>Потери</th><th>Подписи</th></tr></thead>
+<tbody></tbody>
+</table>
 <button disabled id="save">Скачать CSV</button>
 <p>Скачайте результаты до закрытия вкладки. На сервер ничего не отправляется.</p>
 </article>
@@ -112,9 +117,13 @@ td,th{padding:6px;border-bottom:1px solid #d7e1f1}.scroll{overflow:auto}[hidden]
 </main>
 <script>
 const q=s=>document.querySelector(s)
-const observer=location.hash==='#observe'
-q('#observer').hidden=!observer
-q('#tasks').hidden=observer
+function showView(){
+  const observer=location.hash==='#observe'
+  q('#observer').hidden=!observer
+  q('#tasks').hidden=observer
+}
+window.addEventListener('hashchange',showView)
+showView()
 const canvas=q('canvas'),ctx=canvas.getContext('2d')
 ctx.fillStyle='#fff'
 ctx.fillRect(0,0,840,280)
@@ -180,9 +189,33 @@ q('#start').onclick=()=>{
   showClock()
   timer=setInterval(showClock,500)
 }
+function compare(){
+  const table=q('#summary tbody')
+  table.replaceChildren()
+  for(const group of ['A','B']){
+    const sessions=rows.filter(row=>row[0]===group)
+    if(!sessions.length)continue
+    const median=index=>{
+      const data=sessions.map(row=>row[index]).filter(x=>x!=='').map(Number).sort((a,b)=>a-b)
+      const n=data.length
+      if(!n)return '—'
+      const value=(data[Math.floor((n-1)/2)]+data[Math.floor(n/2)])/2
+      return value.toLocaleString('ru-RU')+' ('+n+')'
+    }
+    const sum=index=>sessions.reduce((total,row)=>total+row[index],0)
+    const finished=sessions.filter(row=>row[8]!=='unfinished').length
+    const tr=table.insertRow()
+    for(const cell of [group,finished+' из '+sessions.length,median(1),median(2),median(3),median(4),sum(5),sum(6),median(7)])
+      tr.insertCell().textContent=cell
+  }
+}
 q('#finish').onclick=()=>{
   const {preview='',drawing='',repeat='',paper='',help,lost}=render()
   const end=q('#outcome').value
+  if(end!=='unfinished'&&repeat===''){
+    q('#message').value='Отметьте выбор второй страницы или выберите «Не завершено».'
+    return
+  }
   if((paper!=='')!==(end==='paper')){
     q('#message').value='Сверьте отметку бумаги и итог сеанса.'
     return
@@ -193,7 +226,7 @@ q('#finish').onclick=()=>{
   rows.push(row)
   const tr=q('tbody').insertRow()
   for(const value of row.slice(0,-1))tr.insertCell().textContent=value===''?'—':value
-  q('#summary').textContent=['A','B'].map(g=>g+' · '+rows.filter(r=>r[0]===g).length+' из 5').join(' / ')
+  compare()
   q('#events').disabled=true
   q('#save').disabled=q('#group').disabled=q('#start').disabled=false
   q('#message').value='Сеанс добавлен. Скачайте CSV.'

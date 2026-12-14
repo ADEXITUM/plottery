@@ -74,6 +74,11 @@ export function lecturePrompt(){
 }
 export const looksFormatted=(text:string)=>/^(?:#{1,6}\s|```(?:mermaid|graph|fraction)\s*$|[-*+]\s+)|\*\*[^*\n]+\*\*/m.test(text)
 
+export function lectureLine(row:string){
+  return row.replace(/^\s{0,3}#{1,6}\s+/,'').replace(/^(\s*)[-*+]\s+/,'$1• ')
+    .replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1')
+}
+
 export function parseLecture(source:string):Lecture {
   const lines=source.replace(/\r\n?/g,'\n').split('\n')
   const output:string[]=[],blocks:DocumentBlock[]=[]
@@ -91,8 +96,7 @@ export function parseLecture(source:string):Lecture {
       catch(e){throw Error('Строка '+start+'. '+(e as Error).message)}
       continue
     }
-    const text=row.replace(/^\s{0,3}#{1,6}\s+/,'').replace(/^(\s*)[-*+]\s+/,'$1• ')
-      .replace(/\*\*([^*]+)\*\*/g,'$1').replace(/`([^`]+)`/g,'$1')
+    const text=lectureLine(row)
     output.push(text)
     if(text.trim())paragraphs++
   }

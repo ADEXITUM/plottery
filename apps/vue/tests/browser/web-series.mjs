@@ -97,7 +97,18 @@ async function series(right,upright=false,pair=false){
     await copies.nth(1).click()
     await page.setViewportSize({width:1024,height:640})
     assert.equal(await page.getByLabel('Номер страницы').inputValue(),'2')
+    if(pair){
+      const number=page.getByLabel('Номер страницы')
+      await number.fill('1')
+      await number.press('Enter')
+      await number.blur()
+    }
     await click('Печать')
+    if(pair){
+      const target=page.getByLabel('Отдельная страница')
+      assert.equal(await target.inputValue(),'1')
+      await target.fill('2')
+    }
     await click('Только страницу 2')
     await click(upright?'Бумага уложена · к печати':'Тетрадь уложена')
     assert.equal(await button('Печатать разворот').count(),0)

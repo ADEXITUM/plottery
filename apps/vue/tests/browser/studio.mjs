@@ -409,6 +409,8 @@ async function imageRoutes(){
   await result.getByText('Штрихов: 8',{exact:true}).waitFor()
   assert.match(await result.innerText(),/≈/)
   assert.ok(await page.locator('.line-options input').and(page.getByLabel('Сгладить ступеньки на кривых')).isChecked())
+  assert.equal(await button('Один контур').isVisible(),false)
+  await page.getByText('Настроить обводку и маршрут пера',{exact:true}).click()
   await button('Справка · Маршрут пера').hover()
   const tip=page.getByRole('tooltip')
   await tip.waitFor()

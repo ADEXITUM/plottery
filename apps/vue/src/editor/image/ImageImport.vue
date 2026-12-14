@@ -270,47 +270,51 @@ watch(request,(data,_,onCleanup)=>{
               </svg>
               <span v-else>{{busy?'Ищем штрихи…':tool==='outline'&&!closed?'Замкните контур на исходнике':tool==='crop' && region.kind!=='crop'?'Выделите область на исходнике':'Нет результата'}}</span>
             </div>
-            <template v-if="mode==='ink'">
-              <div class="parameter">
-                <label for="trace-threshold">Порог яркости</label>
-                <ImageHint title="Порог яркости">Пиксели темнее порога станут штрихами. Увеличьте значение для бледных линий или уменьшите, чтобы убрать серый фон.</ImageHint>
-                <output>{{threshold}}</output>
-              </div>
-              <input id="trace-threshold" type="range" min="0" max="254" v-model.number="threshold">
-            </template>
-            <template v-else-if="mode==='edges'">
-              <div class="parameter">
-                <label for="trace-details">Детализация</label>
-                <ImageHint title="Детализация">Вправо — больше мелких границ. Влево — только контрастные края.</ImageHint>
-                <output>{{details}}%</output>
-              </div>
-              <input id="trace-details" type="range" min="0" max="100" v-model.number="details">
-            </template>
             <template v-if="mode!=='silhouette'">
-              <div class="parameter">Маршрут пера
-                <ImageHint title="Маршрут пера">
-                  <p><b>По расстоянию</b> соединяет концы линий в заданном радиусе.</p>
-                  <p><b>Плотные группы</b> ищут близкие штрихи в скоплениях.</p>
-                  <p><b>Один контур</b> допускает длинные перемычки.</p>
-                  <p>Рамки и обводка могут разделить маршрут.</p>
-                </ImageHint>
-              </div>
-              <div class="photo-tools routes" role="group" aria-label="Маршрут пера">
-                <button v-for="(label,key) in strategies" :key="key" :aria-pressed="strategy===key" @click="strategy=key">{{label}}</button>
-              </div>
-              <template v-if="strategy==='nearby'">
-                <div class="parameter">
-                  <label for="trace-gap">Соединять разрывы</label>
-                  <ImageHint title="Соединять разрывы">Максимальная длина новой линии в пикселях исходника в студии. Чем больше значение, тем реже перо поднимается и тем выше риск лишних линий.</ImageHint>
-                  <output>{{gap?gap+' пикс.':'Выкл.'}}</output>
+              <details class="line-options">
+                <summary>Настроить обводку и маршрут пера</summary>
+                <template v-if="mode==='ink'">
+                  <div class="parameter">
+                    <label for="trace-threshold">Порог яркости</label>
+                    <ImageHint title="Порог яркости">Пиксели темнее порога станут штрихами. Увеличьте значение для бледных линий или уменьшите, чтобы убрать серый фон.</ImageHint>
+                    <output>{{threshold}}</output>
+                  </div>
+                  <input id="trace-threshold" type="range" min="0" max="254" v-model.number="threshold">
+                </template>
+                <template v-else-if="mode==='edges'">
+                  <div class="parameter">
+                    <label for="trace-details">Детализация</label>
+                    <ImageHint title="Детализация">Вправо — больше мелких границ. Влево — только контрастные края.</ImageHint>
+                    <output>{{details}}%</output>
+                  </div>
+                  <input id="trace-details" type="range" min="0" max="100" v-model.number="details">
+                </template>
+                <div class="parameter">Маршрут пера
+                  <ImageHint title="Маршрут пера">
+                    <p><b>По расстоянию</b> соединяет концы линий в заданном радиусе.</p>
+                    <p><b>Плотные группы</b> ищут близкие штрихи в скоплениях.</p>
+                    <p><b>Один контур</b> допускает длинные перемычки.</p>
+                    <p>Рамки и обводка могут разделить маршрут.</p>
+                  </ImageHint>
                 </div>
-                <input id="trace-gap" type="range" min="0" max="16" step="1" v-model.number="gap">
-              </template>
-              <div v-else class="experiment">
-                <strong>Экспериментальный режим</strong>
-                <p v-if="strategy==='groups'">В плотных участках могут слипнуться линии. Проверьте перемычки и защитите подписи рамками.</p>
-                <p v-else>Перо может провести линии через пустоты. Пауза возможна только после завершения штриха.</p>
-              </div>
+                <div class="photo-tools routes" role="group" aria-label="Маршрут пера">
+                  <button v-for="(label,key) in strategies" :key="key" :aria-pressed="strategy===key" @click="strategy=key">{{label}}</button>
+                </div>
+                <template v-if="strategy==='nearby'">
+                  <div class="parameter">
+                    <label for="trace-gap">Соединять разрывы</label>
+                    <ImageHint title="Соединять разрывы">Максимальная длина новой линии в пикселях исходника в студии. Чем больше значение, тем реже перо поднимается и тем выше риск лишних линий.</ImageHint>
+                    <output>{{gap?gap+' пикс.':'Выкл.'}}</output>
+                  </div>
+                  <input id="trace-gap" type="range" min="0" max="16" step="1" v-model.number="gap">
+                </template>
+                <div v-else class="experiment">
+                  <strong>Экспериментальный режим</strong>
+                  <p v-if="strategy==='groups'">В плотных участках могут слипнуться линии. Проверьте перемычки и защитите подписи рамками.</p>
+                  <p v-else>Перо может провести линии через пустоты. Пауза возможна только после завершения штриха.</p>
+                </div>
+              </details>
+              <p v-if="strategy!=='nearby'" class="meta">Маршрут «{{strategies[strategy]}}» · проверьте перемычки перед печатью.</p>
               <details class="line-options">
                 <summary>Настройки линий</summary>
                 <div v-if="mode==='ink'" class="option">

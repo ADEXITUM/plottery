@@ -13,7 +13,6 @@ async function materials(){
   const text=await page.locator('textarea').inputValue()
   const png=await page.locator('canvas').evaluate(c=>c.toDataURL().split(',')[1])
   await page.goto(kit.href+'#observe')
-  await page.reload()
   await page.locator('#start').click()
   for(const id of ['preview','drawing','repeat'])await page.locator('[data-mark='+id+']').click()
   await page.locator('[data-count=help]').click()
@@ -25,6 +24,23 @@ async function materials(){
   await page.locator('#save').click()
   const csv=await readFile(await (await download).path(),'utf8')
   assert.match(csv,/\r\nA,\d+,\d+,\d+,,1,0,12,sim,\d+$/)
+  const groups=page.locator('#summary tbody tr')
+  assert.deepEqual((await groups.first().locator('td').allTextContents()).slice(5),['—','1','0','12 (1)'])
+  await page.locator('#start').click()
+  await page.locator('#finish').click()
+  assert.ok(await page.locator('#finish').isEnabled())
+  await page.locator('#outcome').selectOption('unfinished')
+  await page.locator('#labels').selectOption('0')
+  await page.locator('#finish').click()
+  const a=await groups.first().locator('td').allTextContents()
+  assert.equal(a[1],'1 из 2')
+  assert.equal(a[8],'6 (2)')
+  await page.locator('#group').selectOption('B')
+  await page.locator('#start').click()
+  await page.locator('[data-mark=repeat]').click()
+  await page.locator('#finish').click()
+  assert.equal(await groups.count(),2)
+  assert.equal(await groups.last().locator('td').last().textContent(),'—')
   await page.close()
   return {text,png:Buffer.from(png,'base64')}
 }
@@ -71,11 +87,23 @@ async function run(width,{text,png}){
     await turn(1)
     if(baseline)await turn(2)
     await click('Печать')
-    if(!baseline)await page.getByLabel('Отдельная страница').fill('2')
+    if(!baseline){
+      const target=page.getByLabel('Отдельная страница')
+      assert.equal(await target.inputValue(),'1')
+      for(const value of ['0','3','1.5','']){
+        await target.fill(value)
+        assert.ok(await button('Выберите страницу').isDisabled())
+      }
+      await target.press('Escape')
+      assert.equal(await number.inputValue(),'1')
+      await click('Печать')
+      await target.fill('2')
+    }
     await click('Только страницу 2')
     const choice=page.getByLabel('Только одна страница')
     assert.equal(await choice.inputValue(),'1')
     const count=await choice.locator('option').count()
+    assert.equal(count,2)
     await click('Подключить симулятор')
     await click('Бумага уложена · к печати')
     await button('Напечатать страницу 2').waitFor()
@@ -87,7 +115,74 @@ async function run(width,{text,png}){
     throw e
   }finally{await page.close()}
 }
+
+async function recovery(classic){
+  const page=await browser.newPage({viewport:{width:classic?390:1280,height:844}})
+  page.setDefaultTimeout(6000)
+  if(classic)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','0'))
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  try{
+    await page.goto(url.href)
+    const input=page.getByLabel('Ваш текст',{exact:true})
+    await input.waitFor()
+    const before=await input.boundingBox()
+    const sample=page.locator('.welcome-sample')
+    const greeting=await sample.innerHTML()
+    const source='е\u0308ж\n'.repeat(48)+'🧩'
+    await input.fill(source)
+    assert.notEqual(await sample.innerHTML(),greeting)
+    assert.equal((await input.boundingBox()).y,before.y)
+    page.once('dialog',dialog=>dialog.dismiss())
+    await input.press('Escape')
+    assert.equal(await input.inputValue(),source)
+    await page.evaluate(kind=>{
+      const write=IDBObjectStore.prototype.put
+      IDBObjectStore.prototype.put=function(...args){
+        if(this.name===kind){
+          IDBObjectStore.prototype.put=write
+          throw new DOMException('full','QuotaExceededError')
+        }
+        return write.apply(this,args)
+      }
+    },classic?'documents':'drafts')
+    await click('Открыть на листе')
+    await page.locator('.studio-guide [role=alert]').waitFor()
+    assert.equal(await input.inputValue(),source)
+    await input.press('Control+Enter')
+    await click('Показать в тексте')
+    const phrase=page.locator('#phrase:focus')
+    assert.equal(await phrase.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),'🧩')
+    assert.equal(await page.getByLabel('Номер страницы').inputValue(),'2')
+    await page.keyboard.insertText('Я')
+    await page.locator('.output-error').waitFor({state:'hidden'})
+    await page.waitForTimeout(500)
+    await page.reload()
+    await page.locator('#phrase').waitFor({state:'attached'})
+    assert.equal(await page.locator('#phrase').inputValue(),source.replace('🧩','Я'))
+    assert.equal(await input.count(),0)
+    await click('Мои документы')
+    await page.locator('.document-tile').first().waitFor()
+    assert.equal(await page.locator('.document-tile').count(),2)
+    assert.equal(await page.locator('.document-tile').filter({hasText:'Письмо у реки'}).count(),1)
+    console.log(classic?'Classic':'Studio','retry, missing glyph, reload and preserved sample passed')
+  }finally{await page.close()}
+}
+
+async function markdown(raw){
+  const page=await browser.newPage()
+  page.setDefaultTimeout(5000)
+  try{
+    await page.goto(url.href)
+    const source='# Глава\n**Привет**'
+    await page.getByLabel('Ваш текст',{exact:true}).fill(source)
+    if(raw)await page.getByLabel('Оставить исходный текст').check()
+    await page.getByRole('button',{name:'Открыть на листе'}).click()
+    await page.locator('#phrase:focus').waitFor()
+    assert.equal(await page.locator('#phrase').inputValue(),raw?source:'Глава\nПривет')
+  }finally{await page.close()}
+}
 try{
   const source=await materials()
+  if(!baseline)for(const flag of [false,true]){await recovery(flag);await markdown(flag)}
   for(const width of [1280,390])await run(width,source)
 }finally{await browser.close()}

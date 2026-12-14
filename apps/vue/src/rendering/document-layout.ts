@@ -14,6 +14,7 @@ type Figure=ObjectBox & {block:DocumentBlock;drawing:BlockDrawing;zoom:number}
 export interface WritingLine {page:number;index:number;paragraph:number;y:number;rise:number;fall:number;offsets:number[];xs:number[]}
 export interface PlacementSite {after:number|null;row:number}
 export interface DocumentPages extends Pages {
+  firstMissing?:{start:number;end:number}
   paper:(index:number)=>PagePaper
   issues:string[];pageOf:(id:string)=>number;blockRow:(page:number,id:string)=>number|undefined
   box:(id:string)=>ObjectBox|undefined;sites:(page:number)=>PlacementSite[]
@@ -175,7 +176,9 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
   }
   place(null)
   sheet(page).sites.push({after:null,row:Math.min((layout.bottom-layout.baseline)/pitch,(top-layout.baseline)/pitch+.6)})
+  const missing=pen.absent.length?pen.chars.indexOf(pen.absent[0]):-1
   return {
+    firstMissing:missing<0?undefined:{start:offsets[missing],end:offsets[missing+1]},
     count:sheets.length,absent:pen.absent,issues,writing,pageLines:i=>sheets[i].lines,paper:i=>paperAt?.(i)??doc,
     box:id=>{const f=boxes.get(id);return f&&{x:f.x,y:f.y,page:f.page,width:f.width,height:f.height}},pageOf:id=>boxes.get(id)?.page??-1,
     blockRow:(i,id)=>{const f=boxes.get(id);return f?.page===i?(f.y-measurements[i%2].baseline)/pitch:undefined},

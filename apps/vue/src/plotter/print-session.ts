@@ -84,9 +84,10 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     if(!r)return
     return typeset(r.document,savedRenderHand(r.handwriting),r.user.bed)
   })
-  async function printCurrent(scope:'document'|'page') {
+  async function printCurrent(scope:'document'|'page',selection=indexNow()) {
     const single=scope==='page'
-    const index=single?indexNow():0
+    const index=single?selection:0
+    if(!Number.isInteger(index)||index<0||index>=count())return
     if(plotter.value?.busy){resumePrint();return}
     if(plotter.value?.phase==='print')dismissPrevious()
     resetSeries()
