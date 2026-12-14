@@ -34,7 +34,16 @@ func pack(dist fs.FS, target string) error {
 	if err != nil {
 		return err
 	}
-	if len(entries) != 3 && !(len(entries) == 4 && entries[3].Name() == "sw.js" && !entries[3].IsDir()) {
+	for _, entry := range entries {
+		switch entry.Name() {
+		case "index.html", "assets", "excalidraw":
+			continue
+		case "sw.js":
+			if !entry.IsDir() {
+				continue
+			}
+		}
+
 		return errors.New("unexpected Vite output alongside index.html, assets, excalidraw and sw.js")
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(target), ".studio-*.zip")

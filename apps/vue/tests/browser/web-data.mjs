@@ -1,3 +1,4 @@
+import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
 const {chromium}=createRequire(import.meta.url)('playwright-core')
@@ -92,6 +93,77 @@ try{
   await page.getByText(/Браузер не разрешил/).waitFor()
   await page.getByText(/Оригиналы изображений · 1/).waitFor()
   console.log('Original deduplication and persistent storage denial passed')
+  await page.evaluate(()=>new Promise(resolve=>{
+    const db=indexedDB.open('plottery-library')
+    db.onsuccess=()=>{
+      const tx=db.result.transaction(['hands','documents','prints'],'readwrite')
+      const read=tx.objectStore('documents').getAll()
+      read.onsuccess=()=>{
+        const [doc]=read.result
+        tx.objectStore('hands').add({id:'saved',updatedAt:doc.updatedAt,name:'Автор',author:'Я',handwriting:doc.records.handwriting})
+        tx.objectStore('prints').add({...doc,id:'printed',page:1,pages:1,digest:'a'.repeat(64),simulated:true,speed:'fast'})
+      }
+      tx.oncomplete=()=>{db.result.close();resolve()}
+    }
+  }))
+  const [download]=await Promise.all([page.waitForEvent('download'),click('Скачать библиотеку')])
+  const bytes=await readFile(await download.path())
+  const load=(p,data)=>p.locator('.local-library input[type=file]').setInputFiles({name:'copy.plottery-library',mimeType:'application/octet-stream',buffer:data})
+  const other=await browser.newPage()
+  const press=name=>other.getByRole('button',{name,exact:true}).click()
+  const library=async()=>{
+    await press('Мои документы')
+    await other.getByText('Хранилище и перенос').click()
+  }
+  await other.setViewportSize({width:390,height:844})
+  await other.goto(url.href)
+  await press('Начать с чистого листа')
+  await other.locator('#phrase:focus').waitFor()
+  await other.keyboard.insertText('Сохранить меня')
+  await library()
+  const before=(await readDB(other,'documents')).length
+  await load(other,bytes.subarray(1))
+  await other.getByText(/Архив повреждён/).waitFor()
+  await load(other,bytes)
+  await other.getByText(/документов — 1, почерков — 1, записей печати — 1, оригиналов — 1/).waitFor()
+  assert.ok(await other.locator('.local-library dialog').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  await press('Отмена')
+  assert.equal((await readDB(other,'documents')).length,before)
+  await load(other,bytes)
+  await other.evaluate(()=>{
+    const add=IDBObjectStore.prototype.add
+    IDBObjectStore.prototype.add=function(...args){
+      if(this.name==='originals'){IDBObjectStore.prototype.add=add;throw Error('quota')}
+      return add.apply(this,args)
+    }
+  })
+  await press('Восстановить библиотеку')
+  await other.getByText(/Импорт отменён/).waitFor()
+  assert.equal((await readDB(other,'documents')).length,before)
+  assert.equal((await readDB(other,'prints')).length,0)
+  await other.getByLabel(/Применить имя/).check()
+  await Promise.all([other.waitForEvent('load'),press('Восстановить библиотеку')])
+  await other.locator('#phrase').waitFor({state:'attached'})
+  assert.equal(await other.locator('#phrase').inputValue(),'Работа из библиотеки')
+  const docs=await readDB(other,'documents')
+  assert.ok(docs.some(d=>d.records.document.text==='Сохранить меня'))
+  assert.ok(docs.some(d=>d.records.document.blocks.length===2))
+  for(const key of ['prints','hands','originals'])assert.equal((await readDB(other,key)).length,1)
+  const slots=await readDB(other,'drafts')
+  assert.equal(slots.find(x=>x.id==='local-user').value.name,'Личный профиль')
+  assert.equal(slots.find(x=>x.id==='personal-hand').value.hand.seed,123)
+  await other.locator('#phrase').focus()
+  await other.keyboard.press('Control+End')
+  await other.keyboard.insertText(' изменено')
+  await library()
+  await load(other,bytes)
+  await other.getByText(/Конфликтов — 1/).waitFor()
+  await Promise.all([other.waitForEvent('load'),press('Восстановить библиотеку')])
+  await other.locator('#phrase').waitFor({state:'attached'})
+  const copies=await readDB(other,'documents')
+  assert.equal(copies.length,before+2)
+  assert.ok(copies.some(d=>d.records.document.text.endsWith('изменено')))
+  console.log('Archive integrity, preview, rollback, profile transfer and collision handling passed')
   assert.deepEqual(errors,[])
 }catch(e){
   console.error(errors,(await page.locator('body').innerText()).slice(-550))

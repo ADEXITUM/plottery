@@ -14,6 +14,10 @@ func TestPackageRelease(t *testing.T) {
 	if err := pack(dist, target); err != nil {
 		t.Fatal(err)
 	}
+	dist["sw.js"] = &fstest.MapFile{}
+	if err := pack(dist, target); err != nil {
+		t.Fatal(err)
+	}
 	dist["private"] = &fstest.MapFile{}
 	if pack(dist, target) == nil {
 		t.Fatal("unexpected file shipped")

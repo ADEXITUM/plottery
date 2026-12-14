@@ -11,7 +11,12 @@ export function readDocumentFile(text:string):Records {
     return value
   })
   if(file?.format!==format||file.version!==1)throw Error('Выберите документ .plottery-doc.json. Файл задания содержит только штрихи для плоттера.')
-  const {document:doc,user,handwriting:h}=file.records??{}
+  return validateRecords(file.records)
+}
+
+export function validateRecords(records:Records):Records {
+  const {user,handwriting:h}=records??{}
+  const doc=records?.document as Records['document'] & {math?:Records['document']['blocks']}
   if(!doc||typeof doc.title!=='string'||typeof doc.text!=='string'||!['a4','a5','notebook'].includes(doc.format)||
     !['portrait','landscape'].includes(doc.orientation)||!Array.isArray(doc.blocks??doc.math)||
     !h?.hand?.forms||!Array.isArray(h.hand.locked)||!h.notebook?.letters||typeof h.notebook.text!=='string'||!h.passages||
