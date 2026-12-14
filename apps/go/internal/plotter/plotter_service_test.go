@@ -256,11 +256,15 @@ func TestSpreadTurnAfterParking(t *testing.T) {
 		if s.Phase == "error" || s.TurnPage != step.turn || s.Busy || (step.print && (s.Down || s.X != sheet.DesktopPark.X || s.Y != sheet.DesktopPark.Y)) {
 			t.Fatal(step, s)
 		}
-		if step.turn {
+		if step.print {
 			select {
 			case <-signals:
 			case <-time.After(time.Second):
-				t.Fatal("missing page turn cue", step)
+				t.Fatal("missing completion cue", step)
+			}
+			d.AcknowledgePage(s.Run)
+			if d.Status().Reminder {
+				t.Fatal("could not silence reminder")
 			}
 		}
 	}
@@ -839,5 +843,46 @@ func TestDesktopParkRejectsLiftTowardsPaper(t *testing.T) {
 	}
 	if s := settle(t, d, d.Park(sheet.Clip{Edge: "left", Depth: 23})); s.Phase != "error" || len(port.moves) > 0 {
 		t.Fatal("wrong-direction Z caused motion", s, port.moves)
+	}
+}
+
+func TestPauseAtLiftAndResumeOrStop(t *testing.T) {
+	for _, stop := range []bool{false, true} {
+		d := NewService(nil)
+		bindSim(t, d)
+		job := strings.Replace(referenceJob, "[[[45,50],[46,55]]]", "[[[45,50],[46,55]],[[50,56],[55,60]],[[55,60],[65,65]]]", 1)
+		d.wire.Lock()
+		err := d.PrintPage(job, "fast")
+		run := d.Status().Run
+		if err != nil || d.SetPaused(run, true) != nil || d.SetPaused(run-1, false) == nil {
+			d.wire.Unlock()
+			t.Fatal("pause", err)
+		}
+		d.wire.Unlock()
+		until := time.Now().Add(4 * time.Second)
+		for !d.Status().Paused && time.Now().Before(until) {
+			time.Sleep(time.Millisecond)
+		}
+		st := d.Status()
+		if !st.Paused || !st.Busy || st.Down || st.Sent != 1 || st.X != 46 || st.Y != 55 || st.Returning || st.PausePending {
+			t.Fatal(st)
+		}
+		if stop {
+			d.StopMotion()
+		} else if err := d.SetPaused(run, false); err != nil {
+			t.Fatal(err)
+		}
+		final := settle(t, d, nil)
+		if final.Paused || final.Busy || final.Reminder || final.Run != run {
+			t.Fatal(final)
+		}
+		if stop {
+			if final.Phase != "stopped" {
+				t.Fatal(final)
+			}
+		} else if final.Phase != "print" || final.Sent != 3 || final.Down || final.X != 200 || final.Y != 30 {
+			t.Fatal(final)
+		}
+		d.Close()
 	}
 }

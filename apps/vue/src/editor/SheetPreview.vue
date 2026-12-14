@@ -51,7 +51,7 @@ watchEffect(onCleanup=>{
         canvas.setAttribute('role','img')
         canvas.setAttribute('aria-label','Чёрно-белый скан, лист '+(index+1)+', дефекты '+doc.strength+'%')
         target.replaceChildren(canvas); emit('scan',canvas)
-      } catch { if(active) error.value='Не удалось обработать скан. Попробуйте переложить лист.' }
+      } catch { if(active) error.value='Не удалось обработать скан. Попробуйте уменьшить размер рисунка или экспортировать штрихи в SVG.' }
       finally { if(active) busy.value=false }
     },80)
     onCleanup(()=>{active=false;clearTimeout(timer)})
@@ -118,4 +118,4 @@ function finish(e:PointerEvent,cancelled=false) {
   <SheetWriting v-if="mode==='write'&&!readOnly" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="(value,inputType,afterFigures)=>emit('edit',value,inputType,afterFigures)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
   <ObjectHandles v-if="mode==='write'&&!readOnly&&active&&box?.page===index" :block="active" :box="box" :paper="size(doc)" :flow-size="flowSize" @resize="resize" @move="moveFigure"/>
   <PlacementOverlay v-if="mode==='write'&&!readOnly&&selection&&(!active?.mode||active.mode==='flow')" :id="selection" :pages="pages" :index="index" :doc="doc" @place="(id,after)=>emit('place',id,after)" @turn="emit('turn',$event)"/>
-</div><span v-if="busy" class="render-status">Проявляем скан…</span></div><p v-if="error" role="alert">{{error}}</p></template>
+</div><span v-if="busy" class="render-status">Проявляем скан…</span></div><p v-if="error" class="output-error" role="alert">{{error}}</p></template>

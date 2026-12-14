@@ -69,7 +69,7 @@ onMounted(()=>{
       <div class="start-options">
         <button class="primary" autofocus @click="emit('create')"><Icon name="page"/>Начать с чистого листа</button>
         <button class="quiet" @click="emit('close')">Открыть пример</button>
-        <DocumentFiles import-only @opened="emit('opened')"/>
+        <DocumentFiles @opened="emit('opened')"/>
       </div>
       <p class="guide-tip">Работы сохраняются автоматически в разделе «Мои документы» на этом устройстве.</p>
       <footer>

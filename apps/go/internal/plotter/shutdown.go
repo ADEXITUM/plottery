@@ -33,6 +33,9 @@ func (d *Service) Close() {
 	if done := d.stop(); done != nil {
 		<-done
 	}
+	d.mu.Lock()
+	d.silenceLocked()
+	d.mu.Unlock()
 	d.wire.Lock()
 	defer d.wire.Unlock()
 	d.release()

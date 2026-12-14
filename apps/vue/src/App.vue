@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import {computed,reactive,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
+import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {useLocalOption} from './data/local-option'
 import {useStudio} from './data/store'
 import {randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame,type NotebookPaper,type Records} from './data/model'
-import {engine,savedRenderHand} from './handwriting/engine'
-import {editText} from './data/paragraphs'
+import {engine} from './handwriting/engine'
 import {asBlob,notebookSize,rulingStep,size,typeset} from './rendering/pages'
 import {basename,png,saveBlob,exportBook,vectorPage} from './rendering/exports'
 import SheetPreview from './editor/SheetPreview.vue'
@@ -16,7 +15,7 @@ import ProfilePanel,{type ProfileView} from './handwriting/ProfilePanel.vue'
 import StylePicker from './handwriting/StylePicker.vue'
 import Icon from './components/Icon.vue'
 import BlockEditor from './editor/BlockEditor.vue'
-import {createEditHistory} from './editor/history'
+import {useDocumentHistory} from './editor/document-history'
 import {listenForImagePaste} from './editor/image/clipboard'
 import PaperMargins from './editor/PaperMargins.vue'
 import CellMeasurements from './editor/CellMeasurements.vue'
@@ -31,9 +30,11 @@ import DocumentFiles from './editor/DocumentFiles.vue'
 import StudioLibrary,{type LibraryView} from './editor/StudioLibrary.vue'
 import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
-import {usePrintArchive} from './plotter/print-archive'
-import {desktop,observePlotter,plotter,dismissedPlotterRun} from './plotter/desktop'
-import {readDocumentFile} from './data/document-file'
+import {usePrintSession} from './plotter/print-session'
+import {desktop,plotter} from './plotter/desktop'
+import LectureImport from './editor/LectureImport.vue'
+import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
+import PageNavigation from './editor/PageNavigation.vue'
 
 const store=useStudio(), doc=store.state.document, user=store.state.user, handwriting=store.state.handwriting
 const exportOptions=[
@@ -60,104 +61,13 @@ const styleSource=ref<'editor'|'welcome'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
 const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
-const bedOpen=ref(false)
-const printing=ref(false)
-const singlePage=ref(false)
-function showBed(print=false,single=false){
-  singlePage.value=single
-  printing.value=print
-  bedOpen.value=true
-}
-const stopObserving=observePlotter()
-onBeforeUnmount(stopObserving)
-const browserPrint=shallowRef<ReturnType<typeof readDocumentFile>>(),browserPage=ref(0)
-const lastPrintSource=shallowRef<ReturnType<typeof readDocumentFile>>()
-const trackPrint=usePrintArchive()
-const localPrinting=shallowRef<{id:LetterDocument['id'];before:number;page:number}>()
-const printLocked=computed(()=>!!localPrinting.value&&localPrinting.value.id===doc.id)
-let requestedPrintRecords=''
-function requestCurrentPrint(job:string,speed:'standard'|'fast') {
-  localPrinting.value={id:doc.id,before:plotter.value?.run??0,page:pageIndex.value+1}
-  requestedPrintRecords=JSON.stringify(store.state)
-  void trackPrint(job,speed)
-}
-watch(plotter,status=>{
-  const job=localPrinting.value
-  if(job&&status&&status.run>job.before&&!status.busy)localPrinting.value=undefined
-},{flush:'sync'})
-let printedEditorRecords=''
-function rememberPrint(source?:ReturnType<typeof readDocumentFile>){
-  lastPrintSource.value=source
-  printedEditorRecords=source?'':requestedPrintRecords
-  requestedPrintRecords=''
-}
-function showPrintHistory(){
-  bedOpen.value=false
-  browserPrint.value=undefined
-  openLibrary('prints')
-}
-function resumePrint(){
-  returnToEditor()
-  const index=(plotter.value?.page??1)-1
-  const saved=lastPrintSource.value??(printedEditorRecords&&printedEditorRecords!==JSON.stringify(store.state)
-    ?reactive(JSON.parse(printedEditorRecords) as ReturnType<typeof readDocumentFile>):undefined)
-  singlePage.value=!!plotter.value?.singlePage
-  if(saved){
-    browserPrint.value=saved
-    browserPage.value=index
-  }else{
-    turnPage(index)
-    showBed(true,singlePage.value)
-  }
-}
-const browserPages=computed(()=>{
-  const r=browserPrint.value
-  if(!r)return
-  return typeset(r.document,savedRenderHand(r.handwriting),r.user.bed)
-})
-async function receiveBrowserPrint() {
-  try {
-    const raw=await desktop?.TakeBrowserPrint()
-    if(!raw)return
-    const records=readDocumentFile(raw)
-    bedOpen.value=false;guideOpen.value=false;styleSource.value=null;libraryView.value=null
-    if(plotter.value?.phase==='print'&&!plotter.value.busy)dismissedPlotterRun.value=plotter.value.run
-    browserPrint.value=reactive(records)
-    const request=JSON.parse(raw)
-    singlePage.value=request.singlePage===true
-    browserPage.value=Math.min(Math.max(0,Number(request.page)||0),browserPages.value!.count-1)
-  } catch(e){browserPrint.value=undefined;error.value=String(e)}
-}
-let stopInbox:(()=>void)|undefined
-onMounted(()=>{
-  if(!desktop)return
-  stopInbox=window.runtime!.EventsOn('plotter:browser-print',receiveBrowserPrint)
-  void receiveBrowserPrint()
-})
-onBeforeUnmount(()=>stopInbox?.())
-async function printCurrent(scope:'document'|'page') {
-  const single=scope==='page'
-  const index=single?pageIndex.value:0
-  if(desktop){
-    if(plotter.value?.busy){resumePrint();return}
-    if(plotter.value?.phase==='print')dismissedPlotterRun.value=plotter.value.run
-    turnPage(index)
-    showBed(true,single)
-    return
-  }
-  if(sendingPrint.value)return
-  sendingPrint.value=true;printProblem.value='';printNotice.value=''
-  try {
-    const response=await fetch('/api/desktop-print',{method:'POST',headers:{'Content-Type':'application/json','X-Plottery-Print':'1'},
-      body:JSON.stringify({format:'plottery-document',version:1,records:store.state,page:index,singlePage:single||undefined})})
-    if(!response.headers.get('content-type')?.includes('application/json'))throw Error('Для печати в настольной Plottery выберите «Файл → Импортировать файл».')
-    const result=await response.json()
-    if(!response.ok)throw Error(result.error)
-    printNotice.value='Документ передан в Plottery. Продолжите в открывшемся окне.'
-  } catch(e){printProblem.value=e instanceof Error?e.message:String(e)}
-  finally{sendingPrint.value=false}
-}
-const printNotice=ref(''),printProblem=ref(''),sendingPrint=ref(false)
+const {
+  bedOpen,printing,singlePage,showBed,browserPrint,browserPage,browserPages,
+  trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
+  resumePrint,printCurrent,printNotice,printProblem,sendingPrint,editedSincePrint,continueEdited,
+}=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'),()=>{
+    guideOpen.value=false;styleSource.value=null;libraryView.value=null
+  })
 const tools=[{id:'text',name:'Текст',icon:'pen'},{id:'paper',name:'Бумага',icon:'page'},{id:'blocks',name:'Вставки',icon:'insert'}] as const
 const alignments=[
   {id:'left',name:'По левому краю',lines:'M3 4h14M3 8h9M3 12h14M3 16h7'},
@@ -168,50 +78,19 @@ const alignments=[
 const range=ref({start:0,end:0,head:0}),hasCaret=ref(false)
 const preview=ref<InstanceType<typeof SheetPreview>>(),pasteHint=ref('')
 const pastedImage=shallowRef<File>()
-type HistoryPoint={work:Pick<Records,'document'|'handwriting'>;page:number;caret:typeof range.value}
-const history=createEditHistory<HistoryPoint>()
-const {canUndo,canRedo}=history
-let historyId:string|undefined,historyState='',historyGroup='',restoring=false
-watch([()=>store.ready,()=>doc,()=>handwriting],()=>{
-  if(!store.ready||restoring)return
-  const state=JSON.stringify({document:doc,handwriting})
-  if(historyId===doc.id&&state===historyState){historyGroup='';return}
-  const point:HistoryPoint={work:JSON.parse(state),page:current.value,caret:{...range.value}}
-  if(historyId!==doc.id||!historyState)history.reset(point)
-  else history.push(point,historyGroup)
-  historyId=doc.id;historyState=state;historyGroup=''
-},{deep:true,flush:'post',immediate:true})
+const {canUndo,canRedo,navigateHistory,changeText:recordText,separateEdit}=useDocumentHistory(current,range,{
+  active:()=>editing.value&&!printLocked.value&&!libraryView.value,
+  restorePage(page){
+    turnPage(page)
+    if(!doc.blocks.some(block=>block.id===blockId.value)){blockId.value='';partId.value=''}
+    selected.value=''
+  },
+  restoreRange:(anchor,head)=>preview.value?.setWritingRange(anchor,head),
+})
 function changeText(text:string,inputType:string,afterFigures:boolean) {
   if(printLocked.value||text===doc.text)return
-  historyGroup=['insertText','deleteContentBackward','deleteContentForward'].includes(inputType)?inputType:''
-  editText(doc,text,afterFigures);selected.value='';pasteHint.value=''
-}
-async function navigateHistory(redo=false) {
-  if(printLocked.value)return
-  const point=redo?history.redo():history.undo()
-  if(!point)return
-  const writing=document.activeElement?.id==='phrase'
-  restoring=true;historyGroup='';historyState=JSON.stringify(point.work)
-  store.restoreWork(point.work)
-  turnPage(point.page)
-  if(!doc.blocks.some(block=>block.id===blockId.value)){blockId.value='';partId.value=''}
-  selected.value=''
-  await nextTick()
-  if(writing){
-    const {start,end,head}=point.caret
-    preview.value?.setWritingRange(head===start?end:start,head)
-  }
-  restoring=false
-}
-function editorShortcut(event:KeyboardEvent) {
-  if(!store.ready||!editing.value||printLocked.value||libraryView.value||event.defaultPrevented||event.isComposing||
-    document.querySelector('dialog[open]')||event.altKey||!(event.ctrlKey||event.metaKey))return
-  const target=event.target
-  if(target instanceof Element&&!target.matches('#phrase,.work-title')&&target.closest('input,textarea,[contenteditable=true]'))return
-  const key=event.key.toLowerCase(),z=key==='z'||event.code==='KeyZ',y=key==='y'||event.code==='KeyY'
-  if(!z&&!y)return
-  event.preventDefault()
-  void navigateHistory(y||event.shiftKey)
+  recordText(text,inputType,afterFigures)
+  selected.value='';pasteHint.value=''
 }
 const paragraphAt=(offset:number)=>doc.text.slice(0,offset).split('\n').length-1
 const alignment=computed(()=>doc.alignments?.[paragraphAt(range.value.head)]??'left')
@@ -233,13 +112,38 @@ function align(value:Alignment) {
   doc.alignments=doc.text.split('\n').map((_,i)=>i>=first&&i<=last?value:doc.alignments?.[i]??'left')
 }
 function startWriting() {blockId.value='';partId.value='';selected.value='';hasCaret.value=true;pasteHint.value=''}
+const lectureDialog=ref<InstanceType<typeof LectureImport>>()
+function insertLecture({text,blocks}:Lecture){
+  if(!preview.value||printLocked.value)return
+  const {start,end}=range.value
+  const before=doc.text.slice(0,start),after=doc.text.slice(end)
+  const offset=before.split('\n').filter(p=>p.trim()).length
+  const prefix=blocks.length&&before&&!before.endsWith('\n')?'\n':''
+  const suffix=blocks.length&&after&&!after.startsWith('\n')?'\n':''
+  if(text||prefix||suffix)preview.value.insertText(prefix+text+suffix)
+  separateEdit()
+  for(const block of blocks)doc.blocks.push({...block,after:offset+(block.after??0)})
+  if(blocks.length)pasteHint.value='Добавлено вставок: '+blocks.length
+}
+function pasteText(text:string){
+  if(!looksFormatted(text)){preview.value?.insertText(text);return}
+  try{insertLecture(parseLecture(text))}
+  catch{lectureDialog.value?.open(text)}
+}
+function pasteLecture(event:ClipboardEvent){
+  if(event.defaultPrevented||(event.target as HTMLElement)?.id!=='phrase')return
+  const text=event.clipboardData?.getData('text/plain')
+  if(!text||!looksFormatted(text))return
+  event.preventDefault()
+  pasteText(text)
+}
 async function clipboardPaste() {
   const target=preview.value
   if(!target) return
   target.focusWriting()
   try {
     const text=await navigator.clipboard.readText()
-    if(text) target.insertText(text)
+    if(text) pasteText(text)
     else pasteHint.value='В буфере обмена нет текста.'
   } catch {pasteHint.value='Используйте команду «Вставить» на клавиатуре или сочетание Ctrl+V / ⌘V.'}
 }
@@ -249,6 +153,7 @@ const handExample=computed(()=>engine.render('Мой почерк',renderHand.va
 const handName=computed(()=>store.activeSavedHand?.name??engine.families[handwriting.hand.family??'']?.name??engine.families.round.name)
 const selectedText=computed(()=>styleSource.value==='editor'&&!libraryView.value?doc.text.slice(range.value.start,range.value.end):'')
 const pages=computed(()=>typeset(doc,renderHand.value,user.bed))
+const sheetDescription=computed(()=>`${doc.format==='notebook'?(notebookSide(doc,pageIndex.value)==='left'?'Левая страница · ':'Правая страница · '):''}${sheetSize.value.w} × ${sheetSize.value.h} мм`)
 const pageIndex=computed(()=>Math.min(Math.max(0,current.value),pages.value.count-1))
 watch(()=>pages.value.count,n=>{current.value=Math.min(current.value,n-1)})
 const canOutput=computed(()=>(!!doc.text.trim() || !!doc.blocks.length) && !pages.value.absent.length && !pages.value.issues.length)
@@ -364,8 +269,6 @@ onMounted(()=>{
   },message=>{pasteHint.value=message})
 })
 onBeforeUnmount(()=>stopImagePaste?.())
-onMounted(()=>document.addEventListener('keydown',editorShortcut))
-onBeforeUnmount(()=>document.removeEventListener('keydown',editorShortcut))
 watch(()=>store.ready,ready=>{if(ready&&!user.onboarded&&!browserPrint.value){
   firstVisit.value=true
   guideOpen.value=true
@@ -518,7 +421,12 @@ async function download(all=false) {
   </div>
 </div></header>
 <div v-if="desktop&&!bedOpen&&!browserPrint" class="status-strip">
-  <PrintStatus compact @resume="resumePrint"/>
+  <PrintStatus compact @resume="resumePrint">
+    <template v-if="editedSincePrint">
+      <p>Есть правки. «Вернуться к печати» откроет прежнюю версию.</p>
+      <button class="quiet" :disabled="!canOutput" @click="continueEdited">Открыть исправленную версию для печати</button>
+    </template>
+  </PrintStatus>
 </div>
 <main v-if="store.ready&&!libraryView">
   <header class="work-head">
@@ -527,15 +435,13 @@ async function download(all=false) {
       <h1 v-else>Экспорт документа</h1>
       <div v-if="editing" class="working-details">
         <button class="paper-shortcut" :disabled="printLocked" aria-label="Выбрать бумагу" @click="openPaper"><Icon name="page"/>{{paperName}} · {{rulings[doc.ruling]}}<span aria-hidden="true">⌄</span></button>
-        <span class="meta">{{saveProblem?'Проверьте сохранение':store.documentSaving?'Сохраняем…':'Сохранено'}}</span>
-        <DocumentFiles v-if="!printLocked" @opened="onDocumentOpened"/>
       </div>
       <p v-else>{{doc.title || 'Без названия'}}</p>
     </div>
     <div v-if="editing" class="document-actions">
       <button class="quiet" :disabled="printLocked" @click="showExport"><Icon name="download"/>Экспорт</button>
       <PrintAction :index="pageIndex" :count="pages.count" :busy="!!plotter?.busy"
-        :disabled="sendingPrint||(!desktop&&!canOutput)" @resume="resumePrint" @choose="printCurrent"/>
+        :disabled="sendingPrint||(!plotter?.busy&&!canOutput)" @resume="resumePrint" @choose="printCurrent"/>
     </div>
     <button v-else class="quiet" :disabled="exporting" @click="editing=true"><Icon name="back"/>К редактору</button>
   </header>
@@ -544,11 +450,16 @@ async function download(all=false) {
     <div><strong>{{saveProblem}}</strong><p>Перед закрытием скачайте редактируемую копию документа.</p></div>
     <DocumentFiles backup-only/>
   </div>
-  <p v-if="printLocked" class="meta" role="status">Печатается страница {{localPrinting?.page}}. Редактирование будет доступно после завершения или остановки.</p>
+  <p v-if="localPrinting?.id===doc.id&&localPrinting" class="meta" role="status">Печатается сохранённая версия страницы {{localPrinting.page}}. Правки не меняют уже отправленные штрихи.</p>
+  <div v-if="pages.absent.length||pages.issues.length" class="output-error" role="alert">
+    <strong>Печать и экспорт недоступны</strong>
+    <p v-if="pages.absent.length">Нет начертаний для {{pages.absent.join(' ')}}. Замените символы или добавьте свои штрихи в «Мой почерк».</p>
+    <p v-for="issue of pages.issues" :key="issue">{{issue}}</p>
+  </div>
   <p v-if="printProblem" role="alert" class="warning">{{printProblem}}</p>
   <p v-else-if="printNotice||sendingPrint" role="status" class="meta">{{sendingPrint?'Открываем страницу в Plottery…':printNotice}}</p>
   <div class="workspace">
-    <section id="sheet-view" class="preview" :class="{zoomed}">
+    <section @paste="pasteLecture" id="sheet-view" class="preview" :class="{zoomed}">
       <div v-if="editing&&!printLocked" class="writing-toolbar">
         <div class="alignment-buttons history-buttons" role="group" aria-label="История правок">
           <button :disabled="!canUndo" aria-label="Отменить правку" title="Отменить · Ctrl+Z" aria-keyshortcuts="Control+Z Meta+Z" @mousedown.prevent @click="navigateHistory()"><Icon name="undo"/></button>
@@ -556,21 +467,17 @@ async function download(all=false) {
         </div>
         <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
         <button class="glyph-action" @mousedown.prevent @click="clipboardPaste">Вставить текст</button>
+        <LectureImport ref="lectureDialog" @insert="insertLecture"/>
         <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
         <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>
         <span v-if="pasteHint" class="meta" role="status">{{pasteHint}}</span>
       </div>
-      <div class="sheet-navigation">
-        <div v-if="pages.count>1" class="pager" aria-label="Навигация по страницам">
-          <button :disabled="!pageIndex" aria-label="Предыдущая страница" @click="navigatePage(pageIndex-1)"><Icon name="back"/></button>
-          <label>Стр. <input aria-label="Номер страницы" type="number" :value="pageIndex+1" min="1" :max="pages.count" @change="navigatePage(Number(($event.target as HTMLInputElement).value)-1); ($event.target as HTMLInputElement).value=String(pageIndex+1)"> из {{pages.count}}</label>
-          <button :disabled="pageIndex>=pages.count-1" aria-label="Следующая страница" @click="navigatePage(pageIndex+1)"><Icon name="next"/></button>
-        </div>
-        <span class="sheet-description">{{doc.format==='notebook'?(notebookSide(doc,pageIndex)==='left'?'Левая страница · ':'Правая страница · '):''}}{{sheetSize.w}} × {{sheetSize.h}} мм</span>
+      <PageNavigation :count="pages.count" :index="pageIndex" :description="sheetDescription" @turn="navigatePage">
         <button class="zoom-control" :aria-pressed="zoomed" @click="toggleZoom">{{zoomed?'Лист целиком':compact?'Увеличить':'По ширине окна'}}</button>
         <a v-if="!editing" class="mobile-jump" href="#export-tools">К экспорту</a>
-      </div>
+      </PageNavigation>
       <SheetPreview ref="preview" :pages="pages" :index="pageIndex" :doc="pageDoc" :mode="mode" :theme="user.theme" :read-only="printLocked" :printable="editing&&tool==='paper'?sheetReach:undefined" :artwork="!editing&&exportKind==='sheet'" :travel="travel&&exportKind==='paths'" :selection="tool==='blocks'&&!printLocked?blockId:''" :part="partId" @select="selectBlock" @move="moveNode" @place="placeBlock" @turn="turnPage" @edit="changeText" @activate="startWriting" @range="(start,end,head)=>{range={start,end,head}}" @scan="scan=$event"/>
+      <PageNavigation :count="pages.count" :index="pageIndex" :description="sheetDescription" @turn="navigatePage" v-if="pages.count>1" bottom/>
     </section>
     <aside>
       <section class="panel editor-panel" :class="{collapsed:!toolsVisible}" v-if="editing&&!printLocked" id="editor-tools" aria-label="Инструменты редактора">
@@ -689,8 +596,6 @@ async function download(all=false) {
         <a class="mobile-jump back-to-sheet" href="#sheet-view">К листу</a>
         <p v-if="!doc.text.trim()&&!doc.blocks.length" class="meta">Для экспорта добавьте на лист текст или рисунок.</p>
       </section>
-      <p v-if="pages.absent.length" class="warning" role="status">Нет начертаний для {{pages.absent.join(' ')}}.</p>
-      <p v-if="pages.issues.length" class="warning" role="status">{{pages.issues[0]}}</p>
       <p v-if="error" class="warning" role="alert">{{error}}</p>
     </aside>
   </div>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
-import {desktop,plotter,bridgeError,dismissedPlotterRun} from './desktop'
+import {desktop,plotter,bridgeError,silencePage,dismissedPlotterRun} from './desktop'
 const props=defineProps<{compact?:boolean;hideFinished?:boolean}>()
 const emit=defineEmits<{resume:[]}>()
 const s=plotter,observedRun=ref<number>()
@@ -9,10 +9,12 @@ const failed=computed(()=>!!bridgeError.value||s.value?.phase==='error')
 const finished=computed(()=>s.value?.phase==='print'&&!s.value.busy)
 const stopped=computed(()=>['stopped','previewStopped','parkStopped','liftStopped','contactStopped'].includes(s.value?.phase??''))
 const visible=computed(()=>!!bridgeError.value||(s.value&&dismissedPlotterRun.value!==s.value.run&&(
-  failed.value||s.value.busy||(finished.value&&!props.hideFinished&&(s.value.turnPage||!props.compact||observedRun.value===s.value.run))||(stopped.value&&observedRun.value===s.value.run))))
-function dismiss(){dismissedPlotterRun.value=s.value?.run;bridgeError.value=''}
+  failed.value||s.value.busy||(finished.value&&!props.hideFinished&&(s.value.jobDigest||!props.compact||observedRun.value===s.value.run))||(stopped.value&&observedRun.value===s.value.run))))
+function dismiss(){silencePage();dismissedPlotterRun.value=s.value?.run;bridgeError.value=''}
 const phases:Record<string,string>={connect:'Проверяем подключение',manual:'Плоттер выполняет команду',setup:'Сохраняем настройку',lift:'Проверяем подъём ручки',contact:'Проверяем касание бумаги',park:'Ручка едет в парковку вверху справа',preview:'Ручка едет к первому штриху',stopping:'Останавливаем плоттер'}
 const title=computed(()=>{
+  if(s.value?.phase==='print'&&s.value.paused)return 'На паузе · ручка поднята'
+  if(s.value?.phase==='print'&&s.value.pausePending)return 'Завершаем штрих и поднимаем ручку…'
   if(failed.value)return 'Проверьте плоттер'
   if(finished.value&&s.value?.turnPage)return 'Переверните лист'
   if(finished.value)return 'Страница '+s.value?.page+' готова'
@@ -24,33 +26,56 @@ const title=computed(()=>{
   if(s.value?.phase==='print')return s.value.returning?'Возврат в парковку':'Печать страницы '+s.value.page+' из '+s.value.pages
   return phases[s.value?.phase??'']??''
 })
+const pauseError=ref('')
+async function pause(){
+  if(!s.value)return
+  pauseError.value=''
+  try{await desktop?.SetPaused(s.value.run,!s.value.paused)}catch(e){pauseError.value=String(e)}
+}
+function duration(seconds:number){
+  return Math.floor(seconds/60)+' мин '+String(seconds%60).padStart(2,'0')+' с'
+}
+// Estimate only after multiple acknowledgements, not during approach or parking.
+const eta=computed(()=>{
+  const p=s.value
+  if(!p||!p.busy||!p.elapsedSeconds||p.returning||p.paused||p.pausePending||p.elapsedSeconds<5||p.sent<3||p.sent>=p.strokes)return ''
+  return duration(Math.ceil(p.elapsedSeconds*(p.strokes-p.sent)/p.sent))
+})
 async function stop(){try{await desktop?.Stop()}catch(e){bridgeError.value=String(e)}}
 </script>
 <template>
   <section v-if="visible" class="print-status" :class="{compact:props.compact,problem:failed}" aria-label="Состояние плоттера">
     <div class="status-heading"><strong role="status">{{title}}</strong>
+      <button v-if="s?.busy&&s.phase==='print'&&!s.returning" class="quiet" :disabled="s.pausePending" @click="pause">{{s.paused?'Продолжить':'Пауза'}}</button>
       <button v-if="s?.busy&&['park','preview','print','lift','contact','stopping'].includes(s.phase)" class="quiet stop-print" :disabled="s.phase==='stopping'" @click="stop">Остановить</button>
       <button v-else-if="compact&&!s?.busy" class="dismiss" aria-label="Скрыть сообщение плоттера" @click="dismiss">×</button>
     </div>
     <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="s.sent" :max="s.strokes" aria-label="Передано штрихов"/>
+    <template v-if="s?.busy&&s.phase==='print'">
+      <p v-if="s.paused">Продолжение со следующего штриха. Сохраните положение бумаги и ручки. Для замены ручки остановите печать и заново проверьте касание.</p>
+      <p v-else-if="!s.returning&&s.strokes">{{s.sent}} из {{s.strokes}} штрихов · {{eta?'Осталось примерно '+eta:'Уточняем время страницы…'}}</p>
+      <p v-if="pauseError" role="alert">{{pauseError}}</p>
+    </template>
+    <button v-if="finished&&s?.reminder" class="quiet" @click="silencePage">Выключить сигнал</button>
     <p v-if="failed||stopped" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
     <p v-if="s?.phase==='stopped'">Проверьте бумагу. Новый запуск начнётся с первого штриха страницы.</p>
     <template v-else-if="finished&&s?.turnPage">
       <p>Ручка в парковке. Перелистните один лист.<template v-if="s.face==='upright-right'"> Левая страница — на сетку, правая — на опору.</template><template v-else> Выровняйте новый разворот.</template><template v-if="compact"> Дальше страница {{s.page+1}}.</template></p>
     </template>
     <p v-else-if="finished&&!compact">Ручка поднята и вернулась в парковку.</p>
-    <button v-if="compact&&s&&((finished&&!s.singlePage&&s.page<s.pages)||(s.busy&&s.phase==='print'))" class="link-btn" @click="emit('resume')">Вернуться к печати</button>
+    <button v-if="compact&&s&&((finished&&s.jobDigest)||(s.busy&&s.phase==='print'))" class="link-btn" @click="emit('resume')">Вернуться к печати</button>
     <details v-if="!compact&&s?.page&&(finished||s.phase==='print')"><summary>Подробности задания</summary>
       <p>{{s.port==='SIM'?'Симулятор':'Порт '+s.port}} · Страница {{s.page}} из {{s.pages}}{{['upper','upright-right'].includes(s.face)?' · правая':['lower','upright-left'].includes(s.face)?' · левая':''}}</p>
       <p>Передано штрихов {{s.sent}} из {{s.strokes}}<template v-if="finished"> · X{{s.x}} Y{{s.y}} мм</template></p>
     </details>
+    <slot v-if="finished"/>
   </section>
 </template>
 <style scoped>
 .print-status{display:grid;gap:.5rem;padding:1rem;border-left:3px solid var(--accent);background:var(--board);border-radius:.5rem;color:var(--text)}
 .print-status.compact{max-width:36rem;margin:0 0 1rem;padding:.55rem .85rem}
 .print-status.problem{border-color:#cb7a4e}
-.status-heading{display:flex;align-items:center;justify-content:space-between;gap:1rem}
+.status-heading{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem}.status-heading strong{margin-right:auto}
 .print-status progress{width:100%;height:.45rem;accent-color:var(--accent)}
 .print-status p{margin:0;font-size:.88rem;line-height:1.4}.print-status details{font-size:.82rem;color:var(--muted)}
 .print-status summary{cursor:pointer;width:fit-content}.print-status details p{margin-top:.4rem}

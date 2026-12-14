@@ -16,6 +16,7 @@ import {useLocalOption} from '../data/local-option'
 import PrintAlignment from '../editor/PrintAlignment.vue'
 import FirstNotebookPage from '../editor/FirstNotebookPage.vue'
 import DesktopControls from './DesktopControls.vue'
+import {printSteps,usePrintSteps,type TableTab} from './print-steps'
 import PrintStatus from './PrintStatus.vue'
 import {desktop,plotter,jobDigest,dismissedPlotterRun} from './desktop'
 import NotebookPlacementGuide from './NotebookPlacementGuide.vue'
@@ -23,7 +24,7 @@ import NotebookPlacementGuide from './NotebookPlacementGuide.vue'
 const props=defineProps<{doc:LetterDocument;user:Records['user'];pages:DocumentPages;index:number;printing?:boolean;singlePage?:boolean}>()
 const emit=defineEmits<{close:[];history:[];turn:[index:number];started:[];rejected:[];requested:[job:string,speed:'standard'|'fast']}>()
 const modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>(),backToPrint=ref<HTMLButtonElement>(),ink=ref<SVGGElement>(),bounds=shallowRef<Rect>()
-const tab=ref<'sheet'|'trial'|'ruler'|'manual'|'guide'>(props.printing?'manual':'sheet')
+const tab=ref<TableTab>(props.printing?'manual':'sheet')
 const advanced=useLocalOption('plottery.advanced')
 watch(advanced,enabled=>{
   if(!enabled&&(tab.value==='trial'||tab.value==='ruler'))tab.value='sheet'
@@ -126,34 +127,14 @@ const placementSteps=computed(()=>{
 })
 const placementKey=computed(()=>JSON.stringify([props.index,placement.value,paperRect.value,pageDoc.value.spread,
   props.doc.notebookLayout,profile.value.edge,profile.value.depth]))
-const confirmedPlacement=ref('')
+const sameJob=ref(false)
+const {paperReady,printHeld,holdPrint,confirmPaper,nextPrintPage,selectedPrintStep,deviceReady,printStep,selectPrintStep}=
+  usePrintSteps(tab,()=>props.index,n=>emit('turn',n),placementKey,sameJob)
 const hasOffset=computed(()=>{
   if(!pageSide.value)return false
   const {x,y}=printOffset(props.doc,pageSide.value)
   return x!==0||y!==0
 })
-const paperReady=computed(()=>confirmedPlacement.value===placementKey.value)
-const printHeld=ref(false)
-let releasePrint:ReturnType<typeof setTimeout>
-// Physical confirmation and the start button can occupy the same pixels.
-function holdPrint(){
-  printHeld.value=true
-  clearTimeout(releasePrint)
-  releasePrint=setTimeout(()=>{printHeld.value=false},800)
-}
-function confirmPaper() {
-  if(plotter.value?.phase==='stopped')dismissedPlotterRun.value=plotter.value.run
-  holdPrint()
-  confirmedPlacement.value=placementKey.value
-  selectedPrintStep.value='print'
-}
-async function nextPrintPage() {
-  const next=props.index+1
-  holdPrint()
-  emit('turn',next)
-  await nextTick()
-  if(props.index===next)confirmPaper()
-}
 function finishPlacementGuide(){
   confirmPaper()
   tab.value='manual'
@@ -308,7 +289,6 @@ watchEffect(()=>{
   if(!dialogReady.value||!props.printing||tab.value!=='manual'||!ink.value||!bounds.value||!sheetReady.value)return
   try{preparedJob.value=currentJob(props.singlePage)}catch(e){jobError.value=e instanceof Error?e.message:String(e)}
 },{flush:'post'})
-const sameJob=ref(false)
 watch([preparedJob,()=>plotter.value?.jobDigest,plotterBusy],async([job,expected,busy],_,onCleanup)=>{
   sameJob.value=false
   let current=true
@@ -320,39 +300,7 @@ watch([preparedJob,()=>plotter.value?.jobDigest,plotterBusy],async([job,expected
     if(current)sameJob.value=digest===expected
   }catch{ /* The next start check reports invalid geometry. */ }
 },{immediate:true,flush:'post'})
-const printSteps=[{id:'device',label:'Плоттер'},{id:'paper',label:'Укладка бумаги'},{id:'print',label:'Печать'}] as const
-type PrintStep=typeof printSteps[number]['id']
-const selectedPrintStep=ref<PrintStep>()
-const deviceReady=computed(()=>!!(plotter.value?.port&&plotter.value.bound&&plotter.value.liftReady))
-const printStep=computed(()=>{
-  if(tab.value==='guide')return 'paper'
-  if(selectedPrintStep.value)return selectedPrintStep.value
-  if(!deviceReady.value)return 'device'
-  if(paperReady.value||(sameJob.value&&plotter.value?.phase==='print')||
-    (plotterBusy.value&&plotter.value?.page===props.index+1&&['print','stopping'].includes(plotter.value.phase)))return 'print'
-  return 'paper'
-})
 const showPaperTop=computed(()=>tab.value==='guide'||(printWizard.value&&tab.value==='manual'&&printStep.value==='paper'))
-const focusedStepHeading=ref<HTMLElement>()
-watch(()=>plotter.value?.phase,phase=>{
-  if(phase==='stopped'||phase==='error'){
-    confirmedPlacement.value=''
-    selectedPrintStep.value=undefined
-  }
-})
-watch(deviceReady,ready=>{
-  if(!ready)confirmedPlacement.value=''
-  if(ready&&selectedPrintStep.value==='device')selectedPrintStep.value=undefined
-})
-async function selectPrintStep(step:PrintStep,focusPanel=false){
-  if(plotterBusy.value)return
-  selectedPrintStep.value=step
-  tab.value='manual'
-  if(focusPanel){
-    await nextTick()
-    focusedStepHeading.value?.querySelector<HTMLElement>('h3')?.focus({preventScroll:true})
-  }
-}
 const marker=computed(()=>{
   if(settingReference.value||calibratingPen.value)return
   if(!props.printing||tab.value!=='manual')return start.value
@@ -462,14 +410,15 @@ watch(tab,async()=>{
   target?.focus({preventScroll:true})
 })
 onMounted(async()=>{modal.value!.showModal();dialogReady.value=true;await nextTick();if(ink.value) bounds.value=inkBounds(ink.value)})
-onBeforeUnmount(()=>{stop();clearTimeout(releasePrint)})
+onBeforeUnmount(stop)
 const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'Снизу',none:'Зажим снят'}
 </script>
 <template><dialog ref="modal" class="bed-dialog" :class="{'print-wizard':printWizard}" aria-labelledby="bed-title" @cancel.prevent="emit('close')">
   <header class="welcome-head"><div><h2 ref="heading" id="bed-title" tabindex="-1">{{printing?'Печать на плоттере':'Стол плоттера'}}</h2>
     <p v-if="printing" class="print-document">{{doc.title||'Без названия'}}<template v-if="tab!=='manual'||pages.count===1"> · Страница {{index+1}} из {{pages.count}}<template v-if="printWizard&&pageSide"> · {{pageHeading.toLowerCase()}}</template></template></p>
   </div>
-  <div class="mode-switch" role="group" aria-label="Режим настроек">
+  <button v-if="printing&&plotterBusy" class="quiet" @click="emit('close')">Свернуть мастер</button>
+  <div v-else class="mode-switch" role="group" aria-label="Режим настроек">
     <button :aria-pressed="!advanced" @click="advanced=false">Обычный</button>
     <button :aria-pressed="advanced" @click="advanced=true">Расширенный</button>
   </div>
@@ -672,7 +621,8 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
     </section>
   </div>
   <footer v-if="printing&&tab==='manual'" class="bed-footer">
-    <details class="paper-tools" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open">
+    <button v-if="doc.format!=='notebook'&&!hasPlacementGuide" class="link-btn" :disabled="plotterBusy" @click="tab='sheet'">Настройки стола</button>
+    <details v-else class="paper-tools" :open="editingFirst" @toggle="editingFirst=($event.target as HTMLDetailsElement).open">
       <summary>Бумага и стол</summary>
       <fieldset v-if="doc.format==='notebook'" :disabled="plotterBusy"><FirstNotebookPage :doc="doc" :bed="user.bed" @change="emit('turn',0);editingFirst=false"/></fieldset>
       <div class="tools-links">

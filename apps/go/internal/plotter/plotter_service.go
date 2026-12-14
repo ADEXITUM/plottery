@@ -11,37 +11,45 @@ import (
 )
 
 type Status struct {
-	Port         string  `json:"port"`
-	Phase        string  `json:"phase"`
-	Message      string  `json:"message"`
-	Busy         bool    `json:"busy"`
-	Bound        bool    `json:"bound"`
-	Down         bool    `json:"down"`
-	Run          uint64  `json:"run"`
-	Simulated    bool    `json:"simulated"`
-	OperationLog string  `json:"operationLog"`
-	Returning    bool    `json:"returning"`
-	TurnPage     bool    `json:"turnPage"`
-	Checked      bool    `json:"checked"`
-	LiftReady    bool    `json:"liftReady"`
-	LiftTrial    float64 `json:"liftTrial"`
-	JobDigest    string  `json:"jobDigest"`
-	X            float64 `json:"x"`
-	Y            float64 `json:"y"`
-	Page         int     `json:"page"`
-	Pages        int     `json:"pages"`
-	SinglePage   bool    `json:"singlePage"`
-	Face         string  `json:"face"`
-	Sent         int     `json:"sent"`
-	Strokes      int     `json:"strokes"`
+	Port           string  `json:"port"`
+	Phase          string  `json:"phase"`
+	Message        string  `json:"message"`
+	Busy           bool    `json:"busy"`
+	Bound          bool    `json:"bound"`
+	Down           bool    `json:"down"`
+	Run            uint64  `json:"run"`
+	Simulated      bool    `json:"simulated"`
+	OperationLog   string  `json:"operationLog"`
+	Returning      bool    `json:"returning"`
+	TurnPage       bool    `json:"turnPage"`
+	Checked        bool    `json:"checked"`
+	LiftReady      bool    `json:"liftReady"`
+	LiftTrial      float64 `json:"liftTrial"`
+	JobDigest      string  `json:"jobDigest"`
+	X              float64 `json:"x"`
+	Y              float64 `json:"y"`
+	Page           int     `json:"page"`
+	Pages          int     `json:"pages"`
+	SinglePage     bool    `json:"singlePage"`
+	Face           string  `json:"face"`
+	PausePending   bool    `json:"pausePending"`
+	Paused         bool    `json:"paused"`
+	ElapsedSeconds int     `json:"elapsedSeconds"`
+	Reminder       bool    `json:"reminder"`
+	Sent           int     `json:"sent"`
+	Strokes        int     `json:"strokes"`
 }
 
 type Service struct {
-	mu      sync.Mutex // status and operation lifetime, never held during serial I/O
-	state   Status
-	cancel  context.CancelFunc
-	done    chan struct{}
-	closing bool
+	mu             sync.Mutex // status and operation lifetime, never held during serial I/O
+	state          Status
+	cancel         context.CancelFunc
+	done           chan struct{}
+	closing        bool
+	resume         chan struct{}
+	started        time.Time
+	pausedAt       time.Time
+	reminderCancel chan struct{}
 
 	wire           sync.Mutex // sole owner of the serial protocol, including idle polling
 	port           io.ReadWriteCloser
@@ -65,7 +73,15 @@ func NewService(notifyPageTurn func()) *Service {
 func (d *Service) Status() Status {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return d.state
+	s := d.state
+	if !d.started.IsZero() {
+		end := time.Now()
+		if !d.pausedAt.IsZero() {
+			end = d.pausedAt
+		}
+		s.ElapsedSeconds = int(end.Sub(d.started) / time.Second)
+	}
+	return s
 }
 
 func (d *Service) release() {
@@ -98,7 +114,13 @@ func (d *Service) start(phase string, work func(context.Context) (string, error)
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	d.cancel, d.done = cancel, make(chan struct{})
+	d.silenceLocked()
 	d.state.Run++
+	d.state.ElapsedSeconds = 0
+	if phase == "print" {
+		d.state.Sent, d.state.Strokes = 0, 0
+		d.started = time.Now()
+	}
 	d.state.Phase, d.state.Message, d.state.Busy = phase, "", true
 	d.state.Returning = false
 	d.state.TurnPage = false
@@ -140,12 +162,22 @@ func (d *Service) finishLocked(message string, err error) {
 	if d.panel != nil {
 		d.panel.s.ctx = context.Background()
 	}
+	if !d.started.IsZero() {
+		end := time.Now()
+		if !d.pausedAt.IsZero() {
+			end = d.pausedAt
+		}
+		d.state.ElapsedSeconds = int(end.Sub(d.started) / time.Second)
+		d.started, d.pausedAt = time.Time{}, time.Time{}
+	}
+	d.state.PausePending, d.state.Paused = false, false
+	d.resume = nil
 	d.state.Busy, d.state.Returning, d.state.Message = false, false, message
 	d.state.TurnPage = d.state.Phase == "print" && d.panel != nil && d.panel.job.NeedsPageTurn()
 	d.logLocked(message)
 	d.publishPosition()
-	if d.state.TurnPage && d.notifyPageTurn != nil {
-		go d.notifyPageTurn()
+	if d.state.Phase == "print" && d.notifyPageTurn != nil {
+		d.startReminderLocked()
 	}
 
 	d.cancel()

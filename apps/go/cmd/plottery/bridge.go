@@ -50,7 +50,9 @@ func (app *Desktop) CheckStart(job string) error { return app.driver.CheckStart(
 func (app *Desktop) PrintPageAtSpeed(job, speed string) error {
 	return app.driver.PrintPage(job, speed)
 }
-func (app *Desktop) Stop() { app.driver.StopMotion() }
+func (app *Desktop) SetPaused(run uint64, pause bool) error { return app.driver.SetPaused(run, pause) }
+func (app *Desktop) AcknowledgePage(run uint64)             { app.driver.AcknowledgePage(run) }
+func (app *Desktop) Stop()                                  { app.driver.StopMotion() }
 
 func (app *Desktop) SaveFile(name, encoded string) (bool, error) {
 	data, err := base64.StdEncoding.DecodeString(encoded)

@@ -10,6 +10,9 @@ declare global {interface Window {
 export const desktop=window.go?.main?.Desktop
 export const plotter=shallowRef<PlotterStatus>()
 export const bridgeError=shallowRef('')
+export function silencePage(){
+  if(plotter.value?.reminder)void desktop?.AcknowledgePage(plotter.value.run).catch(e=>{bridgeError.value=String(e)})
+}
 export const dismissedPlotterRun=shallowRef<number>()
 
 // Go hashes the UTF-8 bytes of the request, including field order and whitespace.

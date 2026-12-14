@@ -17,7 +17,13 @@ const touchFeed = 200
 
 // Refill the RX window on each acknowledgement. Never wait for Idle with
 // the pen down. G4 P0 synchronizes the planner only after the raised return.
-func (s *sheetSession) stream(path motion.Path, progress func(int)) (err error) {
+func (s *sheetSession) stream(path motion.Path, progress func(int)) error {
+	return s.streamSection(path, progress, nil)
+}
+
+// Only cut the feed immediately after a queued lift. The same synchronization
+// and position checks apply to a pause as to the end of the complete path.
+func (s *sheetSession) streamSection(path motion.Path, progress func(int), cut func(int) bool) (err error) {
 	if len(path.Blocks) == 0 {
 		return s.ctx.Err()
 	}
@@ -50,6 +56,10 @@ func (s *sheetSession) stream(path motion.Path, progress func(int)) (err error) 
 			}
 			used += len(blocks[next].Line)
 			next++
+			if cut != nil && next < len(path.Blocks) && blocks[next-1].Stroke > 0 && cut(next) {
+				path.Last = blocks[next-1].Target
+				blocks = append(blocks[:next:next], motion.Block{Line: "G4 P0\n", Target: path.Last})
+			}
 		}
 		now := time.Now()
 		if now.Sub(lastProgress) > 4*time.Second {

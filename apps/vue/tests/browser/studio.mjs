@@ -16,8 +16,12 @@ function stubDesktop(){
   }
   window.runtime={EventsOn(name,fn){listeners.set(name,fn);return ()=>listeners.delete(name)}}
   window.pagesSent=[]
+  window.useCalibratedStub=()=>publish({run:1,phase:'connect',port:'test-only',bound:true,simulated:false,liftReady:true})
+  window.contactActions=[]
+  window.writing=()=>{window.startWritingInstead=true}
+
   window.finishParking=()=>publish({
-    busy:false,returning:false,turnPage:!status.singlePage&&status.face==='upper'&&status.page<status.pages,
+    busy:false,returning:false,reminder:true,sent:status.strokes,turnPage:!status.singlePage&&status.face==='upper'&&status.page<status.pages,
   })
   window.go={main:{Desktop:{
     Ports:async()=>[],SavedPlotterPorts:async()=>[],TakeBrowserPrint:async()=>'',
@@ -26,14 +30,28 @@ function stubDesktop(){
       if(port!=='SIM')throw Error('Only SIM is available')
       publish({run:1,phase:'connect',port,bound:true,simulated:true,liftReady:true})
     },
+    PaperContact:async()=>3,
+    async ProbePaperContact(probe,value){
+      if(!JSON.parse(probe))throw Error('Empty contact probe')
+      window.contactActions.push(['probe',value])
+      publish({run:status.run+1,phase:'contact',message:'Пробный кружок готов'})
+    },
+    async SavePaperContact(port,face,value){
+      window.contactActions.push(['save',port,value])
+      publish({run:status.run+1,phase:'setup'})
+    },
     async PrintPageAtSpeed(job){
       const {face,page,strokes}=JSON.parse(job)
       const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(job))
       const jobDigest=Array.from(new Uint8Array(hash),v=>v.toString(16).padStart(2,'0')).join('')
       window.pagesSent.push([page.number,face])
-      publish({run:status.run+1,phase:'print',busy:true,returning:true,face,page:page.number,
-        pages:page.total,singlePage:!!page.single,strokes:strokes.length,sent:strokes.length,turnPage:false,jobDigest})
+      publish({run:status.run+1,phase:'print',busy:true,returning:!window.startWritingInstead,face,page:page.number,elapsedSeconds:9,
+        pages:page.total,singlePage:!!page.single,strokes:strokes.length,sent:window.startWritingInstead?3:strokes.length,turnPage:false,jobDigest})
     },
+    async SetPaused(run,paused){
+      if(status.run===run&&status.busy)publish({paused})
+    },
+    async AcknowledgePage(run){if(status.run===run)publish({reminder:false})},
     async Stop(){publish({phase:'stopped',busy:false,returning:false,message:'Очередь печати очищена.'})},
   }}}
 }
@@ -116,7 +134,7 @@ async function backupAfterFailure(storage){
   },storage)
   const text='Текст для восстановления'
   await page.keyboard.insertText(text)
-  await page.getByText('Проверьте сохранение',{exact:true}).waitFor()
+  await page.locator('.save-alert').waitFor()
   const [download]=await Promise.all([page.waitForEvent('download'),click('Скачать копию')])
   const file=await readFile(await download.path())
   const original=JSON.parse(file).records.document
@@ -124,11 +142,11 @@ async function backupAfterFailure(storage){
   await page.locator('.save-alert[aria-busy="false"]').waitFor()
   // Reload clears the injected failure. Neither stale store may overwrite the other.
   await page.reload()
-  await page.getByText('Сохранено',{exact:true}).waitFor()
+  await page.locator('#phrase').waitFor({state:'attached'})
   assert.equal(await page.locator('#phrase').inputValue(),text)
   assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('plottery.v1.document.current-letter')).value.id),original.id)
   await page.reload()
-  await page.getByText('Сохранено',{exact:true}).waitFor()
+  await page.locator('#phrase').waitFor({state:'attached'})
   assert.equal(await page.locator('#phrase').inputValue(),text)
   const fresh=await createPage(false)
   await fresh.click('Импортировать')
@@ -275,6 +293,9 @@ async function printing(){
   assert.deepEqual(await sent(),[[1,'lower'],[2,'upper']])
   await click('История печати')
   await button('Открыть копию').nth(1).waitFor()
+  await click('Вернуться к печати')
+  await button('Лист перевёрнут · к странице 3').waitFor()
+  await click('История печати')
   await button('Открыть копию').first().click()
   await page.getByLabel('Номер страницы').waitFor()
   assert.equal(await page.getByLabel('Номер страницы').inputValue(),'2')
@@ -290,6 +311,87 @@ async function printing(){
   assert.equal(await page.getByText('Переверните лист',{exact:true}).count(),0)
   assert.deepEqual(await sent(),[[1,'lower'],[2,'upper'],[2,'upper']])
   await click('Готово')
+  await page.close()
+}
+async function changePen(){
+  const {page,click,button}=await createPage(true)
+  await button('К печати примера').waitFor()
+  await page.evaluate(()=>window.useCalibratedStub())
+  await click('К печати примера')
+  await click('Бумага уложена · к печати')
+  await click('Сменить ручку · проверить касание')
+  const depth=page.getByLabel('Ход до касания, мм')
+  assert.equal(await depth.inputValue(),'3')
+  await depth.fill('2.5')
+  assert.equal(await button('Напечатать страницу 1').count(),0)
+  await click('Проверить касание')
+  await page.getByText('Пробный кружок готов',{exact:true}).first().waitFor()
+  await click('Сохранить касание')
+  await button('Подвести к началу без касания').waitFor()
+  assert.deepEqual(await page.evaluate(()=>window.contactActions),[['probe',2.5],['save','test-only',2.5]])
+  assert.deepEqual(await page.evaluate(()=>window.pagesSent),[])
+  await page.close()
+}
+async function editDuringPrint(){
+  const {page,button,click}=await createPage(true)
+  await click('Начать с чистого листа')
+  await page.locator('#phrase:focus').waitFor()
+  await page.keyboard.insertText(Array(115).fill('Строка для печати').join('\n'))
+  await click('Печать')
+  await click('Весь документ с начала')
+  await click('Симулятор')
+  await click('Подключить симулятор')
+  await click('Бумага уложена · к печати')
+  assert.ok(await page.getByLabel('Печатать со страницы').locator('option').count()>=3)
+  await page.evaluate(()=>window.writing())
+  await click('Напечатать страницу 1')
+  await page.getByText(/Осталось примерно/).waitFor()
+  await click('Пауза')
+  await page.getByText('На паузе · ручка поднята').waitFor()
+  await page.keyboard.press('Escape')
+  await click('Продолжить')
+  await click('Дальше на страницу')
+  assert.equal(await page.getByLabel('Номер страницы',{exact:true}).inputValue(),'2')
+  const input=page.locator('#phrase')
+  await input.focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText('Исправлено')
+  assert.match(await input.inputValue(),/Исправлено$/)
+  await page.evaluate(()=>window.finishParking())
+  await click('Выключить сигнал')
+  await button('Открыть исправленную версию для печати').waitFor()
+  await click('Вернуться к печати')
+  await click('Бумага уложена · к странице 2')
+  await click('Напечатать страницу 2')
+  await click('Свернуть мастер')
+  await page.evaluate(()=>window.finishParking())
+  await click('Открыть исправленную версию для печати')
+  assert.equal(await page.getByLabel('Печатать со страницы').inputValue(),'2')
+  await button('Бумага уложена · к печати').waitFor()
+  assert.equal((await page.evaluate(()=>window.pagesSent)).length,2)
+  await page.keyboard.press('Escape')
+  assert.match(await input.inputValue(),/Исправлено$/)
+  await page.close()
+}
+async function lecture(){
+  const {page,click,button}=await createPage(false)
+  await click('Начать с чистого листа')
+  await page.locator('#phrase:focus').waitFor()
+  const text='# Лекция\n- **Мышцы**\n```mermaid\nflowchart TD\nA[Плечо] --> B[Кисть]\n```\nГрафик\n```graph\n1;2\n2;3\n```\nДробь\n```fraction\nx\n2\n```'
+  await page.evaluate(value=>{
+    const data=new DataTransfer()
+    data.setData('text/plain',value)
+    document.querySelector('#phrase').dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}))
+  },text)
+  await page.locator('.block-hit').nth(2).waitFor({state:'attached'})
+  assert.equal(await page.locator('#phrase').inputValue(),'Лекция\n• Мышцы\nГрафик\nДробь')
+  assert.equal(await page.locator('.output-error').count(),0)
+  await click('Отменить правку')
+  assert.equal(await page.locator('.block-hit').count(),0)
+  await page.locator('#phrase').focus()
+  await page.keyboard.insertText('Нет 🚀')
+  await page.locator('.output-error').waitFor()
+  assert.ok(await button('Печать на плоттере').isDisabled())
   await page.close()
 }
 async function stopping(){
@@ -320,6 +422,9 @@ async function stopping(){
   await page.close()
 }
 try{
+  await changePen()
+  await lecture()
+  await editDuringPrint()
   await preferences()
   await backupAfterFailure('draft')
   await backupAfterFailure('library')

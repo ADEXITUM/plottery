@@ -3,6 +3,7 @@ import {computed,nextTick,onMounted,onUnmounted,ref,watch} from 'vue'
 import {desktop,plotter,acceptStatus,dismissedPlotterRun,type PlotterPort} from './desktop'
 import type {BedProfile} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
+import {silencePage} from './desktop'
 import PrintStatus from './PrintStatus.vue'
 import Icon from '../components/Icon.vue'
 const props=defineProps<{advanced:boolean;singlePage?:boolean;makeJob:()=>string;contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:DocumentPages;
@@ -114,6 +115,7 @@ function manual(action:'bind'|'close'|'forget'){
   return run(()=>api.Manual(JSON.stringify({action})))
 }
 function nextPage(){
+  silencePage()
   dismissedPlotterRun.value=plotter.value?.run
   emit('next')
 }
@@ -213,8 +215,8 @@ function preventHeldActivation(event:KeyboardEvent){
       <template v-else-if="finished">
         <p v-if="hasNext&&!plotter.turnPage">{{face==='upright-left'?'Правая страница — на сетку, левая — на опору.':face==='lower'?'Оставьте разворот на месте.':side?'Уложите следующую страницу по схеме.':'Положите следующий лист на стол.'}}</p>
         <button v-if="hasNext" class="primary" @click="nextPage">{{nextLabel}}</button>
-        <button v-else class="primary" @click="emit('done')">Готово</button>
-        <button class="text-action" @click="emit('holdPrint');repeat=true">Напечатать ещё раз</button>
+        <button v-else class="primary" @click="silencePage();dismissedPlotterRun=plotter.run;emit('done')">Готово</button>
+        <button class="text-action" @click="silencePage();emit('holdPrint');repeat=true">Напечатать ещё раз</button>
         <button class="text-action" @click="emit('history')">История печати</button>
       </template>
       <template v-else-if="!ready">
@@ -229,11 +231,12 @@ function preventHeldActivation(event:KeyboardEvent){
       <p v-else-if="waitingContact" role="status">Проверяем сохранённое касание…</p>
       <h3 v-else-if="needsContact" tabindex="-1">Касание бумаги</h3>
       <template v-else>
-        <h3 tabindex="-1">Готово к печати</h3>
-        <div class="print-actions">
+        <h3 tabindex="-1">{{showContact?'Замена ручки и проба':'Готово к печати'}}</h3>
+        <button v-if="canSetContact" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Сменить ручку · проверить касание'}}</button>
+        <div v-if="!showContact" class="print-actions">
           <button class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
           <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>
-          <button v-else class="text-action" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="run(()=>api.CheckStart(makeJob()))">Показать первый штрих</button>
+          <button v-else class="text-action" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="run(()=>api.CheckStart(makeJob()))">Подвести к началу без касания</button>
         </div>
         <details class="speed-options">
           <summary>Скорость · {{printSpeed==='fast'?'быстрая':'обычная'}}</summary>
@@ -244,7 +247,7 @@ function preventHeldActivation(event:KeyboardEvent){
       </template>
     </div>
     <form v-if="showContact&&!plotter?.busy" class="contact-form" @submit.prevent="saveContact">
-      <p>{{paperLabel}}. Измерьте просвет от исходной поднятой высоты до бумаги.</p>
+      <p>{{paperLabel}}. Измерьте зазор от поднятого кончика до бумаги. После замены ручки проверьте новое значение, прежде чем печатать.</p>
       <label class="field">Ход до касания, мм<input v-model.number="contact" type="number" min=".1" max="10" step=".1" :disabled="busy" @input="contactNote='';probeRun=undefined"></label>
       <p v-if="probePlaced">На бумаге у метки на схеме останется кружок диаметром 2 мм.</p>
       <p v-else-if="!paperReady||step!=='print'">Для пробы подтвердите укладку бумаги и перейдите к печати.</p>
@@ -261,7 +264,7 @@ function preventHeldActivation(event:KeyboardEvent){
       <div class="device-menu">
         <button v-if="plotter.bound&&(advanced||plotter.checked||plotter.down||plotter.phase==='stopped')" class="menu-action" :disabled="busy||!liftReady" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
         <button v-if="plotter.bound&&!plotter.simulated" class="menu-action" :disabled="busy" @click="manual('forget')">Каретку сдвинули вручную</button>
-        <button v-if="canSetContact&&!finished" class="menu-action" :disabled="busy" @click="contactOpen=!contactOpen">Настроить касание бумаги</button>
+        <button v-if="canSetContact&&!finished&&step!=='print'" class="menu-action" :disabled="busy" @click="contactOpen=!contactOpen">Настроить касание бумаги</button>
         <button class="menu-action" :disabled="busy" @click="manual('close')">Отключить</button>
       </div>
     </details>

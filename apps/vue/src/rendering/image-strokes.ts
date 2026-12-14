@@ -17,6 +17,52 @@ export function routeImageStrokes(lines:PenPoint[][]):PenPoint[][] {
   const cached=cachedRoutes.get(lines)
   if(cached)return cached
   if(lines.length<2||lines.length>1200)return lines
+  const trails=connectedTrails(lines)
+  // Choose the nearest available end at every pen lift. Reverse only entire
+  // trails, preserving their geometry and the rules for other document blocks.
+  let head:PenPoint=[0,0]
+  const route:PenPoint[][]=[]
+  const distance=([x,y]:PenPoint)=>(x-head[0])**2+(y-head[1])**2
+  while(trails.length){
+    let at=0,flip=false,best=Infinity
+    for(const [i,line] of trails.entries()){
+      const start=distance(line[0]),end=distance(line[line.length-1])
+      const next=Math.min(start,end)
+      if(next<best){at=i;flip=end<start;best=next}
+    }
+    const [line]=trails.splice(at,1)
+    const forward=flip?line.slice().reverse():line
+    route.push(forward);head=forward[forward.length-1]
+  }
+  cachedRoutes.set(lines,route)
+  cachedRoutes.set(route,route)
+  return route
+}
+
+// Optional visible connectors between consecutive trails of the nearest-end
+// route. Bound the new trail length so a pause still reaches a lift soon.
+export function joinNearby(lines:PenPoint[][],gap:number,protectedLine:(line:PenPoint[])=>boolean=()=>false){
+  if(!(gap>0))return lines
+  const result:PenPoint[][]=[]
+  let length=0,previousProtected=false
+  for(const line of lines){
+    const previous=result.at(-1),end=previous?.at(-1),start=line[0]
+    const distance=end?Math.hypot(end[0]-start[0],end[1]-start[1]):Infinity
+    const size=strokeLength(line),keep=protectedLine(line)
+    if(previous&&!keep&&!previousProtected&&distance<=gap&&length+distance+size<=1600){
+      for(const point of line)previous.push(point)
+      length+=distance+size
+    }else{
+      result.push(line.slice())
+      length=size
+    }
+    previousProtected=keep
+  }
+  return result
+}
+
+// Exact connections first, before the dense-image budget discards short edges.
+export function connectedTrails(lines:PenPoint[][]){
   const indices=new Map<string,number>(),adjacent:number[][]=[],segments:Segment[]=[]
   function vertex(p:PenPoint) {
     const key=p.join(','),index=indices.get(key)
@@ -62,23 +108,5 @@ export function routeImageStrokes(lines:PenPoint[][]):PenPoint[][] {
   visit(hub)
   for(let i=0;i<hub;i++)if(adjacent[i].length)visit(i)
 
-  // Choose the nearest available end at every pen lift. Reverse only entire
-  // trails, preserving their geometry and the rules for other document blocks.
-  let head:PenPoint=[0,0]
-  const route:PenPoint[][]=[]
-  const distance=([x,y]:PenPoint)=>(x-head[0])**2+(y-head[1])**2
-  while(trails.length){
-    let at=0,flip=false,best=Infinity
-    for(const [i,line] of trails.entries()){
-      const start=distance(line[0]),end=distance(line[line.length-1])
-      const next=Math.min(start,end)
-      if(next<best){at=i;flip=end<start;best=next}
-    }
-    const [line]=trails.splice(at,1)
-    const forward=flip?line.slice().reverse():line
-    route.push(forward);head=forward[forward.length-1]
-  }
-  cachedRoutes.set(lines,route)
-  cachedRoutes.set(route,route)
-  return route
+  return trails
 }

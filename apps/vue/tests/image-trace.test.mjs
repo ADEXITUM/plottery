@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {traceImage,initialThreshold} from '../src/editor/image/trace.ts'
 import {cropBetween,preparePhoto,silhouette} from '../src/editor/image/photo.ts'
-import {routeImageStrokes} from '../src/rendering/image-strokes.ts'
+import {routeImageStrokes,joinNearby} from '../src/rendering/image-strokes.ts'
 
 function image(width,height,ink) {
   const gray=Uint8Array.from({length:width*height},(_,i)=>ink(i%width,Math.floor(i/width))?30:245)
@@ -134,4 +134,23 @@ test('image routing joins exact endpoints, preserves edges and visits nearby tra
   assert.equal(route.length,4)
   assert.ok(route[0][0][0]<10)
   assert.deepEqual(route.at(-1),original[0])
+})
+
+test('optional gap connectors respect labels, distance and the maximum new stroke length',()=>{
+  const routes=[[[0,0],[2,2]],[[4,2],[6,2]],[[8,2],[9,2]],[[22,2],[25,2]]]
+  const original=structuredClone(routes)
+  assert.equal(joinNearby(routes,0).length,4)
+  assert.equal(joinNearby(routes,2).length,2)
+  assert.equal(joinNearby(routes,2,line=>line===routes[1]).length,4)
+  assert.deepEqual(joinNearby(routes,2).flat(),original.flat())
+  assert.deepEqual(routes,original)
+  assert.equal(joinNearby([[[0,0],[900,0]],[[899,1],[0,1]]],3).length,2)
+})
+test('a label retains its dot even under speck removal',()=>{
+  const src=image(32,14,(x,y)=>y===6&&(x===1||x>=9))
+  const preserve=new Uint8Array(src.gray.length)
+  preserve[6*src.width+1]=1
+  const opts={threshold:100,clean:true,simplifyDense:true,smooth:true}
+  assert.equal(traceImage(src,opts).drawing.strokes.length,1)
+  assert.equal(traceImage(src,{...opts,preserve}).drawing.strokes.length,2)
 })

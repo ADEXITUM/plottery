@@ -3,7 +3,7 @@ import type {MathBlock} from '../data/model'
 import {element,path,word,label,invalid,type BlockDrawing} from './block-drawing'
 
 type Point=[number,number]
-function parsePoints(source:string):Point[]|undefined {
+export function parsePoints(source:string):Point[]|undefined {
   const points:Point[]=[]
   for(const row of source.trim().split(/\r?\n/)) {
     if(!row.trim()) continue

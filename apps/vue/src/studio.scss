@@ -309,3 +309,10 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
   .working-details .meta {font-size:.75rem}
   .sheet-navigation {font-size:.77rem}
 }
+
+.sheet-navigation.bottom-navigation {position:static;border-radius:0 0 12px 12px}
+.status-strip:has(.print-status) {position:fixed;right:14px;bottom:14px;width:min(410px,calc(100vw - 28px));z-index:20}
+.status-strip .print-status.compact {margin:0;border:1px solid var(--accent);background:var(--surface);border-radius:14px;box-shadow:0 8px 32px #0b203c38;max-height:45dvh;overflow:auto;padding:14px}
+body:has(.status-strip .print-status) main {padding-bottom:220px}
+.output-error {color:#981c30;background:#fff0f1;border:1px solid #da5362;border-radius:10px;padding:12px 16px;margin:0 0 14px;font-size:.9rem}
+:root[data-theme=tide] .output-error {color:#ffc4c9;background:#451924;border-color:#ed626e}

@@ -417,3 +417,15 @@ test('saved pen movements retain pen lifts and combine with library letters',()=
   assert.deepEqual(PocherkPen.writer(text,{...profile,handwritten:forms}).absent,['а','м'])
   assert.deepEqual(PocherkPen.writer(text,profile).absent,['★'])
 })
+
+test('lecture formats create anchored blocks and reject unsupported or incomplete input',async()=>{
+  const {parseLecture,lecturePrompt}=await vite.ssrLoadModule('/src/editor/lecture.ts')
+  const parsed=parseLecture('# Начало\n\n- Один\n```mermaid\nflowchart LR\nA[Вход] --> B[Выход]\n```\n```fraction\na\nb\n```')
+  assert.equal(parsed.text,'Начало\n\n• Один')
+  assert.deepEqual(parsed.blocks.map(b=>[b.kind,b.after]),[['diagram',2],['fraction',2]])
+  assert.equal(parsed.blocks[0].nodes[1].label,'Выход')
+  assert.equal(parseLecture(lecturePrompt()).blocks.length,3)
+  assert.throws(()=>parseLecture('```mermaid\nflowchart TD\nA --> B --> A\n```'),/циклов/)
+  assert.throws(()=>parseLecture('```graph\n0; 1\n2; nope\n```'),/графика/)
+  assert.throws(()=>parseLecture('```fraction\nx\ny'),/Закройте/)
+})

@@ -24,7 +24,7 @@ export function usePrintArchive() {
     attempt.value=undefined
     void store.saveEntry('prints',{
       id:crypto.randomUUID(),updatedAt:new Date().toISOString(),records:started.records,
-      page:status.page,pages:status.pages,simulated:status.simulated,digest:started.digest,speed:started.speed,
+      page:status.page,pages:status.pages,elapsedSeconds:status.elapsedSeconds,simulated:status.simulated,digest:started.digest,speed:started.speed,
     }).catch(()=>{store.saveError='Печать завершилась. Запись в историю сохранить не удалось.'})
   },{flush:'sync'})
   return track

@@ -27,6 +27,10 @@ export interface PlotterStatus {
   pages: number
   singlePage: boolean
   face: string
+  pausePending: boolean
+  paused: boolean
+  elapsedSeconds: number
+  reminder: boolean
   sent: number
   strokes: number
 }
@@ -36,6 +40,7 @@ export interface ClipboardImage {
   data: string
 }
 export interface Desktop {
+  AcknowledgePage(run: number): Promise<void>
   CheckStart(job: string): Promise<void>
   ClipboardImage(): Promise<ClipboardImage | null>
   Connect(port: string, settingsPort: string): Promise<void>
@@ -50,6 +55,7 @@ export interface Desktop {
   SavePaperContact(port: string, face: string, distance: number): Promise<void>
   SavePenLift(lift: number): Promise<void>
   SavedPlotterPorts(): Promise<string[]>
+  SetPaused(run: number, pause: boolean): Promise<void>
   Status(): Promise<PlotterStatus>
   Stop(): Promise<void>
   TakeBrowserPrint(): Promise<string>

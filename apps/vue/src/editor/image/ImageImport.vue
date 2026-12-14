@@ -12,6 +12,8 @@ const props=defineProps<{initialFile?:File}>()
 const dialog=ref<HTMLDialogElement>(),original=ref<SVGSVGElement>()
 const source=shallowRef<Awaited<ReturnType<typeof readDrawing>>>(),drawing=shallowRef<TracedDrawing>()
 const filename=ref(''),threshold=ref(160),details=ref(42),clean=ref(true),shade=ref(false),invert=ref(false),fast=ref(false)
+const detail=ref(false),smooth=ref(false),gap=ref(0),joined=ref(0)
+const marking=ref(false),labels=shallowRef<CropRect[]>([])
 const busy=ref(false),error=ref(''),dragging=ref(false),hatchCount=ref(0),omitted=ref(0)
 const mode=ref<ImageMode>('ink'),tool=ref<ImageRegion['kind']>('all')
 const crop=shallowRef<CropRect>(),draftCrop=shallowRef<CropRect>()
@@ -49,6 +51,7 @@ async function openFile(file?:File) {
   if(!file)return
   const current=++version
   source.value=undefined;drawing.value=undefined;error.value='';busy.value=true;filename.value=file.name
+  labels.value=[];marking.value=false;gap.value=0;joined.value=0
   mode.value='ink';tool.value='all';crop.value=undefined;draftCrop.value=undefined
   points.value=[];closed.value=false;invert.value=false;anchor=undefined
   try {
@@ -77,10 +80,12 @@ async function pasteImage() {
   }
 }
 function setMode(value:ImageMode) {
+  marking.value=false
   mode.value=value
   if(value==='silhouette')tool.value='outline'
 }
 function setTool(value:ImageRegion['kind']) {
+  marking.value=false
   tool.value=value
   if(value!=='outline'&&mode.value==='silhouette')mode.value='edges'
 }
@@ -98,10 +103,10 @@ function point(e:PointerEvent,clamp=false):PenPoint|undefined {
   return [Math.max(0,Math.min(image.width,x)),Math.max(0,Math.min(image.height,y))]
 }
 function startSelection(e:PointerEvent) {
-  if(e.button!==0||!e.isPrimary||tool.value==='all')return
+  if(e.button!==0||!e.isPrimary||(tool.value==='all'&&!marking.value))return
   const next=point(e)
   if(!next)return
-  if(tool.value==='crop'){
+  if(tool.value==='crop'||marking.value){
     original.value?.setPointerCapture(e.pointerId)
     anchor={id:e.pointerId,point:next};draftCrop.value=cropBetween(next,next)
     return
@@ -119,7 +124,10 @@ function moveSelection(e:PointerEvent) {
 function finishSelection(e:PointerEvent) {
   if(anchor?.id!==e.pointerId)return
   moveSelection(e)
-  if(draftCrop.value&&draftCrop.value.width>=4&&draftCrop.value.height>=4)crop.value=draftCrop.value
+  if(draftCrop.value&&draftCrop.value.width>=4&&draftCrop.value.height>=4){
+    if(marking.value)labels.value=[...labels.value,draftCrop.value]
+    else crop.value=draftCrop.value
+  }
   cancelSelection()
 }
 function cancelSelection(){anchor=undefined;draftCrop.value=undefined}
@@ -131,7 +139,7 @@ function clearArea() {
   if(tool.value==='outline'){points.value=[];closed.value=false}
   else crop.value=undefined
 }
-watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast],([decoded,area,selection,format,level,edgeLevel,filter,withShadows,reversed,faster],_,onCleanup)=>{
+watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast,smooth,gap,labels,detail],([decoded,area,selection,format,level,edgeLevel,filter,withShadows,reversed,faster,soften,bridge,boxes,dense],_,onCleanup)=>{
   if(!decoded)return
   const current=version
   drawing.value=undefined;error.value='';busy.value=false
@@ -145,14 +153,14 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast],([deco
       worker.onmessage=(event:MessageEvent<TracePreview|{error:string}>)=>{
         if(active&&current===version){
           if('error' in event.data)error.value=event.data.error
-          else {drawing.value=event.data.drawing;hatchCount.value=event.data.hatchCount;omitted.value=event.data.omitted??0}
+          else {joined.value=event.data.joined??0;drawing.value=event.data.drawing;hatchCount.value=event.data.hatchCount;omitted.value=event.data.omitted??0}
           busy.value=false
         }
         worker?.terminate()
       }
       worker.onerror=()=>{fail('Обработка прервалась. Попробуйте снова выбрать файл.');worker?.terminate()}
-      worker.postMessage({image:decoded.image,region:area,mode:format,invert:reversed,fast:faster,
-        options:{threshold:format==='edges'?Math.round(80+edgeLevel*1.62):level,clean:filter,shade:format==='ink'&&withShadows,simplifyDense:true}})
+      worker.postMessage({image:decoded.image,region:area,mode:format,invert:reversed,fast:faster,gap:bridge,labels:boxes,
+        options:{detail:dense,smooth:soften,threshold:format==='edges'?Math.round(80+edgeLevel*1.62):level,clean:filter,shade:format==='ink'&&withShadows,simplifyDense:true}})
     } catch {fail('Не удалось обработать изображение.');worker?.terminate()}
   },100)
   onCleanup(()=>{active=false;clearTimeout(timer);worker?.terminate()})
@@ -175,10 +183,13 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast],([deco
         <figure>
           <figcaption>Исходник</figcaption>
           <div class="image-stage">
-            <svg ref="original" :class="{selecting:tool!=='all'}" :viewBox="imageBox" role="img" aria-label="Фото для выделения"
+            <svg ref="original" :class="{selecting:marking||tool!=='all'}" :viewBox="imageBox" role="img" aria-label="Фото для выделения"
               @pointerdown="startSelection" @pointermove="moveSelection" @pointerup="finishSelection" @pointercancel="cancelSelection" @lostpointercapture="cancelSelection">
               <image :href="source.preview" :width="source.image.width" :height="source.image.height"/>
               <path v-if="mask" :d="mask" fill="rgba(0,0,0,.53)" fill-rule="evenodd"/>
+              <g v-if="tool==='all'&&mode==='ink'">
+                <rect v-for="(box,i) in labels" :key="i" v-bind="box" stroke="#087b54" stroke-width="1.5" vector-effect="non-scaling-stroke" fill="#48d8a433"/>
+              </g>
               <rect v-if="overlayCrop" v-bind="overlayCrop" class="selection-line" fill="none"/>
               <path v-if="tool==='outline'&&points.length" :d="penPath(points)+(closed?'Z':'')" class="selection-line" fill="none"/>
               <circle v-for="([x,y],i) in tool==='outline'&&!closed?points:[]" :key="i" :cx="x" :cy="y" :r="source.image.width*.008" :class="{'first-point':!i}" class="outline-point"/>
@@ -187,6 +198,11 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast],([deco
           <div class="photo-tools area-tools" role="group" aria-label="Область фото">
             <button v-for="(label,key) in tools" :key="key" :aria-pressed="tool===key" @click="setTool(key)">{{label}}</button>
           </div>
+          <div v-if="tool==='all'&&mode==='ink'" class="inline">
+            <button class="link-btn" :aria-pressed="marking" @click="marking=!marking">{{marking?'Готово · подписи':'Сохранить мелкие подписи'}}</button>
+            <button v-if="labels.length" class="link-btn" @click="labels=labels.slice(0,-1)">Убрать рамку</button>
+          </div>
+          <p v-if="marking" class="meta">Обведите каждую подпись рамкой. Студия подберёт порог для неё и сохранит мелкие линии в первую очередь.</p>
           <p v-if="tool==='crop'" class="meta">Протяните рамку вокруг нужной части фото.</p>
           <p v-if="tool==='outline'&&!closed" class="meta">Ставьте точки по краю фигуры и нажмите первую точку, чтобы замкнуть контур.</p>
           <div v-if="(tool==='crop'&&crop)||(tool==='outline'&&points.length)" class="area-actions">
@@ -217,11 +233,18 @@ watch([source,region,tool,mode,threshold,details,clean,shade,invert,fast],([deco
           </template>
           <label v-if="mode!=='silhouette'" class="check clean-check"><input v-model="clean" type="checkbox">Убирать мелкие точки</label>
           <label v-if="mode!=='silhouette'" class="check clean-check"><input v-model="fast" type="checkbox">Быстрее · убрать короткие штрихи</label>
+          <div v-if="mode!=='silhouette'">
+            <label class="check clean-check"><input v-model="detail" type="checkbox">Сохранить больше деталей схемы</label>
+            <label class="check clean-check"><input v-model="smooth" type="checkbox">Сгладить ступеньки на кривых</label>
+            <label class="range-label" for="trace-gap">Соединять разрывы <output>{{gap?gap+' пикс.':'Выкл.'}}</output></label>
+            <input id="trace-gap" type="range" min="0" max="16" step="1" v-model.number="gap">
+            <p v-if="gap" class="meta">Добавлено соединений: {{joined}}. Проверьте линии между деталями и подписями.</p>
+          </div>
           <p v-else class="meta photo-note">В режиме «Силуэт» перо рисует выделенный внешний контур.</p>
         </figure>
       </div>
     </template>
-    <p v-if="error" class="warning" role="alert">{{error}}</p>
+    <div v-if="error" class="output-error" role="alert"><strong>Не удалось подготовить рисунок</strong><p>{{error}}</p><p v-if="source">Попробуйте «Рисунок» на светлом фоне или обрежьте лишние детали.</p></div>
     <p v-if="drawing&&omitted" class="meta">Упрощено для плоттера · пропущено коротких штрихов: {{omitted}}.</p>
     <footer>
       <span class="meta" role="status">{{drawing?'Штрихов: '+drawing.strokes.length+(mode==='ink'&&shade?' · для теней: '+hatchCount:''):busy?'Обработка…':''}}</span>

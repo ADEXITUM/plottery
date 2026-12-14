@@ -94,7 +94,8 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
       </header>
       <button v-if="view==='hands'" class="primary" :disabled="readOnly" @click="emit('handwriting')">Подобрать почерк</button>
       <div v-else class="collection-actions">
-        <DocumentFiles import-only :disabled="busy" @opened="emit('opened',0)"/>
+        <DocumentFiles v-if="view==='documents'" backup-only/>
+        <DocumentFiles :disabled="busy" @opened="emit('opened',0)"/>
         <button class="primary" :disabled="busy" @click="create"><Icon name="page"/>Новый документ</button>
       </div>
     </div>
@@ -171,7 +172,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
         </li>
         <li v-for="item in view==='prints'?prints:[]" :key="item.id" class="entry">
           <div class="entry-text"><strong>{{title(item)}}</strong>
-            <small>Страница {{item.page}} из {{item.pages}} · {{date.format(new Date(item.updatedAt))}}</small>
+            <small>Страница {{item.page}} из {{item.pages}} · <template v-if="item.elapsedSeconds">{{Math.floor(item.elapsedSeconds/60)}} мин {{item.elapsedSeconds%60}} с · </template>{{date.format(new Date(item.updatedAt))}}</small>
           </div>
           <span class="print-kind" :class="{simulated:item.simulated}">{{item.simulated?'Симуляция':'Напечатано'}}</span>
           <button class="quiet" :disabled="busy" @click="openPrint(item)">Открыть копию</button>

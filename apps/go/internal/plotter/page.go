@@ -162,17 +162,14 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 	// Separate the last pen lift from the return. Each stream waits for
 	// both planner synchronization and an Idle report at the target.
 	park := motion.Origin{Grid: *job.Home, Work: p.origin.Target(*job.Home, 0)}
-	err := s.stream(s.planner().WritingPath(job, park, depth), func(i int) {
-		d.mu.Lock()
-		d.state.Sent = i
-		d.mu.Unlock()
-	})
+	err := d.streamPage(s.planner().WritingPath(job, park, depth))
 	if err != nil {
 		return "", motionError(err)
 	}
 	lastLine := job.Strokes[len(job.Strokes)-1]
 	p.at, p.down = lastLine[len(lastLine)-1], false
 	d.mu.Lock()
+	d.state.PausePending = false
 	d.state.Returning = true
 	d.publishPosition()
 	d.logLocked(fmt.Sprintf("Последний штрих X%.2f Y%.2f. Контроллер подтвердил подъём. Возврат в парковку.", p.at.X, p.at.Y))
