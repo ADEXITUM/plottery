@@ -11,8 +11,10 @@
 | Запрос | Ищи в коде | Сначала прочитай |
 | --- | --- | --- |
 | Первый вход, профиль, документ исчез, импорт | `App.vue` → `data/store.ts` → `repository.ts` или `document-file.ts` | [Данные](docs/technical/data.md) |
-| Курсор, перенос, вставки, отмена | `editor/SheetWriting.vue` → `data/paragraphs.ts` → `rendering/document-layout.ts`, `editor/history.ts` | [Раскладка](docs/technical/rendering.md) |
+| Курсор, перенос, вставки, отмена | `editor/SheetWriting.vue` → `data/paragraphs.ts` → `rendering/document-layout.ts`, `editor/document-history.ts` → `editor/history.ts` | [Раскладка](docs/technical/rendering.md) |
 | Почерк, начертания, мастерская | `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
+| Лекция из ИИ, промпт, Markdown, Mermaid | `editor/LectureImport.vue` → `editor/lecture.ts` → `App.vue` | [Формат](docs/flows/lectures.md) |
+| Пауза, смена версии, прогноз | `plotter/print-session.ts`, `print-steps.ts`, `PrintStatus.vue` → `internal/plotter/page_controls.go` | [Время](docs/technical/timing.md) и [протокол](docs/technical/printing.md) |
 | Фото, схема, SVG, PDF | `editor/image/trace.worker.ts`, `editor/sketch/` → `rendering/` → `exports.ts` | [Вывод](docs/technical/rendering.md#ветки-вывода) |
 | Поля, A4, сгиб, смещение | `data/notebook-paper.ts` → `plotter/notebook-layout.ts` → `bed.ts` → `bed-export.ts` | [Бумага](docs/flows/paper.md) |
 | Печать, повтор, смена страницы | `plotter/PrintAction.vue` → `BedDialog.vue` → `DesktopControls.vue` → `desktop.ts` → `cmd/plottery/bridge.go` → `internal/plotter/page.go` | [Сценарий](docs/flows/printing.md) и [контракт](docs/technical/printing.md) |
@@ -31,7 +33,7 @@
 - `.plottery-doc.json` переносит редактируемые `Records`. `.plottery.json` описывает физические штрихи одной страницы. У браузерного сообщения поле `page` с нуля, у задания `page.number` и истории номер с единицы.
 - Разворот определяется первой стороной и индексом. Слева `lower`, справа `upper`. Для прямой тетради `upright-left/right`. Поправка задаётся в координатах читаемой страницы до поворота. Модель стола одна — [internal/sheet/bed-model.json](apps/go/internal/sheet/bed-model.json).
 - Предпросмотр и печать используют общую раскладку. Проверяй реальную SVG-геометрию в DOM. Ввод хранит позиции UTF-16, перо обрабатывает NFC. Не теряй исходные позиции при изменении нормализации.
-- Один запуск печатает одну страницу. Подтверждение укладки, проверка старта и запуск различаются. Прогресс `sent === strokes` ещё допускает движение. Успех требует подтверждённой парковки. Сигнал перелистывания возможен в серии после правой при наличии следующей страницы. Одиночная печать сохраняет номер и сторону, `page.single` в задании и `singlePage` в статусе исключают переход дальше.
+- Один запуск печатает одну страницу. Подтверждение укладки, проверка старта и запуск различаются. Прогресс `sent === strokes` ещё допускает движение. Успех требует подтверждённой парковки. При `paused` запуск остаётся активным. После парковки `reminder` напоминает о готовности каждой страницы. `turnPage` просит перелистнуть после правой при наличии следующей страницы. Одиночная печать сохраняет номер и сторону, `page.single` в задании и `singlePage` в статусе исключают переход дальше.
 - Для сопоставления статуса и архива используется SHA-256 точных байтов задания. Сверяй `run`, `phase`, `busy` и `jobDigest`. При смене Wails API обновляй TypeScript и Go совместно.
 - Загруженные через `import.meta.glob` скрипты, `go:embed`, файлы с тегами сборки и суффиксами ОС, данные CLI и исследовательские импорты проверяй до удаления. Не редактируй сгенерированные `dist/`, `studio.zip` и `build/` вручную.
 - Для проверки кода используй временный профиль, SIM или файлы без порта. `scripts/plottery-sheet.cmd` по умолчанию открывает COM3. Физические пробы выполняются по отдельному запросу с оператором. Не удаляй пользовательские работы, калибровки и личные файлы из `local/`.

@@ -12,6 +12,7 @@
 | --- | --- |
 | Открыть приложение с нуля, проверить пример, найти прежний профиль, перенести проект с браузера | [Первый запуск и перенос](flows/setup.md) |
 | Набрать текст, настроить буквы, вставить схему, обвести фото, сохранить документ, получить PDF или SVG | [Редактор, библиотека и экспорт](flows/editor.md) |
+| Вставить лекцию из чата, получить промпт, проверить Mermaid, дробь и график | [Лекция из ИИ](flows/lectures.md) |
 | Выбрать размер, измерить клетку, сохранить тетрадь, понять серые зоны и сдвинуть письмо | [Бумага и укладка](flows/paper.md) |
 | Подключить SIM или USB, настроить подъём и касание, проверить первую точку | [Подготовка и печать](flows/printing.md) |
 | Напечатать три страницы, начать справа, сменить лист, повторить страницу, вернуться после остановки | [Многостраничный сценарий](flows/printing.md#несколько-страниц) |
@@ -26,6 +27,7 @@
 | Чем собирать, какие тесты запускать, как проверить новый путь | [Разработка и выпуск](technical/development.md) | [Makefile](../Makefile), [workflow](../.github/workflows/desktop-builds.yml) |
 | Где живут черновик, почерк, тетради, история, калибровки | [Данные и совместимость](technical/data.md) | [model.ts](../apps/vue/src/data/model.ts), [store.ts](../apps/vue/src/data/store.ts), [pen_setting.go](../apps/go/internal/plotter/pen_setting.go) |
 | Как текст и картинки становятся страницами, затем миллиметрами и точками | [Раскладка и рендеринг](technical/rendering.md) | [pages.ts](../apps/vue/src/rendering/pages.ts), [sheet-job.ts](../apps/vue/src/plotter/sheet-job.ts) |
+| Как оценить время страницы и сравнить число подъёмов | [Время печати и расчёты](technical/timing.md) | [PrintStatus.vue](../apps/vue/src/plotter/PrintStatus.vue), [image-strokes.ts](../apps/vue/src/rendering/image-strokes.ts) |
 | Что передаётся между процессами, когда печать считается завершённой, откуда берётся сигнал | [Протокол печати](technical/printing.md) | [desktop.ts](../apps/vue/src/plotter/desktop.ts), [plotter_service.go](../apps/go/internal/plotter/plotter_service.go) |
 
 ## Проверочные материалы и память проекта
