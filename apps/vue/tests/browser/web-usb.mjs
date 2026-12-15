@@ -79,8 +79,8 @@ async function connections(){
   console.log('Unsupported, cancelled, wrong firmware, exclusive access and release passed')
 }
 async function drawing(p,sample){
-  await click(p,'Вставки')
-  await click(p,'Контуры по фото или рисунку')
+  await click(p,'Добавить')
+  await click(p,'Фото или картинка')
   const png=await p.evaluate(sample=>{
     const canvas=document.createElement('canvas')
     canvas.width=360;canvas.height=200

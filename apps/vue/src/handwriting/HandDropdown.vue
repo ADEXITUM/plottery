@@ -5,7 +5,7 @@ import type {Records,SavedHand} from '../data/model'
 import {placePopover} from '../components/floating'
 import {engine} from './engine'
 
-const emit=defineEmits<{apply:[handwriting:Records['handwriting']];add:[];settings:[]}>()
+const emit=defineEmits<{apply:[handwriting:Records['handwriting']];settings:[]}>()
 const store=useStudio(),id=useId()
 const panel=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>()
 const hovering=shallowRef<SavedHand>(),open=ref(false)
@@ -68,10 +68,9 @@ onBeforeUnmount(()=>{
           <span v-if="item.id===store.activeSavedHand?.id" aria-hidden="true">✓</span>
         </button>
       </div>
-      <p v-else class="meta">Здесь появятся ваши сохранённые почерки.</p>
+      <p v-else class="meta">В настройках можно подобрать и сохранить свой почерк.</p>
       <div class="hand-actions">
-        <button @click="close();emit('settings')">Настройки почерка</button>
-        <button @click="close();emit('add')"><span aria-hidden="true">＋</span> Добавить почерк</button>
+        <button @click="close();emit('settings')"><svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M2 6h5m4 0h7M2 14h9m4 0h3"/><circle cx="9" cy="6" r="2"/><circle cx="13" cy="14" r="2"/></svg>Настройки почерка</button>
       </div>
     </div>
   </fieldset>
@@ -94,5 +93,5 @@ onBeforeUnmount(()=>{
 .choices small{display:block;font-size:.77rem;color:var(--muted)}
 .hand-list button:is(:hover,:focus-visible,[aria-pressed=true]),.hand-select:hover{background:var(--tint);color:var(--accent)}
 .hand-actions{border-top:1px solid var(--line);padding-top:4px}
-.hand-actions button:last-child{font-weight:600;color:var(--accent)}
+.hand-actions button{font-weight:600;color:var(--accent)}
 </style>

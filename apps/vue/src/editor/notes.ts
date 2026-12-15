@@ -12,10 +12,10 @@ const heading=(s:string)=>s.length<90&&(/^(?:#{1,4}\s|(?:глава|лекция
 // Rank complete sentences, link each to its preceding heading, then restore reading order.
 export function planNotes(input:string,options:Options){
   const wanted=options.terms.split(/[,;\n]/).map(x=>x.trim().toLowerCase()).filter(Boolean)
-  const items:{text:string;title:boolean;parent:number;keep:boolean;score:number;index:number;listed:boolean}[]=[]
+  const items:{text:string;title:boolean;parent:number;keep:boolean;score:number;index:number;listed:boolean;line:number}[]=[]
   const counts=new Map<string,number>()
   let parent=-1
-  for(const line of input.split(/\r?\n/)){
+  for(const [lineIndex,line] of input.split(/\r?\n/).entries()){
     const raw=line.trim()
     if(!raw)continue
     const listed=list.test(raw),title=!listed&&heading(raw)
@@ -26,7 +26,7 @@ export function planNotes(input:string,options:Options){
         wanted.some(t=>text.toLowerCase().includes(t))
       const score=(title?0:pos===0?1.25:0)+(definition.test(text)?2:0)+(/\d/.test(text)?.7:0)+
         (/(^|\s)(не|без|кроме|важно|вывод|таким образом)\s/i.test(text)?1:0)
-      items.push({text,title,parent:title?-1:parent,keep,score,index,listed})
+      items.push({text,title,parent:title?-1:parent,keep,score,index,listed,line:lineIndex})
       if(title)parent=index
       for(const w of new Set(termsOf(text)))counts.set(w,(counts.get(w)??0)+1)
     }
@@ -56,12 +56,18 @@ export function planNotes(input:string,options:Options){
       selected.add(item.index)
       if(item.parent>=0)selected.add(item.parent)
     }
-    return items.filter(i=>selected.has(i.index)).map(i=>{
+    const paragraphs:string[]=[]
+    let lastLine=-1,lastIndex=-1
+    for(const i of items){
+      if(!selected.has(i.index))continue
       const text=i.text.replace(/^#{1,4}\s+/,'')
-      if(i.title&&options.style!=='plain')return '# '+text
-      if(options.style==='bullets'&&!i.listed)return '• '+text
-      return text
-    }).join('\n')
+      if(i.title&&options.style!=='plain')paragraphs.push('# '+text)
+      else if(options.style==='bullets'&&!i.listed)paragraphs.push('• '+text)
+      else if(lastLine===i.line&&lastIndex+1===i.index)paragraphs[paragraphs.length-1]+=' '+text
+      else paragraphs.push(text)
+      lastLine=i.line;lastIndex=i.index
+    }
+    return paragraphs.join('\n')
   }
   return {compose,count:sorted.length,required:required.size,total:items.length}
 }
@@ -75,10 +81,9 @@ export function parseNotes(draft:string){
   return {text,paragraphStyles}
 }
 
-export async function fitNotes(plan:ReturnType<typeof planNotes>,ratio:number,limit:number,
+export async function fitNotes(plan:ReturnType<typeof planNotes>,limit:number,
   measure:(draft:string)=>number,signal:AbortSignal,progress:(i:number)=>void){
-  const max=Math.min(plan.count,Math.max(0,Math.ceil(plan.total*ratio)-plan.required))
-  let low=plan.required?0:Math.min(1,plan.count),high=Math.max(low,max),best=plan.compose(low)
+  let low=plan.required?0:Math.min(1,plan.count),high=plan.count,best=plan.compose(low)
   // The first probe is bounded by the target size, so a book needn't be laid out in full.
   let n=Math.min(high,Math.max(low,limit*22)),i=0
   while(low<=high){

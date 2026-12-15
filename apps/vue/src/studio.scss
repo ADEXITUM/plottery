@@ -109,15 +109,14 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .panel>.link-btn,.profile-modal>.link-btn {margin-top:14px}
 .glyphs {display:grid;grid-template-columns:repeat(3,1fr);gap:7px}.glyphs button {background:var(--surface);border:1px solid var(--line);border-radius:9px;padding:9px}.glyphs svg {height:50px;width:100%}
 .glyphs [aria-pressed=true] {background:var(--tint);border-color:var(--accent);color:var(--accent)}
-.section-switch,.insert-palette {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.section-switch {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
 .section-switch {grid-template-columns:repeat(2,minmax(0,1fr));background:var(--bg);border:1px solid var(--line);border-radius:13px;padding:4px}
-.section-switch button,.insert-palette button {display:flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;color:var(--muted);font-size:.91rem;font-weight:600;min-height:38px;padding:4px}
+.section-switch button {display:flex;align-items:center;justify-content:center;gap:6px;border-radius:9px;color:var(--muted);font-size:.91rem;font-weight:600;min-height:38px;padding:4px}
 .section-switch button[aria-pressed=true] {background:var(--surface);color:var(--accent);box-shadow:0 1px 5px #13292a1a}
-.section-switch button:not([aria-pressed=true]):hover,.insert-palette button:hover {background:var(--tint)}
+.section-switch button:not([aria-pressed=true]):hover {background:var(--tint)}
 .editor-tabs {grid-template-columns:repeat(3,minmax(0,1fr))}
 .editor-tabs button {gap:4px;font-size:.86rem}
 .editor-tabs .icon {width:1rem;height:1rem}
-.insert-position {margin-top:8px;line-height:1.45}
 .text-settings {display:grid;gap:18px;padding-top:20px}
 .paragraph-tools summary {cursor:pointer;font-weight:600}
 .paragraph-tools>*+* {margin-top:10px}
@@ -134,9 +133,7 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .export-panel .check {align-items:flex-start}
 .export-panel>.link-btn {margin:10px 0 0}
 .inspector-title {margin:20px 0 10px;font-size:1rem}
-.insert-palette {grid-template-columns:repeat(4,minmax(0,1fr))}
 .edit-sketch {margin-top:12px}
-.image-import-action {width:100%;margin-top:8px}
 .image-dialog {width:min(650px,95vw);max-height:93dvh;overflow:auto;margin:auto;padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:18px;color:var(--text);background:var(--surface)}
 .image-dialog::backdrop {background:#17282f85}
 .bed-dialog {width:min(790px,96vw);max-height:94dvh;overflow:auto;margin:auto;padding:clamp(16px,3vw,26px);border:1px solid var(--line);border-radius:18px;color:var(--text);background:var(--surface)}
@@ -183,8 +180,6 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .sketch-dialog[open] {display:flex;flex-direction:column;gap:7px}.sketch-dialog::backdrop {background:#17282f80}
 .sketch-dialog>header {display:flex;align-items:center;gap:8px}.sketch-dialog h2 {margin-right:auto}
 .sketch-host {min-height:0;flex:1;position:relative;overflow:hidden;border:1px solid var(--line);border-radius:12px}
-.insert-palette {gap:8px}.insert-palette button {flex-direction:column;gap:6px;border:1px solid var(--line);padding:10px 4px;color:var(--text)}
-.insert-palette .icon {color:var(--accent);width:1.45rem;height:1.45rem}
 .object-inspector {border-top:1px solid var(--line);margin-top:18px}
 .block-settings select,.editor-panel .field select {width:100%;min-width:0;font-size:.95rem;padding-top:8px;padding-bottom:8px}
 .diagram-tools .muted {font-size:.9rem;margin:12px 0}

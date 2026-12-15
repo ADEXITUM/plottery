@@ -6,17 +6,17 @@ import {editText} from '../src/data/paragraphs.ts'
 const options={definitions:true,keepLists:true,terms:'миозин',style:'structured'}
 test('Required terms, lists and definitions survive an impossible page target',async()=>{
   const plan=planNotes('Тема 1\nКость — орган. Много слов. Не сокращать миозин.\n1. Скелет\n2. Суставы',options)
-  const draft=await fitNotes(plan,.2,1,s=>s.split('\n').length,new AbortController().signal,()=>{})
+  const draft=await fitNotes(plan,1,s=>s.split('\n').length,new AbortController().signal,()=>{})
   assert.equal(draft,'# Тема 1\nКость — орган.\nНе сокращать миозин.\n1. Скелет\n2. Суставы')
   assert.equal(parseNotes(draft).paragraphStyles[0].heading,true)
 })
 test('Page fit works on complete sentences with cancellation',async()=>{
-  const plan=planNotes(Array.from({length:150},(_,n)=>'Предложение '+n+'.').join(' '),options)
+  const plan=planNotes(Array.from({length:150},(_,n)=>'Предложение '+n+'.').join('\n'),options)
   const task=new AbortController()
-  const text=await fitNotes(plan,1,4,s=>Math.ceil(s.split('\n').length/9),task.signal,()=>{})
+  const text=await fitNotes(plan,4,s=>Math.ceil(s.split('\n').length/9),task.signal,()=>{})
   assert.equal(text.split('\n').length,36)
   task.abort()
-  await assert.rejects(fitNotes(plan,1,1,()=>1,task.signal,()=>{}),{name:'AbortError'})
+  await assert.rejects(fitNotes(plan,1,()=>1,task.signal,()=>{}),{name:'AbortError'})
 })
 test('Paragraph appearance stays with the untouched suffix',()=>{
   const doc={text:'Первый\nЗаголовок',blocks:[],paragraphStyles:[{}, {heading:true}]}
@@ -29,4 +29,10 @@ test('A short draft keeps headings with their content',()=>{
   const plan=planNotes('Тема 1\nПервый пример.\nТема 2\nВторой пример.',options)
   assert.match(plan.compose(1),/^# Тема \d\n\S+ пример\.$/)
   assert.equal(plan.compose(plan.count).split('\n').length,4)
+})
+
+test('A generous page ceiling retains the entire short source without stretching paragraphs',async()=>{
+  const source='Два предложения. Они рядом.\nЗавершение.'
+  const draft=await fitNotes(planNotes(source,options),25,()=>5,new AbortController().signal,()=>{})
+  assert.equal(draft,source)
 })

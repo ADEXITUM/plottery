@@ -21,7 +21,7 @@ const source=ref(props.origin.text??''),name=ref(props.origin.name),title=ref(''
 const material=shallowRef<Material>(),pictures=ref<number[]>([]),wrap=ref(true)
 const step=ref(0),active=ref(0),busy=ref(''),error=ref(''),notice=ref(''),saving=ref(false)
 const options=ref<Options>({keepLists:true,definitions:true,terms:'',style:'structured'})
-const limit=ref(6),ratio=ref(.55),draft=ref(''),confirmed=ref(false)
+const limit=ref(6),draft=ref(''),confirmed=ref(false)
 const steps=['Материал','Настройки','Проверка']
 const target=computed(()=>Math.max(1,Math.min(100,Math.floor(Number(limit.value)||1))))
 const ready=ref(false),wide=ref(false),generated=ref('')
@@ -99,7 +99,7 @@ async function build(){
     await new Promise(resolve=>setTimeout(resolve,20))
     current.signal.throwIfAborted()
     const plan=planNotes(source.value,options.value)
-    const result=await fitNotes(plan,ratio.value,target.value,s=>measure(s).count,current.signal,n=>{
+    const result=await fitNotes(plan,target.value,s=>measure(s).count,current.signal,n=>{
       busy.value='Проверяем раскладку · проход '+n
     })
     generated.value=result;draft.value=result;ready.value=true;step.value=2;active.value=0
@@ -159,11 +159,8 @@ async function save(){
     <div v-else-if="step===1" class="split">
       <section>
         <strong>{{name||'Исходный текст'}} · {{source.length.toLocaleString('ru')}} зн.</strong>
-        <label class="field">Объём в страницах<input v-model.number="limit" type="number" min="1" max="100" step="1"></label>
-        <p>Проверим по вашему почерку и бумаге. Короткий текст не растягиваем.</p>
-        <label class="field">Сколько оставить<select v-model="ratio">
-          <option :value=".28">Кратко · около трети</option><option :value=".55">Основное · около половины</option><option :value="1">Подробно · до лимита страниц</option>
-        </select></label>
+        <label class="field">Максимум страниц<input v-model.number="limit" type="number" min="1" max="100" step="1"></label>
+        <p>Это максимум для вашего почерка и бумаги. Если текст займёт 5 страниц при лимите 25, останутся все 5. Из длинной лекции выберем предложения, которые поместятся на листах.</p>
         <label class="field">Оформление<select v-model="options.style"><option value="structured">Разделы и абзацы</option><option value="bullets">Список тезисов</option><option value="plain">Обычный текст</option></select></label>
       </section>
       <section>
@@ -171,7 +168,7 @@ async function save(){
         <label class="check"><input type="checkbox" v-model="options.definitions">Определения</label>
         <label class="check"><input type="checkbox" v-model="options.keepLists">Списки и классификации</label>
         <label class="field">Важные слова через запятую<input v-model="options.terms" placeholder="Например, актин, миозин"></label>
-        <p>Выбираем целые предложения по признакам и совпадениям слов. Проверьте термины, числа и отрицания.</p>
+        <p>Эти фрагменты сохранятся даже при превышении лимита. Проверьте термины, числа и отрицания.</p>
         <p v-if="material?.skipped.length" role="alert">Нет текста на страницах {{material.skipped.join(', ')}}. Они пропущены.</p>
       </section>
     </div>
@@ -195,7 +192,7 @@ async function save(){
         </section>
         <p v-else>{{draft.trim()?'Пересчитываем страницы…':'Добавьте текст.'}}</p>
       </div>
-      <label v-if="overflow" class="check caution"><input type="checkbox" v-model="confirmed">Получилось {{preview?.count}} стр. при цели {{target}}. Сохранить с превышением</label>
+      <label v-if="overflow" class="check caution"><input type="checkbox" v-model="confirmed">Получилось {{preview?.count}} стр. при лимите {{target}}. Сохранить с превышением</label>
     </template>
     <section v-if="!busy&&step===1&&material?.images.length">
       <strong>Иллюстрации · выбрано {{pictures.length}}</strong>

@@ -81,7 +81,7 @@ try{
   await click('Линии схемы')
   await click('Конспект по всему файлу')
   await notes.getByText('Что сохранить').waitFor()
-  await notes.getByLabel('Сколько оставить').selectOption('1')
+  assert.equal(await notes.getByLabel('Сколько оставить').count(),0)
   await click('Собрать конспект')
   await notes.locator('.result-page svg').first().waitFor()
   assert.match(await notes.locator('textarea').inputValue(),/Tendon/)
@@ -100,7 +100,8 @@ try{
   await page.locator('[data-heading]').first().waitFor({state:'attached'})
   await page.setViewportSize({width:1280,height:900})
   await page.getByRole('button',{name:/^Выбрать почерк ·/}).click()
-  await click('Добавить почерк')
+  await click('Настройки почерка')
+  await click('Подобрать новый почерк')
   await click('По фото · эксперимент')
   const photos=await page.evaluate(()=>['Мама мыла раму','Молоко на столе'].map(text=>{
     const canvas=document.createElement('canvas')
@@ -120,7 +121,25 @@ try{
   assert.equal(await page.locator('.photo .result').count(),1)
   await click('Все строки · 2')
   assert.equal(await page.locator('.photo .result').count(),3)
+  // Simulate the remote comparison without network access or provider charges.
+  await page.evaluate(()=>{
+    window.comparisons=[]
+    const realFetch=window.fetch
+    window.fetch=(url,options)=>{
+      if(url!=='./api/lecture')return realFetch(url,options)
+      if(!options?.body)return Promise.resolve(Response.json({available:true}))
+      window.comparisons.push(JSON.parse(options.body))
+      return Promise.resolve(Response.json({fit:{candidate:1,slant:-4,joins:8,width:10,spacing:0,connection:'arch'}}))
+    }
+  })
+  await click('Подготовить сравнение с ИИ')
+  await page.locator('.photo .sheet').waitFor()
+  assert.equal(await page.evaluate(()=>window.comparisons.length),0)
+  await click('Отправить образцы и сравнить')
+  await page.locator('.photo .result').nth(3).waitFor()
+  assert.deepEqual(await page.evaluate(()=>Object.keys(window.comparisons[0]).sort()),['image','task'])
   await page.locator('.photo .result').first().click()
+  assert.equal(await page.locator('.axis-list select').inputValue(),'arch')
   await page.locator('.axis-list select').selectOption('wave')
   await click('Закрыть подбор почерка')
   assert.deepEqual(sent,[])

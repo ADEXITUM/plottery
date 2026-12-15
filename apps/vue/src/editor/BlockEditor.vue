@@ -81,14 +81,11 @@ function place(block:DocumentBlock,value:string) {
 </script>
 <template>
   <h2 class="inspector-title">Объекты на листе</h2>
-  <div class="insert-palette">
-    <button v-for="kind of (['diagram','sketch','fraction','graph'] as const)" :key="kind" :aria-label="'Добавить '+({diagram:'схему',sketch:'рисунок',fraction:'дробь',graph:'график'}[kind])" @click="add(kind)"><Icon :name="kind==='sketch'?'pen':kind"/>{{names[kind]}}</button>
-  </div>
-  <button class="quiet image-import-action" @click="openImport('')"><Icon name="image"/>Контуры по фото или рисунку</button>
-  <p class="meta insert-position">Новая вставка появится {{insertAfter===null?'в конце текста':insertAfter===0?'в начале текста':'после абзаца '+insertAfter}}. Чтобы выбрать другое место, поставьте курсор в нужном абзаце.</p>
+  <p v-if="!blocks.length" class="meta">На листе ещё нет объектов. Нажмите «Добавить» над листом и выберите рисунок, таблицу, схему, график или дробь. Здесь можно будет изменить их содержимое и положение.</p>
+  <p v-else-if="!active" class="meta">Нажмите на объект на листе или выберите его в списке, чтобы изменить содержимое и положение.</p>
   <section v-if="blocks.length" class="object-inspector">
-    <label class="field">Вставка в документе<select :value="selection" @change="select(($event.target as HTMLSelectElement).value)">
-      <option disabled value="">Выберите вставку</option>
+    <label class="field">Объект в документе<select :value="selection" @change="select(($event.target as HTMLSelectElement).value)">
+      <option disabled value="">Выберите объект</option>
       <option v-for="(b,i) of blocks" :key="b.id" :value="b.id">{{i+1}} · {{names[b.kind]}} {{b.kind==='diagram'?'· '+(b.nodes[0]?.label||'Без подписи'):b.kind==='fraction'?'· '+b.numerator+' / '+b.denominator:''}}</option>
     </select></label>
     <div v-if="active" class="block-settings" :key="active.id">

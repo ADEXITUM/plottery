@@ -85,8 +85,8 @@ try{
     return canvas.toDataURL().split(',')[1]
   })
   for(let i=0;i<2;i++){
-    if(!await page.getByRole('button',{name:'Контуры по фото или рисунку'}).isVisible())await click('Вставки')
-    await click('Контуры по фото или рисунку')
+    await click('Добавить')
+    await click('Фото или картинка')
     await page.getByLabel('Выбрать файл рисунка').setInputFiles({name:'lines.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
     await page.locator('.modes button[aria-description]').first().waitFor()
     await click(i?'Плотные группы · 40%':'С подписями')
@@ -167,8 +167,8 @@ try{
   assert.equal(images[0].originalId,images[1].originalId)
   assert.deepEqual(images.map(i=>i.recipe.preset),['labels','groups'])
   assert.deepEqual((await readDB(other,'originals'))[0].recipe,images[1].recipe)
-  await press('Вставки')
-  await press('Контуры по фото или рисунку')
+  await press('Добавить')
+  await press('Фото или картинка')
   await press('Из библиотеки')
   await other.locator('.original-list button').click()
   await other.getByRole('img',{name:'Предпросмотр штрихов'}).waitFor()

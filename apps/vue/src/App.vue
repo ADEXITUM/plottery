@@ -73,7 +73,7 @@ const {
   trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
   resumePrint,printCurrent,editedSincePrint,continueEdited,
 }=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'))
-const tools=[{id:'text',name:'Текст',icon:'pen'},{id:'paper',name:'Бумага',icon:'page'},{id:'blocks',name:'Вставки',icon:'insert'}] as const
+const tools=[{id:'text',name:'Текст',icon:'pen'},{id:'paper',name:'Бумага',icon:'page'},{id:'blocks',name:'Объекты',icon:'insert'}] as const
 const alignments=[
   {id:'left',name:'По левому краю',lines:'M3 4h14M3 8h9M3 12h14M3 16h7'},
   {id:'center',name:'По центру',lines:'M3 4h14M5.5 8h9M3 12h14M6.5 16h7'},
@@ -576,7 +576,7 @@ async function download(all=false) {
         <div class="section-switch editor-tabs" role="group" aria-label="Инструменты"><button v-for="t in tools" :id="t.id+'-tool'" :key="t.id" :aria-pressed="toolsVisible&&tool===t.id" :aria-expanded="compact?toolsVisible&&tool===t.id:undefined" @click="chooseTool(t.id)"><Icon :name="t.icon"/>{{t.name}}</button></div>
         <div v-show="toolsVisible">
         <section v-if="tool==='text'" class="text-settings">
-          <HandDropdown @apply="applyStyle" @add="styleSource='add'" @settings="openLibrary('hands')"/>
+          <HandDropdown @apply="applyStyle" @settings="openLibrary('hands')"/>
           <HandwritingSize :doc="doc"/>
           <details class="paragraph-tools">
             <summary>Оформление текста</summary>
@@ -710,6 +710,6 @@ async function download(all=false) {
 <SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
-<StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="styleSource='add'" @edit="chooseHandwriting"/>
+<StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="returnToEditor();styleSource='add'" @edit="chooseHandwriting"/>
 <ProfilePanel v-if="profileOpen&&store.ready" @close="profileOpen=false" @tour="profileOpen=false;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>
 </template>
