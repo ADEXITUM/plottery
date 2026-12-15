@@ -61,6 +61,25 @@ test('no credential, wrong origin, oversized payload and untrusted model overrid
   await assert.rejects(api.ask('я'.repeat(48001)),/размер/)
   assert.equal(count,0)
 })
+test('vision accepts a bounded PNG crop only and pins the model and rates',async t=>{
+  const calls=[]
+  const api=await app(t,{key:'test',send:async(_,options)=>{
+    calls.push(JSON.parse(options.body))
+    return Response.json({choices:[{finish_reason:'stop',message:{content:'{}'}}]})
+  }})
+  const png='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII='
+  const input={task:'diagram-image',image:png}
+  for(const bad of [{...input,text:'data'},{...input,model:'test'},{...input,image:'https://example.org/'},{...input,image:png+'a'.repeat(600000)}]){
+    assert.equal((await api.post(bad)).status,400)
+  }
+  assert.equal((await api.post(input)).status,200)
+  assert.equal(calls.length,1)
+  assert.equal(calls[0].model,'google/gemini-2.5-flash-lite')
+  assert.equal(calls[0].messages[0].content[1].image_url.url,png)
+  assert.equal(calls[0].max_tokens,900)
+  assert.equal(calls[0].provider.max_price.image,.00015)
+  assert.equal(calls[0].provider.allow_fallbacks,false)
+})
 test('no retry or raw provider errors, truncated output rejected and quota enforced',async t=>{
   let n=0,time=0
   const api=await app(t,{key:'test',now:()=>time,send:async()=>++n===1?
