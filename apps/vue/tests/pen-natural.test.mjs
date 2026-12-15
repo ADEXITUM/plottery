@@ -225,3 +225,10 @@ test('long Russian lecture keeps continuous strokes through line breaks and expo
   t.diagnostic(JSON.stringify({lines,joins,strokes}))
   assert.deepEqual({lines,joins,strokes},{lines:114,joins:2750,strokes:1218})
 })
+test('photo profile adds three stable cuts per letter after the V4 library',()=>{
+  for(const [c,glyphs] of Object.entries(engine.library)){
+    if(!/^[а-яёa-z]$/iu.test(c))continue
+    assert.equal(glyphs.length,engine.legacyCount[c]+3,c)
+    assert.equal(new Set(glyphs.map(g=>g.strokes.join('|'))).size,glyphs.length,c)
+  }
+})

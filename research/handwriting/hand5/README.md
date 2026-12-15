@@ -116,3 +116,6 @@ python -X utf8 research/handwriting/hand5/fetch.py --diffusion
 python -X utf8 research/handwriting/hand5/export.py
 research\handwriting\hand5\start.cmd --diffusion
 ```
+## Пятая проба
+
+Запустите `python research/handwriting/hand5/authors.py --validation`, затем `node research/handwriting/hand5/lab.mjs` и откройте http://127.0.0.1:4320/#v5. Из второй группы взяты 16 авторов с читаемыми строками в верхней части первой страницы. Ручная разметка в validation.js приблизительна. V4 получает одну подписанную строку и прежний набор начертаний, V5 получает две подписанные строки. Третья служит только для сравнения. В выгрузке hand5-reviews-v5.json поле fit означает V5. Это сравнение двух сценариев целиком. Оно не измеряет качество автоматического выделения строк или подбора без подписей.

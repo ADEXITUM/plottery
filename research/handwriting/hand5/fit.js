@@ -13,112 +13,15 @@ export const samples=[
   [11,[17,7,233,43,'Что означает слово'],[6,49,309,40,'Устарело ли это понятие?']],
   [6,[95,36,295,76,'Кого мы называем'],[93,143,444,74,'Автор, размышляя о доброте']]
 ]
+import {features,synth,base,distance} from './photo.js'
+export {features,synth,base}
 const pen=window.PocherkPen
-export const base={...pen.withFamily({forms:{},locked:[],seed:17},'round'),width:100,rhythm:55,flourish:55}
 const clamp=(x,a,b)=>Math.round(Math.min(b,Math.max(a,x)))
 export function crop(img,[x,y,w,h]){
   const canvas=document.createElement('canvas'),k=img.naturalWidth/770
   canvas.width=Math.round(w*k);canvas.height=Math.round(h*k)
   canvas.getContext('2d').drawImage(img,Math.round(x*k),Math.round(y*k),canvas.width,canvas.height,0,0,canvas.width,canvas.height)
   return canvas
-}
-function quantile(hist,q){
-  let remaining=hist.reduce((a,b)=>a+b,0)*q
-  for(let i=0;i<hist.length;i++)if((remaining-=hist[i])<=0)return i
-  return hist.length-1
-}
-// Compare real and synthetic ink at the same resolution. Suppress long horizontal rules.
-export function features(canvas,detail=false){
-  const h=84,w=Math.round(h*canvas.width/canvas.height)
-  const c=document.createElement('canvas');c.width=w;c.height=h
-  const ctx=c.getContext('2d')
-  ctx.fillStyle='white';ctx.fillRect(0,0,w,h);ctx.drawImage(canvas,0,0,w,h)
-  const data=ctx.getImageData(0,0,w,h).data,gray=new Uint8Array(w*h),hist=new Uint32Array(256)
-  for(let i=0;i<gray.length;i++){
-    const g=(data[4*i]+data[4*i+1]*2+data[4*i+2])/4
-    hist[gray[i]=Math.floor(g)]++
-  }
-  const dark=quantile(hist,.024),light=quantile(hist,.7),threshold=dark+.44*(light-dark)
-  const rows=new Uint16Array(h),cols=new Uint16Array(w),xs=[],ys=[]
-  for(let y=0;y<h;y++){
-    let count=0
-    for(let x=0;x<w;x++)count+=Number(gray[y*w+x]<threshold)
-    if(count>w*.53)continue
-    for(let x=0;x<w;x++)if(gray[y*w+x]<threshold){xs.push(x);ys.push(y);rows[y]++;cols[x]++}
-  }
-  if(xs.length<40)throw Error('Слишком мало штрихов')
-  const lo=quantile(rows,.14),hi=quantile(rows,.86),body=Math.max(1,hi-lo)
-  const left=quantile(cols,.01),right=quantile(cols,.99)
-  // The sharpest projection has many coinciding long, near-vertical strokes.
-  let best=-1,angle=0
-  const bins=new Uint16Array(w+2*h)
-  for(let a=-30;a<=44;a+=2){
-    const slope=Math.tan(a*Math.PI/180)
-    bins.fill(0)
-    for(let i=0;i<xs.length;i++)bins[h+Math.round(xs[i]+ys[i]*slope)]++
-    let s=0
-    for(let i=1;i<bins.length;i++)s+=(bins[i]+bins[i-1])**2
-    if(s>best){angle=a;best=s}
-  }
-  let gaps=0,bridges=0
-  for(let i=left;i<=right;i++){
-    if(!cols[i])gaps++
-    else if(cols[i]<.23*body)bridges++
-  }
-  const spread=(quantile(rows,.97)-quantile(rows,.03))/body
-  const result={angle,aspect:(right-left)/body,gaps:gaps/(right-left+1),bridges:bridges/(right-left+1),spread,body,lo,hi}
-  if(detail){
-    // Mean width of a contiguous run of ink, weighted by its width.
-    // Large spaces between words shouldn't count as many detached letters.
-    let run=0,squared=0
-    for(let i=left;i<=right;i++){
-      if(cols[i])run++
-      else{squared+=run*run;run=0}
-    }
-    result.continuity=(squared+run*run)/(body*Math.max(1,right-left+1-gaps))
-    // Reward continuous runs within the body of letters. A projection alone
-    // can align unrelated strokes across words or across adjacent lines.
-    const mask=new Uint8Array(w*h)
-    for(let i=0;i<xs.length;i++)mask[ys[i]*w+xs[i]]=1
-    const step=Math.max(2,Math.round(body*.25))
-    let longest=0
-    for(let a=-30;a<=44;a+=2){
-      const slope=Math.tan(a*Math.PI/180)
-      const d1=step*w-Math.round(step*slope),d2=2*step*w-Math.round(2*step*slope),d3=3*step*w-Math.round(3*step*slope)
-      let count=0
-      for(let i=0;i<xs.length;i++){
-        if(ys[i]<lo-step||ys[i]>hi-2*step||xs[i]<3*step||xs[i]>=w-3*step)continue
-        const j=ys[i]*w+xs[i]
-        if(mask[j+d1]&&mask[j+d2])count+=mask[j+d3]?3:1
-      }
-      const score=count*Math.cos(a*Math.PI/180)**.5
-      if(score>longest){longest=score;result.runAngle=a}
-    }
-    result.angle=clamp(((result.runAngle??angle)+angle)/2,-30,44)
-    // A relative ink map preserves ascenders and descenders along the line.
-    const bands=new Float32Array(72*6)
-    for(let i=0;i<xs.length;i++){
-      const x=clamp((xs[i]-left)*71/(right-left),0,71)
-      const y=clamp(1+3*(ys[i]-lo)/body,0,5)
-      bands[x*6+y]+=72/xs.length
-    }
-    result.bands=bands
-  }
-  return result
-}
-export function synth(text,hand,detail=false){
-  const {page}=pen.render(text,hand)
-  const canvas=document.createElement('canvas')
-  canvas.width=Math.ceil(page.viewBox.baseVal.width);canvas.height=77
-  const ctx=canvas.getContext('2d')
-  ctx.lineWidth=1.7;ctx.lineJoin=ctx.lineCap='round'
-  for(const path of page.querySelectorAll('path')){
-    const transform=path.parentNode.transform.baseVal.consolidate()
-    if(transform)ctx.setTransform(transform.matrix)
-    else ctx.resetTransform()
-    ctx.stroke(new Path2D(path.getAttribute('d')))
-  }
-  return features(canvas,detail)
 }
 export function fit(canvas,text){
   const ref=features(canvas)
@@ -146,21 +49,6 @@ export function fit(canvas,text){
 const {extra,semi,quick,tall,latin,book}=window.PocherkStyles
 export {semi}
 export const newForms=char=>[semi[char],quick[char]].filter(Boolean)
-function distance(a,b){
-  // Banded dynamic time warping allows a letter to be wider in one sample.
-  let prev=new Float64Array(73).fill(Infinity),next=prev.slice()
-  prev[0]=0
-  for(let i=1;i<=72;i++){
-    next.fill(Infinity)
-    for(let j=Math.max(1,i-6);j<=Math.min(72,i+6);j++){
-      let cost=0
-      for(let k=0;k<6;k++)cost+=Math.abs(a[6*(i-1)+k]-b[6*(j-1)+k])
-      next[j]=cost+Math.min(prev[j-1],prev[j]+.18,next[j-1]+.18)
-    }
-    const temp=prev;prev=next;next=temp
-  }
-  return prev[72]/72
-}
 export function mixedFit(canvas,text,expanded=false,compact=false){
   const ref=features(canvas,true)
   const ordinary=synth(text,base,true)
@@ -214,7 +102,7 @@ export function mixedFit(canvas,text,expanded=false,compact=false){
     const current=hand
     const personalForms={...current.personalForms}
     delete personalForms[c]
-    const count=compact?pen.library[c].length:pen.originalCount[c]
+    const count=compact?pen.legacyCount[c]:pen.originalCount[c]
     for(let i=0;i<count;i++){
       if(pen.library[c][i]===current.personalForms?.[c])continue
       if(!current.personalForms?.[c]&&i===pen.baseForm(current.family,c))continue

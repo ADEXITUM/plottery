@@ -152,5 +152,5 @@
     }
     return paths;
   }
-  window.PocherkVariation = {random, makeVariation, flatten, subpaths};
+  window.PocherkVariation = {random, makeVariation, flatten, subpaths, segments};
 })();

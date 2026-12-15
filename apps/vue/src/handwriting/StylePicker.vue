@@ -8,6 +8,7 @@ import {axes,axisValue,wrapSample} from './fit'
 import {handwritingSample} from './samples'
 import HandComparison from './HandComparison.vue'
 import HandAlphabet from './HandAlphabet.vue'
+import PhotoFit from './PhotoFit.vue'
 import HandReview from './HandReview.vue'
 
 const props=defineProps<{
@@ -16,6 +17,7 @@ const props=defineProps<{
 }>()
 const emit=defineEmits<{close:[];apply:[handwriting:Records['handwriting']]}>()
 const store=useStudio()
+const photo=ref(false)
 const modal=ref<HTMLDialogElement>(),body=ref<HTMLElement>()
 const original=snapshot(props.target?.handwriting??store.state.handwriting)
 const initial=savedRenderHand(original)
@@ -149,7 +151,12 @@ onMounted(()=>modal.value?.showModal())
       </li>
     </ol>
     <div ref="body" class="picker-body" tabindex="-1" :aria-label="steps[step]">
-      <HandComparison ref="comparison" v-show="step===0" :text="source" :selection="!!selection.trim()" :hand="base" :personal="initial.personalForms" @change="chooseBasis"/>
+      <div v-if="step===0" class="photo-tabs">
+        <button class="quiet" :aria-pressed="!photo" @click="photo=false">По примерам</button>
+        <button class="quiet" :aria-pressed="photo" @click="photo=true">По фото · эксперимент</button>
+      </div>
+      <PhotoFit v-if="step===0&&photo" @choose="hand=>{chooseBasis(hand);go(1)}"/>
+      <HandComparison ref="comparison" v-show="step===0&&!photo" :text="source" :selection="!!selection.trim()" :hand="base" :personal="initial.personalForms" @change="chooseBasis"/>
       <template v-if="step===1">
         <div class="family-pick" role="group" aria-label="Семейство почерка">
           <button v-for="(family,id) in engine.families" :key="id" :aria-pressed="(draft.family??'round')===id"
@@ -195,7 +202,7 @@ onMounted(()=>modal.value?.showModal())
       </template>
       <div class="picker-actions">
         <button type="button" class="quiet" :disabled="busy" @click="step?go(step-1):close()">{{step||welcome?'Назад':'Отмена'}}</button>
-        <button v-if="step<3" :class="step===0&&comparison?.round?'quiet':'primary'" @click="go(step+1)">{{['Перейти к параметрам','Настроить буквы','Посмотреть результат'][step]}}</button>
+        <button v-if="step<3" v-show="step!==0||!photo" :class="step===0&&comparison?.round?'quiet':'primary'" @click="go(step+1)">{{['Перейти к параметрам','Настроить буквы','Посмотреть результат'][step]}}</button>
         <button v-else class="primary" :disabled="busy||save&&!duplicate&&!name.trim()" @click="apply">{{saveLabel}}</button>
       </div>
     </footer>
@@ -203,6 +210,8 @@ onMounted(()=>modal.value?.showModal())
 </template>
 
 <style scoped>
+.photo-tabs{display:flex;justify-content:center;gap:6px;margin:0 0 12px;flex-wrap:wrap}
+.photo-tabs [aria-pressed=true]{background:var(--tint);color:var(--accent)}
 .style-picker{width:min(914px,calc(100% - 28px));max-height:calc(100dvh - 28px);margin:auto;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);overflow:hidden;--gutter:clamp(16px,3vw,28px)}
 .style-picker[open]{display:flex;flex-direction:column}
 .style-picker::backdrop{background:#101c378f}

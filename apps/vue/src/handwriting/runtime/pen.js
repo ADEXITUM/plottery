@@ -22,6 +22,53 @@
     mixed:indices({...semi,...book,...caps,...upper}),
     tall:indices({...tall,...latin,...caps,...upper}),
   };
+  // Keep every historical index stable, including those used in the V4 study.
+  const legacyCount=Object.fromEntries(Object.entries(library).map(([c,forms])=>[c,forms.length]));
+  function cut(glyph,kind) {
+    const {w}=glyph;
+    const advance=Math.round(w*[.91,1.09,.85][kind]);
+    const round=n=>Math.round(n*100)/100;
+    function point([x,y]) {
+      const t=x/w;
+      const lift=Math.max(0,-y-19),tail=Math.max(0,y);
+      // A high waist with long loops, a low broad bowl or an arched running hand.
+      const height=kind===0?y-.48*lift+.36*tail-2*Math.sin(Math.PI*y/-20):
+        kind===1?y*.92+.18*lift-.15*tail+2.2*Math.sin(Math.PI*y/-20):
+        y-.23*lift-3*t*t+1.9*Math.sin(2*Math.PI*t);
+      const bias=kind===0?-.17*y:kind===1?.13*y:-.3*y;
+      return [round(t*advance+bias),round(height)];
+    }
+    function port([x,y,dx,dy]) {
+      const [a,b]=point([x,y]),[u,v]=point([x+dx,y+dy]);
+      return [a,b,round(u-a),round(v-b)];
+    }
+    function reshape(path) {
+      let previous;
+      return window.PocherkVariation.segments(path).map(({kind:op,points})=>{
+        const p=points.map(point),end=p.at(-1);
+        if(previous&&op==='L'&&kind===2){
+          const [x,y]=previous,[a,b]=end;
+          if(Math.hypot(x-a,y-b)>6){
+            op='Q';p.unshift([round((x+a)/2+.14*(y-b)),round((y+b)/2+.14*(a-x))]);
+          }
+        }else if(previous&&p.length>1){
+          // Pull the handles towards the chord for corners or out for full ovals.
+          for(let i=0;i<p.length-1;i++)for(let j=0;j<2;j++){
+            const mid=previous[j]+(end[j]-previous[j])*(i+1)/p.length;
+            p[i][j]=round(mid+(p[i][j]-mid)*[.76,1.17,.95][kind]);
+          }
+        }
+        previous=end;
+        return op+p.flat().join(' ');
+      }).join(' ');
+    }
+    return {w:advance,strokes:glyph.strokes.map(reshape),...(glyph.entry&&{entry:port(glyph.entry)}),...(glyph.exit&&{exit:port(glyph.exit)})};
+  }
+  for(const [c,forms] of Object.entries(library)){
+    if(!/^[а-яёa-z]$/iu.test(c))continue;
+    const sources=[styles.tall[c]??0,styles.mixed[c]??1,styles.swift[c]??0];
+    library[c]=[...forms,...sources.map((index,k)=>cut(forms[index]??forms[0],k))];
+  }
   const families = {
     round:{name:'Связный округлый',slant:8,spacing:15,joins:95,roughness:18,size:100},
     angular:{name:'Угловатый',slant:14,spacing:20,joins:60,roughness:30,size:95},
@@ -117,7 +164,16 @@
         glyph=recorded;
       } else if (entry) {
         const choices = profile.forms[entry.key];
-        const form = options.force?.[entry.key] ?? (choices?.length ? choices[Math.floor(random(seed,index,1)*choices.length)] : baseForm(profile.family,entry.key));
+        let form=options.force?.[entry.key]??choices?.[0]??baseForm(profile.family,entry.key);
+        if(choices?.length>1&&options.force?.[entry.key]===undefined){
+          const left=/\p{L}/u.test(chars[index-1]??''),right=/\p{L}/u.test(chars[index+1]??'');
+          const weight=i=>{
+            const g=entry.variants[i];
+            return 1+Number(left&&!!g?.entry)+Number(right&&!!g?.exit)+Number(!right&&!g?.exit);
+          };
+          let draw=random(seed,index,1)*choices.reduce((sum,i)=>sum+weight(i),0);
+          for(const i of choices)if((draw-=weight(i))<0){form=i;break;}
+        }
         glyph = entry.variants[form] ?? entry.variants[0];
       } else {
         if (/\s/u.test(char)) return null;
@@ -325,5 +381,5 @@
     link.href=url; link.download='roscherk.svg'; link.click();
     setTimeout(()=>URL.revokeObjectURL(url),15000);
   }
-  window.PocherkPen = { render, writer, svg, library, originalCount, families, withFamily, baseForm, download };
+  window.PocherkPen = { render, writer, svg, library, originalCount, legacyCount, families, withFamily, baseForm, download };
 })();

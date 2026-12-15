@@ -1,18 +1,25 @@
-import {samples,base,crop,fit,mixedFit,expandedFit,compactFit} from './fit.js'
+import {validation} from './validation.js'
+import {matchPhoto} from './photo.js'
+import {samples as oldSamples,base,crop,fit,mixedFit,expandedFit,compactFit} from './fit.js'
 const $=id=>document.getElementById(id)
-const version=['#v2','#v3','#v4'].indexOf(location.hash)+2
+const version=['#v2','#v3','#v4','#v5'].indexOf(location.hash)+2
+const samples=version===5?validation:oldSamples
+if(version===5){
+  $('fifth').href='#v4';$('fifth').textContent='Четвёртая проба'
+  document.querySelector('h1+p').textContent='Сравните две версии на новой строке. V4 подбирает по одной строке, V5 по двум. Порядок случайный.'
+}
 const fitted=new Map()
 const key='hand5.fit.v'+version
 window.addEventListener('hashchange',()=>location.reload())
 if(version>1){
-  document.querySelector('h1').textContent='Похож ли почерк? '+['Вторая','Третья','Четвёртая'][version-2]+' проба'
+  document.querySelector('h1').textContent='Похож ли почерк? '+['Вторая','Третья','Четвёртая','Пятая'][version-2]+' проба'
   $('version').href='#v1'
   $('version').textContent='Первая проба'
   if(version>=3){
     $('third').href='#v2'
     $('third').textContent='Вторая проба'
   }
-  if(version===4){
+  if(version>=4){
     $('view').className='full'
     $('fourth').href='#v3'
     $('fourth').textContent='Третья проба'
@@ -22,7 +29,7 @@ if(version>1){
   input.maxLength=200
   input.value='То, что мы видим в тетради, не всегда заметно в одном слове. Сегодня мы снова будем писать от руки. Много тонких линий, много повторов.'
   $('extra').className='paragraph'
-  if(version===4){
+  if(version>=4){
     const presets=document.createElement('div')
     presets.className='choice'
     const samples={'Абзац':input.value,'Соединения':'молоко молоко молоко, волна волна волна, линии на полях, тонкие тени, лето и ветер. minimum, minute, morning, hello, letter, little.',
@@ -65,9 +72,9 @@ function pair(where,text){
   for(let i=0;i<2;i++){
     const which=entry().first===(i===0)
     const wrap=version>1&&where==='extra'
-    const {page,absent}=window.PocherkPen.render(text,which?profile.hand:base,wrap?{wrap,width:600}:{})
+    const {page,absent}=window.PocherkPen.render(text,which?profile.hand:profile.reference??base,wrap?{wrap,width:600}:{})
     if(absent.size){$(where).textContent='Нет букв для '+[...absent].join(' ');return}
-    sample(where,letter(i)+(shown?(which?' · Подбор':' · Обычный'):''),page)
+    sample(where,letter(i)+(shown?(version===5?(which?' · V5':' · V4'):(which?' · Подбор':' · Обычный')):''),page)
     const box=page.lastElementChild.getBBox()
     page.setAttribute('viewBox',[box.x-5,box.y-5,Math.max(wrap?550:0,box.width+10),box.height+10].join(' '))
   }
@@ -83,10 +90,10 @@ function update(){
   const tilt=version>1?'наклон образца '+angle+'° · настройка пера '+h.slant+'°':
     'наклон '+h.slant+'°'+(h.slant!==angle?' (оценка '+angle+'° за пределами движка)':'')
   const family=window.PocherkPen.families[h.family].name
-  const style=version===4?family:h.semi?'Полупечатный':h.quick?'Беглый':family
-  $('info').textContent='Подбор '+letter(e.first?0:1)+' · '+style+' · '+tilt+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
+  const style=version>=4?family:h.semi?'Полупечатный':h.quick?'Беглый':family
+  $('info').textContent=(version===5?'V5 ':'Подбор ')+letter(e.first?0:1)+' · '+style+' · '+tilt+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
   if(version>1){
-    const forms=Object.keys(version===4?h.forms:{...h.forms,...h.personalForms})
+    const forms=Object.keys(version>=4?h.forms:{...h.forms,...h.personalForms})
     $('info').textContent+=forms.length?' · изменены буквы '+forms.join(' '):' · базовые формы букв'
   }
   $('source').textContent=line[4]+(mode?'  ·  Эту строку движок не видел при подборе.':'  ·  По этой строке подобраны параметры.')
@@ -95,6 +102,7 @@ function update(){
   original.setAttribute('aria-label','Исходный фрагмент')
   sample('view','Оригинал',original)
   $('view').prepend($('view').lastElementChild)
+  if(version===5&&!mode)sample('view','Ещё для V5',crop(photo,samples[current][3]))
   if($('custom').open)pair('extra',document.querySelector('#custom input').value)
   $('note').value=e.note||''
   const done=samples.filter(([a])=>notes[a]?.[1]!=null)
@@ -102,7 +110,8 @@ function update(){
   $('result').textContent=vote==null?'':('Выбрано «'+votes[vote]+'»'+(shown?' · подбор '+letter(e.first?0:1):''))
   const wins=done.filter(([a])=>notes[a][1]===(notes[a].first?0:1)).length
   const regular=done.filter(([a])=>notes[a][1]===(notes[a].first?1:0)).length
-  $('progress').textContent='Проверено '+done.length+' из '+samples.length+(done.length===samples.length?' · подбор '+wins+' · обычный '+regular+' · другое '+(done.length-wins-regular):' · вторая строка')
+  $('progress').textContent='Проверено '+done.length+' из '+samples.length+(done.length===samples.length?' · подбор '+wins+' · обычный '+regular+' · другое '+(done.length-wins-regular):' · проверка')
+  if(version===5)$('progress').textContent=$('progress').textContent.replace('подбор','V5').replace('обычный','V4')
   $('next').textContent=current===samples.length-1?'К первому автору':'Следующий автор →'
   save()
 }
@@ -121,10 +130,16 @@ async function select(index){
     if(request!==serial)return
     photo=image
     const line=samples[index][1]
+    if(version===5&&!fitted.has(index)){
+      const reference=compactFit(crop(image,line),line[4]).hand
+      const {hands,angle}=await matchPhoto([line,samples[index][3]].map(row=>({canvas:crop(image,row),text:row[4]})))
+      if(serial!==request)return
+      fitted.set(index,{hand:hands[0],reference,angle})
+    }
     if(!fitted.has(index))fitted.set(index,[fit,mixedFit,expandedFit,compactFit][version-1](crop(photo,line),line[4]))
     profile=fitted.get(index)
     ready=true;$('status').textContent='';$('note').disabled=false;update()
-  }catch{if(request===serial)$('status').textContent='Не удалось открыть образец. Проверьте локальные файлы HWR200.'}
+  }catch(e){console.error(e);if(request===serial)$('status').textContent='Не удалось открыть образец. Проверьте локальные файлы HWR200.'}
 }
 buttons('tabs',samples.map(([n])=>'№ '+n),select)
 buttons('modes',['Для подбора','Проверка'],i=>{mode=i;update()})
