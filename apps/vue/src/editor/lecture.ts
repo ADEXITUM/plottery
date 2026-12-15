@@ -1,9 +1,9 @@
 import type {formats} from './lecture-format'
 export {lecturePrompt} from './lecture-format'
-import type {DiagramBlock,DiagramNode,DocumentBlock} from '../data/model'
+import type {SourceFragment,DiagramBlock,DiagramNode,DocumentBlock} from '../data/model'
 import {parsePoints} from '../rendering/math-blocks'
 
-export interface Lecture {text:string;blocks:DocumentBlock[]}
+export interface Lecture {text:string;sources?:SourceFragment[];blocks:DocumentBlock[]}
 const id=()=>crypto.randomUUID()
 
 // Parse only labelled boxes and directed edges. Never evaluate Mermaid, HTML or expressions.

@@ -27,6 +27,7 @@
     "@excalidraw/excalidraw": "^0.18.1",
     "fflate": "^0.8.2",
     "jspdf": "^4.2.1",
+    "pdfjs-dist": "^6.5.438",
     "pinia": "^3.0.4",
     "points-on-curve": "1.0.1",
     "points-on-path": "0.2.1",

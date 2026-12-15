@@ -23,8 +23,12 @@ export function validateRecords(records:Records):Records {
     !user||typeof user.name!=='string'||!['apricot','tide'].includes(user.theme)||
     (user.notebooks!==undefined&&(!Array.isArray(user.notebooks)||user.notebooks.some((p:NotebookProfile)=>!p?.paper||typeof p.id!=='string'||typeof p.name!=='string'))))
     throw Error('Файл повреждён. Проверьте документ, почерк и профили тетрадей.')
+  if(doc.sources!==undefined&&(!Array.isArray(doc.sources)||doc.sources.some(s=>
+    !s||typeof s.file!=='string'||!Number.isSafeInteger(s.page)||s.page<1||
+    s.text!==undefined&&typeof s.text!=='string'||s.image!==undefined&&(typeof s.image!=='string'||!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(s.image)))))
+    throw Error('Повреждены исходные фрагменты документа.')
+
   const {math,blocks,...fields}=doc
   if(user.bed)user.bed=migrateBed(user.bed)
   return {document:{...fields,blocks:blocks??math},user,handwriting:h}
 }
-

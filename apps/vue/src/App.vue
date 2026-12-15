@@ -34,6 +34,7 @@ import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintSession} from './plotter/print-session'
 import {plotter} from './plotter/controller'
+import DocumentImport from './editor/document/DocumentImport.vue'
 import LectureImport from './editor/LectureImport.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -112,15 +113,16 @@ function align(value:Alignment) {
 }
 function startWriting() {blockId.value='';partId.value='';selected.value='';hasCaret.value=true;pasteHint.value=''}
 const lectureDialog=ref<InstanceType<typeof LectureImport>>()
-function insertLecture({text,blocks}:Lecture){
+function insertLecture({text,blocks,sources}:Lecture){
   if(!preview.value||printLocked.value)return
   const {start,end}=range.value
   const before=doc.text.slice(0,start),after=doc.text.slice(end)
   const offset=before.split('\n').filter(p=>p.trim()).length
-  const prefix=blocks.length&&before&&!before.endsWith('\n')?'\n':''
-  const suffix=blocks.length&&after&&!after.startsWith('\n')?'\n':''
+  const prefix=(blocks.length||sources?.length)&&before&&!before.endsWith('\n')?'\n':''
+  const suffix=(blocks.length||sources?.length)&&after&&!after.startsWith('\n')?'\n':''
   if(text||prefix||suffix)preview.value.insertText(prefix+text+suffix)
   separateEdit()
+  if(sources)doc.sources=[...doc.sources??[],...sources]
   for(const block of blocks)doc.blocks.push({...block,after:offset+(block.after??0)})
   if(blocks.length)pasteHint.value='Добавлено вставок: '+blocks.length
 }
@@ -469,6 +471,7 @@ async function download(all=false) {
         </div>
         <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
         <button class="glyph-action" @mousedown.prevent @click="clipboardPaste">Вставить текст</button>
+        <DocumentImport :sources="doc.sources" @insert="insertLecture"/>
         <LectureImport ref="lectureDialog" @insert="insertLecture"/>
         <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
         <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>

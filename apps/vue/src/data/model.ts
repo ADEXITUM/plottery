@@ -38,7 +38,9 @@ export type Drawing = SketchContent | TracedDrawing
 export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
 export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
 export interface Glyph {w:number;strokes:string[]}
+export type SourceFragment={file:string;page:number;text?:string;image?:string}
 export interface LetterDocument {
+  sources?:SourceFragment[]
   id?:string
   handwritingPercent?:number
   firstPageSide?:'left'|'right'
