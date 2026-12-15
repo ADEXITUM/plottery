@@ -6,5 +6,8 @@ dist/
 /apps/go/*.exe
 /build/
 /local/
+/token
+/router
+/router.txt
 
 /apps/vue/src/plotter/generated/
