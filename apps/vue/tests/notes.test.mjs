@@ -1,0 +1,32 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {planNotes,parseNotes,fitNotes} from '../src/editor/notes.ts'
+import {editText} from '../src/data/paragraphs.ts'
+
+const options={definitions:true,keepLists:true,terms:'миозин',style:'structured'}
+test('Required terms, lists and definitions survive an impossible page target',async()=>{
+  const plan=planNotes('Тема 1\nКость — орган. Много слов. Не сокращать миозин.\n1. Скелет\n2. Суставы',options)
+  const draft=await fitNotes(plan,.2,1,s=>s.split('\n').length,new AbortController().signal,()=>{})
+  assert.equal(draft,'# Тема 1\nКость — орган.\nНе сокращать миозин.\n1. Скелет\n2. Суставы')
+  assert.equal(parseNotes(draft).paragraphStyles[0].heading,true)
+})
+test('Page fit works on complete sentences with cancellation',async()=>{
+  const plan=planNotes(Array.from({length:150},(_,n)=>'Предложение '+n+'.').join(' '),options)
+  const task=new AbortController()
+  const text=await fitNotes(plan,1,4,s=>Math.ceil(s.split('\n').length/9),task.signal,()=>{})
+  assert.equal(text.split('\n').length,36)
+  task.abort()
+  await assert.rejects(fitNotes(plan,1,1,()=>1,task.signal,()=>{}),{name:'AbortError'})
+})
+test('Paragraph appearance stays with the untouched suffix',()=>{
+  const doc={text:'Первый\nЗаголовок',blocks:[],paragraphStyles:[{}, {heading:true}]}
+  editText(doc,'Первый\nДругой\nЗаголовок')
+  assert.equal(doc.paragraphStyles[2].heading,true)
+  assert.ok(!doc.paragraphStyles[1].heading)
+})
+
+test('A short draft keeps headings with their content',()=>{
+  const plan=planNotes('Тема 1\nПервый пример.\nТема 2\nВторой пример.',options)
+  assert.match(plan.compose(1),/^# Тема \d\n\S+ пример\.$/)
+  assert.equal(plan.compose(plan.count).split('\n').length,4)
+})

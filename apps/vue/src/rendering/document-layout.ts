@@ -5,6 +5,7 @@ import type {PagePaper} from '../plotter/notebook-layout'
 import {inkBounds} from '../plotter/bed'
 import {ascender,lineMetrics} from './margins'
 import {mathDrawing} from './math-blocks'
+import {tableDrawing} from './table'
 import {diagramDrawing} from './diagram'
 import {sketchDrawing} from './sketch'
 import {figureSpace,fitFigure,type FigureSpace} from './figure-size'
@@ -44,7 +45,7 @@ function sourceOffsets(raw:string,chars:string[]) {
 function prepare(block:DocumentBlock,hand:RenderHand,w:number,h:number,margins:PaperMargins):Figure {
   const floating=!!block.mode && block.mode!=='flow'
   const {maxW,maxH}=figureSpace(w,h,margins,floating)
-  const drawing=block.kind==='diagram'?diagramDrawing(block,hand,120):
+  const drawing=block.kind==='table'?tableDrawing(block,hand,maxW):block.kind==='diagram'?diagramDrawing(block,hand,120):
     block.kind==='sketch'?sketchDrawing(block.drawing,hand,maxW):mathDrawing(block,hand,maxW)
   const {width,height,zoom}=fitFigure(drawing,{maxW,maxH,width:block.width,height:block.height})
   const p=block.position
@@ -74,7 +75,7 @@ function edgeRowScale(g:SVGGElement,scale:number,above:number,below:number) {
 function corridor(start:number,end:number,y:number,floats:Figure[],rise:number,fall:number) {
   let left=start,bestX=left,bestW=0
   for(const f of floats) {
-    if(f.block.mode!=='wrap'||f.y+f.height+1<y-rise||f.y-1>y+fall) continue
+    if(f.y+f.height+1<y-rise||f.y-1>y+fall) continue
     const right=clamp(f.x-2,start,end)
     if(right-left>bestW) {bestW=right-left;bestX=left}
     left=Math.max(left,clamp(f.x+f.width+2,start,end))
@@ -136,6 +137,14 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
       Object.assign(f,prepareAt(f.block,page))
       let y=Math.max(inkBottom+1,top)
       while(true) {
+        const usable=layout.w-layout.margins.left-layout.margins.right
+        if(f.block.autoWrap&&f.block.kind==='sketch'&&after!==null&&after<nonempty&&usable>=76){
+          if(f.width>usable*.46){
+            const factor=usable*.46/f.width
+            f.width*=factor;f.height*=factor;f.zoom*=factor
+          }
+          f.x=layout.w-layout.margins.right-f.width
+        }
         for(const obstacle of [...(exclusions[page]??[])].sort((a,b)=>a.y-b.y)) {
           if(f.x+f.width>obstacle.x && f.x<obstacle.x+obstacle.width && y<obstacle.y+obstacle.height && y+f.height>obstacle.y)
             y=obstacle.y+obstacle.height+1
@@ -143,7 +152,11 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
         if(y+f.height<=layout.bottom+.00001) break
         nextPage();Object.assign(f,prepareAt(f.block,page));y=layout.margins.top
       }
-      f.page=page;f.y=y;sheet(page).runs.push(f);inkBottom=y+f.height;top=inkBottom+1
+      f.page=page;f.y=y;sheet(page).runs.push(f)
+      if(f.block.autoWrap&&f.x>layout.margins.left){
+        const list=exclusions[page]??=[]
+        list.push(f);list.sort((a,b)=>a.x-b.x)
+      }else {inkBottom=y+f.height;top=inkBottom+1}
     }
   }
   sheet(0).sites.push({after:0,row:-.7});place(0)
@@ -155,8 +168,22 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
     y=Math.min(y,bottom-fall)
     const room=corridor(margins.left,w-margins.right,y,exclusions[page]??[],rise,fall)
     if(room.width<8&&doc.text){top=y+pitch-rise;continue}
+    const style=doc.paragraphStyles?.[paragraph]
+    const narrowed=room.width<w-margins.left-margins.right-.001
+    const indent=Math.min(room.width*.28,Math.max(0,Math.min(3,style?.indent??0))*6)
+    room.width-=indent;room.x+=indent
+    if(style?.heading&&(first===0||pen.chars[first-1]==='\n')&&y>baseline+.001&&rawLines[paragraph+1]?.trim()){
+      let at=first,needed=0
+      while(at<pen.chars.length&&needed<4){
+        const part=pen.take(at,room.width/scale)
+        needed++
+        if(part.next!==part.end||part.next<=at)break
+        at=part.next
+      }
+      if(y+needed*pitch+fall>bottom&&baseline+needed*pitch+fall<=bottom){nextPage();continue}
+    }
     const segment=pen.take(first,room.width/scale)
-    if(room.width<w-margins.left-margins.right && segment.stops.at(-1)!*scale>room.width+.00001){top=y+pitch-rise;continue}
+    if(narrowed && segment.stops.at(-1)!*scale>room.width+.00001){top=y+pitch-rise;continue}
     const used=segment.stops.at(-1)!*scale,align=doc.alignments?.[paragraph]
     if(align==='justify' && segment.next===segment.end && segment.end<pen.chars.length)
       justify(segment,pen.chars,room.width/scale)
@@ -199,7 +226,9 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
       for(const f of current.figures) if(f.block.mode==='behind') flow.append(paintFigure(f,interactive))
       for(const run of current.runs) {
         if('line' in run) {
-          const g=pen.paint(run.segment,interactive)
+          const spans=doc.marks?.filter(m=>m.start<offsets[run.segment.end]&&m.end>offsets[run.segment.first])??[]
+          const accents=spans.filter(m=>m.kind==='accent')
+          const g=pen.paint(run.segment,interactive,accents.length?i=>accents.some(m=>m.start<offsets[i+1]&&m.end>offsets[i]):undefined)
           g.removeAttribute('stroke')
           const above=run.line.y-margins.top,below=bottom-run.line.y
           if(grid && (above<3*grid.height||below<2*grid.height))
@@ -207,6 +236,22 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
           const sy=run.scaleY??scale
           styleLine?.(g,run.segment.first)
           g.setAttribute('transform','translate('+(run.line.xs[0]-14*scale)+' '+(run.line.y-54*sy)+') scale('+scale+' '+sy+')')
+          const format=doc.paragraphStyles?.[run.line.paragraph]
+          if(format?.heading)g.setAttribute('data-heading','')
+          if(format?.accent){g.setAttribute('data-accent','');g.setAttribute('stroke','#a5314b')}
+          if(format?.underline||format?.heading){
+            const len=run.segment.stops.at(-1)??0
+            const y=54+Math.min(12,run.line.fall/sy*.86)
+            if(len>0)g.append(element('path',{d:'M14 '+y+'h'+len,'stroke-width':format.heading?2.7:1.6,'data-underline':''}))
+          }
+          if(!format?.underline&&!format?.heading)for(const mark of spans){
+            if(mark.kind!=='underline')continue
+            const from=run.line.offsets.findIndex((_,j)=>run.line.offsets[j+1]>mark.start)
+            const last=run.line.offsets.findIndex(pos=>pos>=mark.end)
+            const start=run.segment.stops[from],end=run.segment.stops[last<0?run.segment.stops.length-1:last]
+            const y=54+Math.min(12,run.line.fall/sy*.86)
+            if(end>start)g.append(element('path',{d:'M'+(start+14)+' '+y+'h'+(end-start),'stroke-width':1.6,'data-underline':''}))
+          }
           flow.append(g)
         } else flow.append(paintFigure(run,interactive))
       }
@@ -215,4 +260,3 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
     }
   }
 }
-

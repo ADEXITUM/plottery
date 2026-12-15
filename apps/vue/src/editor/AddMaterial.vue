@@ -3,16 +3,18 @@ import {ref,onBeforeUnmount} from 'vue'
 import Icon from '../components/Icon.vue'
 
 const sources=[
+  {id:'notes',icon:'spark',title:'Умный конспект',hint:'Подобрать объём по страницам'},
   {id:'document',icon:'pages',title:'PDF и Word',hint:'Абзацы, рисунки и сканы'},
   {id:'speech',icon:'mic',title:'Речь в текст',hint:'Аудиофайл или микрофон'},
   {id:'paste',icon:'clipboard',title:'Вставить текст',hint:'Из буфера · Ctrl+V'},
   {id:'text',icon:'page',title:'Текст лекции',hint:'Markdown и ответ из чата'},
-  {id:'generate',icon:'spark',title:'Создать с ИИ',hint:'Лекция по вашей теме'}
+  {id:'generate',icon:'pen',title:'Создать с ИИ',hint:'Лекция по вашей теме'}
 ] as const
 const objects=[
   {id:'image',icon:'image',title:'Фото или картинка',hint:'Обвести контуры'},
   {id:'sketch',icon:'pen',title:'Рисунок',hint:'Нарисовать вручную'},
   {id:'diagram',icon:'diagram',title:'Схема',hint:'Узлы и стрелки'},
+  {id:'table',icon:'table',title:'Таблица',hint:'Ячейки и заголовки'},
   {id:'graph',icon:'graph',title:'График',hint:'Построить по точкам'},
   {id:'fraction',icon:'fraction',title:'Дробь',hint:'Числитель и знаменатель'}
 ] as const
@@ -62,7 +64,7 @@ function choose(id:Action){
         </button>
       </section>
     </div>
-    <p><Icon name="help"/><span>Уже есть текст на листе? Выделите его и нажмите <strong>«Преобразовать»</strong>, чтобы собрать схему, список или конспект.</span></p>
+    <p><Icon name="help"/><span>Чтобы изменить часть текста, выделите её и нажмите <strong>«Преобразовать»</strong>. Оформление слов и абзацев — во вкладке «Текст».</span></p>
   </div>
 </template>
 <style scoped>

@@ -76,3 +76,14 @@ The editor SHALL group material sources and insertions by purpose and explain se
 #### Scenario: Choose an input
 - **WHEN** the author opens the add menu
 - **THEN** they can start document import, audio, text, generation or object creation without first opening another unrelated tool
+
+### Requirement: Конспект по объёму и оформление
+Студия SHALL локально отбирать фрагменты лекции по заданному объёму и показывать итоговую раскладку до создания отдельного документа.
+
+#### Scenario: Ограничение объёма
+- **WHEN** выбранные термины или правки пользователя приводят к превышению цели
+- **THEN** студия показывает фактическое число страниц и запрашивает подтверждение сохранения с превышением
+
+#### Scenario: Вёрстка
+- **WHEN** пользователь добавляет таблицу, выделяет часть строки цветом или располагает рисунок рядом с текстом
+- **THEN** изменения видны в общей раскладке листа, сохраняются для повторного редактирования и поддерживают отмену

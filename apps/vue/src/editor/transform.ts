@@ -100,7 +100,8 @@ export function transformResult(text:string,format:Format):Lecture{
   if(format==='compare'){
     const rows=comparison(text)
     if(rows.length<2||rows[0].length<2||rows.some(r=>r.length!==rows[0].length))throw Error('Нужно хотя бы две строки с одинаковым числом столбцов. Разделите ячейки знаком |.')
-    text=rows.map(cells=>cells.join(' | ')).join('\n')
+    if(rows.length>14||rows[0].length>6||rows.flat().some(c=>c.length>120))throw Error('До 14 строк, 6 столбцов и 120 символов в ячейке.')
+    return {text:'',blocks:[{kind:'table',id:id(),cells:rows,after:0}]}
   }
   return {text:text.trim(),blocks:[]}
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch} from 'vue'
+import TableEditor from './TableEditor.vue'
 import {paragraphs} from '../data/paragraphs'
 import type {DocumentBlock,Drawing,TracedDrawing} from '../data/model'
 import SketchEditor from './sketch/SketchEditor.vue'
@@ -25,7 +26,7 @@ function layer(up:boolean) {
   const peer=up?peers.value.at(-1)!:peers.value[0]
   result.splice(result.indexOf(peer)+(up?1:0),0,b);blocks.value=result
 }
-const names={fraction:'Дробь',graph:'График',diagram:'Схема',sketch:'Рисунок'} as const
+const names={table:'Таблица',fraction:'Дробь',graph:'График',diagram:'Схема',sketch:'Рисунок'} as const
 const sketch=ref<string|null>(null),importId=ref<string|null>(null)
 const importFile=shallowRef<File>()
 const reopen=shallowRef<TracedDrawing>()
@@ -54,7 +55,8 @@ function select(id:string) {
 function add(kind:DocumentBlock['kind']) {
   if(kind==='sketch') {sketch.value='';return}
   let block:DocumentBlock
-  if(kind==='diagram') block=createDiagram()
+  if(kind==='table')block={id:crypto.randomUUID(),kind,after:null,cells:[['Название','Значение'],['',''],['','']]}
+  else if(kind==='diagram') block=createDiagram()
   else {
     const base={id:crypto.randomUUID(),after:null}
     block=kind==='fraction'?{...base,kind,numerator:'x + 1',denominator:'2'}:{...base,kind,points:'-2; 4\n-1; 1\n0; 0\n1; 1\n2; 4'}
@@ -99,6 +101,7 @@ function place(block:DocumentBlock,value:string) {
           <button v-if="'strokes' in active.drawing&&active.drawing.originalId" class="link-btn"
             @click="reopen=active.drawing;openImport(active.id)">Изменить обводку</button>
       </template>
+      <TableEditor v-else-if="active.kind==='table'" :table="active"/>
       <div v-else-if="active.kind==='fraction'" class="fraction-inputs"><label class="field">Числитель<input v-model="active.numerator" maxlength="64"></label><label class="field">Знаменатель<input v-model="active.denominator" maxlength="64"></label></div>
       <template v-else><label class="field">Координаты x; y<textarea v-model="active.points" rows="4" spellcheck="false"></textarea></label><p class="meta">По одной точке на строку, в порядке соединения.</p></template>
       <details v-if="!active.mode||active.mode==='flow'" class="placement"><summary>Место в тексте · {{active.after===0?'в начале':active.after && positions[active.after-1]?'после абзаца '+active.after:'в конце'}}</summary>
@@ -107,7 +110,7 @@ function place(block:DocumentBlock,value:string) {
       </select></label>
       <p class="meta">«В начале» ставит объект перед текстом. «В конце» сдвигает его вслед за текстом. Выберите абзац, чтобы оставить объект сразу после него.</p>
       </details>
-      <button class="danger-btn remove-link" @click="remove"><Icon name="trash"/>Удалить {{active.kind==='diagram'?'схему':active.kind==='graph'?'график':active.kind==='sketch'?'рисунок':'дробь'}}</button>
+      <button class="danger-btn remove-link" @click="remove"><Icon name="trash"/>Удалить {{active.kind==='diagram'?'схему':active.kind==='graph'?'график':active.kind==='sketch'?'рисунок':active.kind==='table'?'таблицу':'дробь'}}</button>
     </div>
   </section>
   <SketchEditor v-if="sketch!==null" :drawing="editing?.kind==='sketch'?editing.drawing:undefined" @close="sketch=null" @apply="applySketch"/>

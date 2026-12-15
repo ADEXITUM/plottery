@@ -31,6 +31,6 @@ test('Flow and text transforms expose editable results without inventing a summa
   assert.equal(localTransform('Первое. Второе.\nТретье.','brief'),'Первое.\nТретье.')
   assert.equal(localTransform('Любой. Текст.','outline'),'- Любой.\n- Текст.')
   assert.equal(localTransform('Вид;Вес\nА;15','compare'),'Вид | Вес\nА | 15')
-  assert.equal(transformResult('|Вид|Вес|\n|---|---|\n|А|15|','compare').text,'Вид | Вес\nА | 15')
+  assert.deepEqual(transformResult('|Вид|Вес|\n|---|---|\n|А|15|','compare').blocks[0].cells,[['Вид','Вес'],['А','15']])
   assert.throws(()=>transformResult('Вид | Вес\nА','compare'),/столбцов/)
 })

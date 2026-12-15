@@ -107,6 +107,9 @@ async function onboarding(){
   await page.keyboard.press('Escape')
   await click('Как начать')
   assert.equal(await title.innerText(),'Подготовьте текст')
+  await click('Собрать конспект')
+  await page.locator('.notes textarea').waitFor()
+  assert.equal(await page.locator('.studio-guide').count(),0)
   await page.close()
 }
 async function hands(){

@@ -2,6 +2,7 @@
 import {computed,ref,watch,shallowRef,onBeforeUnmount,nextTick} from 'vue'
 import {fingerprint,listShelf,readCopy,saveCopy,removeCopy,saveSession,sessionFor,positionsFor,type Position,type ShelfItem} from './shelf'
 import type {SourceArea,SourceFragment} from '../../data/model'
+import type {Origin} from '../SmartNotes.vue'
 import type {Lecture} from '../lecture'
 import {ask,tooLarge} from '../lecture-ai'
 import {readFile,type Reader,type Sheet,type Region,type Rect} from './reader'
@@ -9,21 +10,8 @@ import {selectWords} from './selection'
 import {capture,trace,assemble,type Fragment} from './fragments'
 import SourceText from './SourceText.vue'
 import Thumbnail from './Thumbnail.vue'
-import DiagramReview from './DiagramReview.vue'
-import type {RenderHand} from '../../handwriting/engine'
-
-const props=defineProps<{work?:string;sources?:SourceFragment[];hand:RenderHand}>()
-const review=ref<Fragment>()
-let returnTo:HTMLElement|null
-function inspect(part:Fragment,event:MouseEvent){
-  returnTo=event.currentTarget as HTMLElement
-  review.value=part
-}
-function back(){
-  review.value=undefined
-  void nextTick(()=>returnTo?.focus())
-}
-const emit=defineEmits<{insert:[lecture:Lecture]}>()
+const props=defineProps<{work?:string;sources?:SourceFragment[]}>()
+const emit=defineEmits<{insert:[lecture:Lecture];notes:[origin:Origin]}>()
 const modal=ref<HTMLDialogElement>(),fileInput=ref<HTMLInputElement>(),surface=ref<HTMLDivElement>(),scroller=ref<HTMLDivElement>()
 const reader=shallowRef<Reader>(),sheet=shallowRef<Sheet>(),bitmap=shallowRef<HTMLCanvasElement>()
 const file=ref(''),error=ref(''),status=ref(''),index=ref(0),zoom=ref(100),query=ref(''),searching=ref(false)
@@ -78,7 +66,9 @@ async function refresh(){
   }
   catch{notice.value='Локальная библиотека недоступна. Выбор можно вставить до закрытия окна.'}
 }
+let sessionWork:string|undefined
 function open(){
+  sessionWork=props.work
   modal.value?.showModal()
   void refresh()
 }
@@ -93,8 +83,8 @@ let timer:ReturnType<typeof setTimeout>|undefined
 function flush(){
   clearTimeout(timer)
   timer=undefined
-  if(!fileId.value||!props.work)return
-  const session={fileId:fileId.value,work:props.work,page:index.value,zoom:zoom.value,queue:JSON.parse(JSON.stringify(queue.value))}
+  if(!fileId.value||!sessionWork)return
+  const session={fileId:fileId.value,work:sessionWork,page:index.value,zoom:zoom.value,queue:JSON.parse(JSON.stringify(queue.value))}
   positions.value[session.fileId]={fileId:session.fileId,work:session.work,page:session.page,pending:queue.value.length}
   void saveSession(session).catch(()=>{notice.value='Не удалось сохранить очередь в браузере. Вставьте фрагменты перед закрытием.'})
 }
@@ -108,7 +98,6 @@ function savePending(){if(timer)flush()}
 window.addEventListener('pagehide',savePending)
 onBeforeUnmount(()=>window.removeEventListener('pagehide',savePending))
 function reset(){
-  review.value=undefined
   cancelRecognition()
   removed.value=undefined
   flush()
@@ -339,19 +328,18 @@ function apply(){
   try{emit('insert',assemble(queue.value));queue.value=[];close()}
   catch(e){error.value=(e as Error).message}
 }
-defineExpose({open})
+defineExpose({open,close})
 </script>
 <template>
   <Teleport to="body">
-    <dialog ref="modal" class="doc-import" :class="{loaded:reader}" :aria-labelledby="review?'review-title':'import-title'" @cancel.prevent="review?back():close()">
-      <DiagramReview v-if="review?.source.image" :source="review.source.image" :hand="hand" :previous="review.diagram" @back="back" @accept="review.diagram=$event;back()"/>
-      <header v-show="!review">
+    <dialog ref="modal" class="doc-import" :class="{loaded:reader}" aria-labelledby="import-title" @cancel.prevent="close">
+      <header>
         <div><h2 id="import-title">{{file||'Импорт из PDF и Word'}}</h2>
           <small>{{docx?'Страницы DOCX зависят от шрифтов и могут отличаться от Word.':'Файлы и выбор сохраняются в этом браузере.'}}</small>
         </div>
         <button class="dismiss" aria-label="Закрыть импорт" @click="close">×</button>
       </header>
-      <p v-if="notice&&!review" class="error" role="status">{{notice}}</p>
+      <p v-if="notice" class="error" role="status">{{notice}}</p>
       <input ref="fileInput" hidden type="file" accept=".pdf,.docx" @change="selectFile">
       <section v-if="!reader" class="start">
         <button class="drop" @click="fileInput?.click()" @dragover.prevent @drop.prevent="load($event.dataTransfer?.files[0])">
@@ -388,7 +376,7 @@ defineExpose({open})
         <p v-if="status" role="status">{{status}}</p>
       </section>
       <template v-else>
-        <div v-show="!review" class="tools">
+        <div class="tools">
           <button :disabled="!index" aria-label="Предыдущая страница документа" @click="show(index-1)">←</button>
           <span>{{index+1}} / {{reader.count}}</span>
           <button :disabled="index+1>=reader.count" aria-label="Следующая страница документа" @click="show(index+1)">→</button>
@@ -405,7 +393,7 @@ defineExpose({open})
             <button :aria-pressed="mode==='ocr'" @click="mode='ocr'">Скан в текст</button>
           </fieldset>
         </div>
-        <div v-show="!review" class="doc-layout">
+        <div class="doc-layout">
           <nav class="pages" aria-label="Миниатюры страниц">
             <button v-for="n in reader.count" :key="n" :aria-label="'Страница '+n" :aria-current="n===index+1?'page':undefined" @click="show(n-1)">
               <Thumbnail :reader="reader" :index="n-1"/>
@@ -471,7 +459,6 @@ defineExpose({open})
                   <svg v-else :viewBox="'0 0 '+part.drawing.width+' '+part.drawing.height" role="img" aria-label="Штрихи рисунка">
                     <polyline v-for="(line,k) in part.drawing.strokes" :key="k" :points="line.join(' ')" fill="none" stroke="#1746a2" stroke-width="1.6"/>
                   </svg>
-                  <button class="quiet" :disabled="!!target||progress!==undefined" @click="inspect(part,$event)">{{part.diagram?'Изменить схему':'Разобрать схему с ИИ'}}</button>
                   <button v-if="part.diagram" class="link-btn" @click="part.diagram=undefined">Вернуть обводку</button>
                 </template>
                 <textarea v-model="part.value" :rows="part.drawing?1:4" :aria-label="'Фрагмент '+(i+1)" :readonly="target===part" placeholder="Подпись"></textarea>
@@ -501,9 +488,10 @@ defineExpose({open})
           </section>
         </div>
       </template>
-      <p class="error" role="alert" v-if="error&&!review">{{error}}</p>
-      <footer v-if="reader&&!review">
+      <p class="error" role="alert" v-if="error">{{error}}</p>
+      <footer v-if="reader">
         <button class="quiet" @click="reset">Мои файлы</button>
+        <button class="quiet whole" :disabled="!!target||progress!==undefined" title="Текст всех страниц и выбранные рисунки" @click="emit('notes',{reader,name:file,fileId,queue})">Конспект по всему файлу</button>
         <button class="primary" :disabled="!queue.length||!!target||progress!==undefined" @click="apply">Вставить в тетрадь</button>
       </footer>
     </dialog>
@@ -588,7 +576,9 @@ article img,article svg{width:100%;max-height:155px;object-fit:contain;backgroun
 .row small,.row label{margin-right:auto}
 summary{cursor:pointer}
 .consent{padding:10px;background:var(--tint);border-radius:8px}
-footer{border-top:1px solid var(--line)}
+footer{border-top:1px solid var(--line);flex-wrap:wrap}
+.whole{margin-left:auto}
+@media(max-width:600px){footer .quiet,footer .primary{font-size:.78rem;padding:7px 9px}footer .primary{flex:1}}
 .picked{position:absolute;pointer-events:none;background:#3564df4a;outline:1px solid #3564df66;border-radius:2px}
 .modes{margin:0;border:0;padding:0;min-width:0;flex-wrap:wrap;justify-content:center}
 .processing{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;font-size:.85rem;flex-wrap:wrap}

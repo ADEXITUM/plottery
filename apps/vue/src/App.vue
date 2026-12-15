@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {useStudio} from './data/store'
+import {toggleMark} from './data/paragraphs'
+import type {ParagraphStyle} from './data/model'
 import {randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame,type NotebookPaper,type Records,type SavedHand} from './data/model'
 import {engine} from './handwriting/engine'
 import {asBlob,notebookSize,rulingStep,size,typeset} from './rendering/pages'
@@ -37,6 +39,7 @@ import {plotter} from './plotter/controller'
 import DocumentImport from './editor/document/DocumentImport.vue'
 import LectureImport from './editor/LectureImport.vue'
 import AddMaterial,{type Action} from './editor/AddMaterial.vue'
+import SmartNotes,{type Origin} from './editor/SmartNotes.vue'
 import TransformSelection from './editor/TransformSelection.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -113,12 +116,54 @@ function align(value:Alignment) {
   const {start,end}=range.value, first=paragraphAt(start),last=paragraphAt(Math.max(start,end-1))
   doc.alignments=doc.text.split('\n').map((_,i)=>i>=first&&i<=last?value:doc.alignments?.[i]??'left')
 }
+const paragraphStyle=computed(()=>doc.paragraphStyles?.[paragraphAt(range.value.start)]??{})
+function formatParagraph(change:ParagraphStyle){
+  const {start,end}=range.value,first=paragraphAt(start),last=paragraphAt(Math.max(start,end-1))
+  doc.paragraphStyles=doc.text.split('\n').map((_,i)=>{
+    const current=doc.paragraphStyles?.[i]??{}
+    return i>=first&&i<=last?{...current,...change}:current
+  })
+}
+function inkActive(kind:'underline'|'accent'){
+  const {start,end}=range.value
+  return start===end?!!paragraphStyle.value[kind]:!!doc.marks?.some(m=>m.kind===kind&&m.start<=start&&m.end>=end)
+}
+function markInk(kind:'underline'|'accent'){
+  const {start,end}=range.value
+  if(start===end)formatParagraph({[kind]:!inkActive(kind)})
+  else doc.marks=toggleMark(doc.marks??[],{start,end,kind})
+}
+function listParagraphs(numbered:boolean){
+  const {start,end}=range.value,first=paragraphAt(start),last=paragraphAt(Math.max(start,end-1))
+  const rows=doc.text.split('\n'),pattern=numbered?/^\d+[.)]\s+/:/^•\s+/
+  const clear=rows.slice(first,last+1).every(s=>!s.trim()||pattern.test(s))
+  let n=0
+  for(let i=first;i<=last;i++){
+    if(!rows[i]?.trim())continue
+    const line=rows[i].replace(/^(?:\d+[.)]|•|-)\s+/,'')
+    rows[i]=clear?line:(numbered?++n+'. ':'• ')+line
+  }
+  changeText(rows.join('\n'),'insertReplacementText',false)
+  const a=rows.slice(0,first).join('\n').length+Number(first>0),b=rows.slice(0,last+1).join('\n').length
+  nextTick(()=>preview.value?.setWritingRange(a,b))
+}
 function startWriting() {blockId.value='';partId.value='';selected.value='';hasCaret.value=true;pasteHint.value=''}
 const lectureDialog=ref<InstanceType<typeof LectureImport>>()
 const documents=ref<InstanceType<typeof DocumentImport>>()
 const blocksPanel=ref<InstanceType<typeof BlockEditor>>()
+const notes=shallowRef<Origin>()
+async function saveNotes(document:LetterDocument){
+  if(printLocked.value)throw Error('Идёт печать')
+  if(notes.value?.audio&&!lectureDialog.value?.allowNotes())return
+  await store.openDocument({...store.state,document})
+  if(notes.value?.reader)documents.value?.close()
+  if(notes.value?.audio)lectureDialog.value?.finish()
+  notes.value=undefined
+  onDocumentOpened()
+}
 async function addMaterial(action:Action){
   if(printLocked.value)return
+  if(action==='notes'){notes.value={name:''};return}
   if(action==='document')return documents.value?.open()
   if(action==='paste')return clipboardPaste()
   if(action==='text'||action==='speech'||action==='generate')return lectureDialog.value?.open('',action)
@@ -151,7 +196,7 @@ function applyTransform({text,blocks}:Lecture,append:boolean){
   nextTick(()=>{
     preview.value?.focusWriting()
     preview.value?.setWritingRange(insertion.length,insertion.length)
-    if(blocks.length)pasteHint.value='Схема готова. Изменить её можно во «Вставках».'
+    if(blocks.length)pasteHint.value='Объект можно изменить во «Вставках».'
   })
 }
 function insertLecture({text,blocks,sources}:Lecture){
@@ -512,8 +557,8 @@ async function download(all=false) {
         </div>
         <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
         <AddMaterial @choose="addMaterial"/>
-        <DocumentImport ref="documents" :hand="renderHand" :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
-        <LectureImport ref="lectureDialog" @insert="insertLecture"/>
+        <DocumentImport @notes="notes=$event" ref="documents" :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
+        <LectureImport @notes="notes={name:'Текст лекции',text:$event,audio:true}" ref="lectureDialog" @insert="insertLecture"/>
         <button v-if="range.start!==range.end&&doc.text.slice(range.start,range.end).trim()" class="glyph-action transform-action" @mousedown.prevent @click="openTransform"><Icon name="spark"/>Преобразовать</button>
         <button v-if="hasCaret&&caretLetter&&!blockId&&range.end-range.start<=1" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
         <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>
@@ -533,6 +578,21 @@ async function download(all=false) {
         <section v-if="tool==='text'" class="text-settings">
           <HandDropdown @apply="applyStyle" @add="styleSource='add'" @settings="openLibrary('hands')"/>
           <HandwritingSize :doc="doc"/>
+          <details class="paragraph-tools">
+            <summary>Оформление текста</summary>
+            <p class="meta">Выделите слова для подчёркивания или цвета. Без выделения изменится весь абзац.</p>
+            <div class="inline">
+              <button :aria-pressed="!!paragraphStyle.heading" @mousedown.prevent @click="formatParagraph({heading:!paragraphStyle.heading})">Заголовок</button>
+              <button :aria-pressed="inkActive('underline')" @mousedown.prevent @click="markInk('underline')"><u>Подчеркнуть</u></button>
+              <button :aria-pressed="inkActive('accent')" @mousedown.prevent @click="markInk('accent')">Цветной акцент</button>
+              <button @mousedown.prevent @click="listParagraphs(false)">• Список</button>
+              <button @mousedown.prevent @click="listParagraphs(true)">1. Нумерация</button>
+            </div>
+            <label class="inline">Отступ
+              <select :value="paragraphStyle.indent??0" @change="formatParagraph({indent:Number(($event.target as HTMLSelectElement).value)})"><option v-for="n in [0,1,2,3]" :key="n" :value="n">{{n?n*6+' мм':'Нет'}}</option></select>
+            </label>
+            <p class="meta">Цвет виден на экране и в файле. Плоттер пишет установленной ручкой.</p>
+          </details>
           <div>
             <label class="check"><input type="checkbox" v-model="doc.scanInk">Переменный нажим</label>
             <p class="meta">Эксперимент · Только для текста в скане PNG и PDF.</p>
@@ -646,7 +706,8 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
-<StudioGuide v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide @choose="closeGuide();returnToEditor();nextTick(()=>addMaterial($event))" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="styleSource='add'" @edit="chooseHandwriting"/>

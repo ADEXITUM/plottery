@@ -3,7 +3,9 @@ import type {DocumentBlock,ObjectBox,ObjectMode} from '../data/model'
 const props=defineProps<{block:DocumentBlock;box:ObjectBox;pageCount:number}>()
 const emit=defineEmits<{locate:[]}>()
 function changeMode(e:Event) {
-  const mode=(e.target as HTMLSelectElement).value as ObjectMode
+  const value=(e.target as HTMLSelectElement).value
+  const mode=value==='auto'?'flow':value as ObjectMode
+  props.block.autoWrap=value==='auto'
   const {page,x,y}=props.box
   props.block.position={page,x,y};props.block.mode=mode
   emit('locate')
@@ -23,7 +25,8 @@ function coordinate(e:Event,axis:'x'|'y'|'page') {
 }
 </script>
 <template><div class="object-settings">
-  <label class="field">Размещение<select :value="block.mode??'flow'" @change="changeMode">
+  <label class="field">Размещение<select :value="block.autoWrap&&(!block.mode||block.mode==='flow')?'auto':block.mode??'flow'" @change="changeMode">
+    <option v-if="block.kind==='sketch'" value="auto">Авто · рядом с абзацем</option>
     <option value="flow">Между абзацами</option><option value="wrap">Обтекание текстом</option>
     <option value="front">Поверх текста</option><option value="behind">За текстом</option>
   </select></label>

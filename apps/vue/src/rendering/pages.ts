@@ -75,7 +75,7 @@ export function makePage(pages:Pages,index:number,doc:PagePaper,mode:Mode,theme:
     grad.append(...palette.map((v,i)=>svg('stop',{offset:i,'stop-color':v})))
     defs.append(grad); flow.setAttribute('stroke','url(#ink-wash)')
     for(const [i,g] of [...flow.children].entries()) {
-      if(!(g instanceof SVGGElement)) continue
+      if(!(g instanceof SVGGElement)||g.hasAttribute('data-accent')) continue
       const m=g.transform.baseVal.consolidate()!.matrix.inverse(), id='ink-'+i
       defs.append(svg('linearGradient',{id,href:'#ink-wash',gradientTransform:'matrix('+[m.a,m.b,m.c,m.d,m.e,m.f].join(' ')+')'}))
       g.setAttribute('stroke','url(#'+id+')')

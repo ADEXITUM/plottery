@@ -5,21 +5,23 @@ import Icon from '../components/Icon.vue'
 import {engine} from '../handwriting/engine'
 import {useStudio} from '../data/store'
 import {lectureLine,looksFormatted,parseLecture} from './lecture'
+import type {Action} from './AddMaterial.vue'
 import DocumentFiles from './DocumentFiles.vue'
 
 const store=useStudio()
 const props=defineProps<{firstVisit:boolean;readyToPrint:boolean;choosingHandwriting:boolean}>()
-const emit=defineEmits<{close:[];created:[];opened:[];paper:[];print:[];handwriting:[]}>()
+const emit=defineEmits<{close:[];created:[];opened:[];paper:[];print:[];handwriting:[];choose:[action:Action]}>()
 const steps=[
-  {title:'Подготовьте текст',body:'Пишите прямо на листе или нажмите «Добавить» над ним. Можно взять фрагменты из PDF и Word, расшифровать запись или создать лекцию по теме.',tip:''},
+  {title:'Подготовьте текст',body:'Пишите на листе или выберите, с чего хотите начать. Все эти инструменты есть в меню «Добавить».',tip:''},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
   {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите «Плоттер USB» и порт. '+penOrigin,tip:'Для пробы без USB выберите «Симулятор». Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
 ]
 const examples=[
-  {name:'PDF и Word',icon:'pages',body:'«Добавить» → «PDF и Word». Нажмите на абзацы в нужном порядке. Повторный клик снимет выбор. На скане обведите текст в режиме «Скан в текст».'},
-  {name:'Аудио',icon:'mic',body:'«Добавить» → «Речь в текст». Загрузите запись или включите микрофон. Расшифровка работает в браузере. Проверьте её перед вставкой.'},
-  {name:'Схемы',icon:'diagram',body:'Для готового списка выделите строки и нажмите «Преобразовать». Для пустой схемы выберите «Добавить» → «Схема». Подписи и стрелки меняются во «Вставках».'}
+  {name:'Конспект',action:'notes',label:'Собрать конспект',icon:'spark',body:'«Добавить» → «Умный конспект». Выберите файл или вставьте лекцию, укажите число страниц. Проверьте текст, рисунки и прогноз времени перед сохранением.'},
+  {name:'PDF и Word',action:'document',label:'Открыть PDF или Word',icon:'pages',body:'«Добавить» → «PDF и Word». Нажмите на абзацы в нужном порядке. Повторный клик снимет выбор. На скане обведите текст в режиме «Скан в текст».'},
+  {name:'Аудио',action:'speech',label:'Расшифровать запись',icon:'mic',body:'«Добавить» → «Речь в текст». Загрузите запись или включите микрофон. Расшифровка работает в браузере. Проверьте её перед вставкой.'},
+  {name:'Схемы',action:'diagram',label:'Создать схему',icon:'diagram',body:'Для готового списка выделите строки и нажмите «Преобразовать». Для пустой схемы выберите «Добавить» → «Схема». Подписи и стрелки меняются во «Вставках».'}
 ] as const
 const example=ref(0)
 const step=defineModel<number>('step',{required:true})
@@ -104,7 +106,7 @@ onMounted(()=>modal.value?.showModal())
           <DocumentFiles :disabled="busy" @opened="emit('opened')"/>
         </template>
       </div>
-      <p class="guide-tip">{{hasText?'Вы видите первые слова. Весь текст откроется в новом документе.':'Для PDF, Word или аудио начните с чистого листа и нажмите «Добавить». Работы сохраняются в «Моих документах».'}}</p>
+      <p class="guide-tip">{{hasText?'Вы видите первые слова. Весь текст откроется в новом документе.':'Начните с чистого листа. В меню «Добавить» можно открыть PDF, Word, аудио или собрать конспект под нужное число страниц.'}}</p>
       <footer v-if="!hasText&&!busy">
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
@@ -119,9 +121,10 @@ onMounted(()=>modal.value?.showModal())
         <button v-for="(item,i) in examples" :key="i" :aria-pressed="example===i" @click="example=i"><Icon :name="item.icon"/>{{item.name}}</button>
       </div>
       <p aria-live="polite">{{examples[example].body}}</p>
+      <button class="quiet" @click="emit('choose',examples[example].action)">{{examples[example].label}}</button>
     </div>
     <p v-else class="guide-tip">{{steps[index].tip}}</p>
-    <button v-if="index===0" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
+    <button v-if="index===1" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
     <footer>
       <button v-if="index||firstVisit" class="quiet" @click="turn(index-1,$event)"><Icon name="back"/>Назад</button>
       <button v-else class="link-btn" @click="emit('close')">К редактору</button>
@@ -157,7 +160,9 @@ onMounted(()=>modal.value?.showModal())
 .guide-progress progress {width:66px;height:4px;accent-color:var(--accent)}
 .examples{margin:16px 0 10px;padding:10px;border:1px solid var(--line);border-radius:12px}
 .examples>div{display:flex;gap:4px}
-.examples button{flex:1;display:grid;justify-items:center;gap:5px;font-weight:600;white-space:nowrap;font-size:.82rem;color:var(--muted);padding:8px 4px;border-radius:8px}
+@media(max-width:480px){.examples>div{display:grid;grid-template-columns:1fr 1fr}}
+.examples>.quiet{margin:10px 5px 3px;font-size:.86rem;color:var(--accent)}
+.examples>div button{flex:1;display:grid;justify-items:center;gap:5px;font-weight:600;white-space:nowrap;font-size:.82rem;color:var(--muted);padding:8px 4px;border-radius:8px}
 .examples [aria-pressed=true]{background:var(--tint);color:var(--accent)}
 .examples p{margin:10px 5px 3px;color:var(--muted);font-size:.88rem}
 .studio-guide h2 {margin:7px 0;font-size:1.42rem;line-height:1.2}

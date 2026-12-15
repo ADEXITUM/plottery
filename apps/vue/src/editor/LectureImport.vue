@@ -3,7 +3,7 @@ import {computed,ref,onBeforeUnmount,onMounted,nextTick} from 'vue'
 import {lecturePrompt,parseLecture,type Lecture} from './lecture'
 import {ask,available,tooLarge} from './lecture-ai'
 
-const emit=defineEmits<{insert:[content:Lecture]}>()
+const emit=defineEmits<{insert:[content:Lecture];notes:[text:string]}>()
 const modal=ref<HTMLDialogElement>(),frame=ref<HTMLIFrameElement>(),promptField=ref<HTMLTextAreaElement>()
 const modes={text:'Текст',speech:'Речь в текст',generate:'Генерация'}
 type Mode=keyof typeof modes
@@ -110,7 +110,10 @@ async function copy(){
     notice.value='Выделенный текст можно скопировать вручную.'
   }
 }
-defineExpose({open})
+function allowNotes(){
+  return frame.value?.contentDocument?.body?.dataset.unsaved!=='true'||confirm('Создать конспект и закрыть окно? Сначала сохраните нужные аудиофайлы и исходную расшифровку.')
+}
+defineExpose({open,allowNotes,finish:()=>modal.value?.close()})
 </script>
 <template>
   <dialog class="image-dialog lecture" ref="modal" aria-labelledby="lecture-title" @close="clearSession" @cancel.prevent="close(true)">
@@ -165,6 +168,7 @@ defineExpose({open})
       <p v-if="result.error" class="output-error" role="alert">{{result.error}}</p>
       <p v-else-if="draft">Символов {{result.lecture?.text.length}} · Вставок {{result.lecture?.blocks.length}}</p>
       <div class="actions">
+        <button class="quiet" :disabled="!canInsert" @click="emit('notes',draft)">Умный конспект</button>
         <button class="primary" :disabled="!canInsert||!!result.error" @click="insert(result.lecture)">{{mode==='speech'&&answer===undefined?'Вставить расшифровку':'Вставить лекцию'}}</button>
         <button v-if="result.error||result.lecture?.text!==draft||result.lecture?.blocks.length" class="link-btn" :disabled="!canInsert" @click="insert({text:draft,blocks:[]})">Как обычный текст</button>
       </div>
