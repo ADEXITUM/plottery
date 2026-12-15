@@ -1,21 +1,40 @@
-import {samples,base,crop,fit,mixedFit,expandedFit} from './fit.js'
+import {samples,base,crop,fit,mixedFit,expandedFit,compactFit} from './fit.js'
 const $=id=>document.getElementById(id)
-const version=location.hash==='#v3'?3:location.hash==='#v2'?2:1
+const version=['#v2','#v3','#v4'].indexOf(location.hash)+2
+const fitted=new Map()
 const key='hand5.fit.v'+version
 window.addEventListener('hashchange',()=>location.reload())
 if(version>1){
-  document.querySelector('h1').textContent='Похож ли почерк? '+(version===3?'Третья':'Вторая')+' проба'
+  document.querySelector('h1').textContent='Похож ли почерк? '+['Вторая','Третья','Четвёртая'][version-2]+' проба'
   $('version').href='#v1'
   $('version').textContent='Первая проба'
-  if(version===3){
+  if(version>=3){
     $('third').href='#v2'
     $('third').textContent='Вторая проба'
+  }
+  if(version===4){
+    $('view').className='full'
+    $('fourth').href='#v3'
+    $('fourth').textContent='Третья проба'
   }
   $('custom').querySelector('summary').textContent='Проверить на абзаце или написать своё'
   const input=$('custom').querySelector('input')
   input.maxLength=200
   input.value='То, что мы видим в тетради, не всегда заметно в одном слове. Сегодня мы снова будем писать от руки. Много тонких линий, много повторов.'
   $('extra').className='paragraph'
+  if(version===4){
+    const presets=document.createElement('div')
+    presets.className='choice'
+    const samples={'Абзац':input.value,'Соединения':'молоко молоко молоко, волна волна волна, линии на полях, тонкие тени, лето и ветер. minimum, minute, morning, hello, letter, little.',
+      'English':'When the morning light falls on a page, the little letters begin to dance. A quick brown fox jumps over the lazy dog.'}
+    for(const [name,text] of Object.entries(samples)){
+      const button=document.createElement('button')
+      button.textContent=name
+      button.onclick=()=>{input.value=text;input.dispatchEvent(new Event('input'))}
+      presets.append(button)
+    }
+    input.before(presets)
+  }
 }
 let notes={}
 try{notes=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
@@ -63,10 +82,11 @@ function update(){
   $('info').hidden=!shown
   const tilt=version>1?'наклон образца '+angle+'° · настройка пера '+h.slant+'°':
     'наклон '+h.slant+'°'+(h.slant!==angle?' (оценка '+angle+'° за пределами движка)':'')
-  const style=h.semi?'Полупечатный':h.quick?'Беглый':window.PocherkPen.families[h.family].name
+  const family=window.PocherkPen.families[h.family].name
+  const style=version===4?family:h.semi?'Полупечатный':h.quick?'Беглый':family
   $('info').textContent='Подбор '+letter(e.first?0:1)+' · '+style+' · '+tilt+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
   if(version>1){
-    const forms=Object.keys({...h.forms,...h.personalForms})
+    const forms=Object.keys(version===4?h.forms:{...h.forms,...h.personalForms})
     $('info').textContent+=forms.length?' · изменены буквы '+forms.join(' '):' · базовые формы букв'
   }
   $('source').textContent=line[4]+(mode?'  ·  Эту строку движок не видел при подборе.':'  ·  По этой строке подобраны параметры.')
@@ -101,7 +121,8 @@ async function select(index){
     if(request!==serial)return
     photo=image
     const line=samples[index][1]
-    profile=[fit,mixedFit,expandedFit][version-1](crop(photo,line),line[4])
+    if(!fitted.has(index))fitted.set(index,[fit,mixedFit,expandedFit,compactFit][version-1](crop(photo,line),line[4]))
+    profile=fitted.get(index)
     ready=true;$('status').textContent='';$('note').disabled=false;update()
   }catch{if(request===serial)$('status').textContent='Не удалось открыть образец. Проверьте локальные файлы HWR200.'}
 }

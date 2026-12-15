@@ -11,15 +11,15 @@ for(const file of ['mediabunny.mjs','transformers.min.js','ort-wasm-simd-threade
     'onnx/encoder_model_quantized.onnx','onnx/decoder_model_merged_quantized.onnx'].map(n=>'onnx-community/whisper-'+size+'/'+n))])
   files.set('/speech/'+file,'local/speech-demo/'+file)
 for(let id=0;id<14;id++)files.set('/page/'+id,'local/hand5-demo/authors/'+id+'.jpg')
-const parts=['priority','other','latin','symbols','ru-forms','latin-digit-forms','accents','variation','pen']
-const pen=(await Promise.all(parts.map(n=>readFile(new URL('apps/vue/src/handwriting/runtime/'+n+'.js',root),'utf8')))).join('\n;\n')
+const parts=['priority','other','latin','symbols','ru-forms','latin-digit-forms','styles','accents','variation','pen']
+const pen=async()=>(await Promise.all(parts.map(n=>readFile(new URL('apps/vue/src/handwriting/runtime/'+n+'.js',root),'utf8')))).join('\n;\n')
 const types={'.html':'text/html; charset=utf-8','.css':'text/css','.js':'text/javascript','.mjs':'text/javascript','.jpg':'image/jpeg','.wav':'audio/wav','.wasm':'application/wasm','.json':'application/json'}
 const address='127.0.0.1',port=4320
 createServer(async(req,res)=>{
   const path=files.get(req.url)
   if(req.headers.host!==address+':'+port||req.method!=='GET'||(!path&&req.url!=='/pen.js'))return res.writeHead(404).end()
   try{
-    let body=path?await readFile(new URL(path,root)):pen
+    let body=path?await readFile(new URL(path,root)):await pen()
     if(req.url==='/speech/')body=body.toString().replace('<html lang="ru">','<html lang="ru" data-lab>')
     res.writeHead(200,{'Content-Type':types[extname(path||'pen.js')]||'application/octet-stream',
       'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff',

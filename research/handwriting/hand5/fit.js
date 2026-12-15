@@ -143,71 +143,8 @@ export function fit(canvas,text){
   return {hand:best,angle:ref.angle}
 }
 
-// Experimental forms exist in this page only. Use different entry / exit
-// heights so the pen safely recomputes neighbour intersections and lifts.
-function joined(w,from,to,curve,...marks){
-  return {w,entry:[0,from,1,-.5],exit:[w,to,1,-.5],strokes:['M0 '+from+' '+curve,...marks]}
-}
-const extra={
-  т:joined(26,-6,-3,'Q3 -10 6 -19 L4 -2 C9 -24 16 -25 13 -12 L11 -1 C14 -16 25 -29 21 -12 Q16 5 26 -3','M6 -24 Q15 -26 24 -24'),
-  н:joined(23,-3,-8,'Q5 -11 6 -20 L3 0 Q4 -11 10 -10 Q18 -8 18 -19 L15 -4 Q14 5 23 -8'),
-  д:joined(23,-7,-3,'C5 -22 21 -25 16 -13 C12 1 1 5 3 -7 Q5 -19 18 -19 L15 6 C13 20 1 11 9 6 Q16 1 23 -3'),
-  в:joined(20,-3,-7,'C4 -9 17 -35 10 -31 C6 -29 4 -5 6 -2 C12 6 22 -16 13 -14 Q5 -14 7 -4 Q10 4 20 -7'),
-  м:joined(29,-3,-7,'Q4 -1 8 -19 L12 -1 L24 -20 L22 -4 Q22 3 29 -7'),
-  о:joined(19,-7,-11,'C5 -22 20 -24 15 -9 C11 3 0 4 3 -7 Q6 -17 13 -18 Q11 -9 19 -11'),
-  п:joined(21,-5,-3,'Q5 -14 6 -20 L4 -1 Q8 -20 15 -19 C23 -18 9 6 21 -3'),
-  и:joined(22,-8,-4,'L6 -19 Q0 1 6 -1 Q12 -3 18 -19 L15 -6 Q13 3 22 -4')
-}
-// A compact hand with open strokes and selective joins. These are independent
-// outlines, so the ascenders, bowls and terminals can change together.
-const free=(w,...strokes)=>({w,strokes})
-const dots=['M7 -24 l.5 -1','M13 -25 l.5 -1']
-const semiE=joined(18,-8,-5,'Q19 -11 13 -18 C7 -24 -2 -5 6 -2 Q12 1 18 -5')
-const semiI=joined(21,-6,-4,'L4 -18 Q1 -1 6 -2 Q12 -4 16 -19 Q13 3 21 -4')
-export const semi={
-  а:free(19,'M14 -16 C7 -25 -3 -3 5 -1 Q11 0 15 -16 Q13 -1 18 -2'),
-  б:free(19,'M18 -29 C13 -25 2 -29 3 -9 C4 4 16 0 16 -10 Q16 -21 4 -13'),
-  в:free(17,'M4 -1 Q2 -21 9 -21 C17 -21 13 -12 5 -10 C21 -15 17 1 4 -1'),
-  г:joined(16,-11,-4,'Q6 -21 11 -18 C16 -15 -5 6 16 -4'),
-  д:free(19,'M15 -16 Q9 -21 4 -13 C-3 2 11 6 15 -15 L14 5 Q12 17 3 9'),
-  е:semiE,ё:{...semiE,strokes:[...semiE.strokes,...dots]},
-  ж:free(26,'M2 -18 Q15 -9 1 -1','M14 -20 Q11 -9 13 -1','M23 -19 Q20 -10 13 -10 Q19 -12 25 0'),
-  з:free(17,'M3 -16 C12 -24 20 -14 7 -10 C21 -11 15 5 2 -2'),
-  и:semiI,й:{...semiI,strokes:[...semiI.strokes,'M7 -25 Q10 -20 15 -26']},
-  к:free(17,'M4 -19 L3 -1','M16 -19 Q11 -10 4 -9 Q10 -11 16 0'),
-  л:joined(20,-3,-4,'Q5 1 10 -18 Q12 -20 13 -11 Q15 2 20 -4'),
-  м:free(24,'M1 -1 Q6 -10 6 -18 L11 -4 Q16 -11 19 -19 L22 -1'),
-  н:free(19,'M4 -19 L3 -1 L4 -9 Q13 -9 16 -13','M16 -20 Q13 -2 17 -1'),
-  о:joined(17,-8,-10,'Q1 -20 10 -18 C18 -16 13 1 5 -1 C-3 -3 5 -21 11 -17 Q12 -10 17 -10'),
-  п:free(19,'M3 -1 L4 -17 Q11 -21 15 -18 L16 -1'),
-  р:free(19,'M4 -17 L2 9','M4 -12 C9 -23 18 -20 15 -10 Q12 2 4 -3'),
-  с:joined(17,-9,-5,'Q6 -20 13 -17 C5 -22 -5 8 17 -5'),
-  т:free(20,'M1 -17 Q9 -20 19 -18','M10 -18 Q8 -5 10 -1'),
-  у:free(19,'M3 -18 Q4 1 11 -4 L16 -18 Q15 4 7 9 Q4 12 1 9'),
-  ф:free(24,'M13 -27 L11 9','M11 -13 C3 -26 -5 -2 10 -4 C20 -1 28 -22 13 -15'),
-  х:free(18,'M3 -18 L15 -1','M16 -19 Q5 -8 2 0'),
-  ц:free(21,'M3 -19 Q1 -3 5 -2 Q14 -1 15 -19 L15 -2 Q22 -7 18 6'),
-  ч:free(18,'M3 -19 Q1 -4 14 -12','M15 -19 L14 0'),
-  ш:free(27,'M3 -19 Q1 0 6 -2 Q12 0 13 -18 Q11 0 17 -2 Q23 -2 24 -19'),
-  щ:free(30,'M3 -19 Q1 0 6 -2 Q12 0 13 -18 Q11 0 17 -2 Q23 -2 24 -19 L24 -2 Q31 -6 27 6'),
-  ъ:free(21,'M1 -15 L2 -18 L8 -19 L7 -1 C22 -1 22 -14 8 -10'),
-  ы:free(23,'M4 -19 L3 -2 C15 0 17 -12 4 -10','M20 -19 L19 -1'),
-  ь:free(16,'M4 -19 Q2 -8 3 -1 C17 -2 17 -13 4 -10'),
-  э:free(18,'M2 -16 C18 -26 21 1 2 -2','M6 -9 L14 -10'),
-  ю:free(25,'M4 -19 L3 -1','M3 -10 L11 -10','M19 -19 C10 -19 8 -1 15 -1 C23 -1 26 -18 18 -19'),
-  я:free(18,'M15 -1 L15 -18 C1 -21 -2 -6 14 -9','M11 -9 L2 -1')
-}
-const quick={
-  а:joined(20,-10,-5,'C6 -20 14 -21 14 -16 C6 -21 -1 0 6 -1 Q12 -3 15 -18 Q11 6 20 -5'),
-  е:joined(17,-5,-7,'Q17 -12 11 -18 Q6 -21 3 -10 C1 -1 9 2 17 -7'),
-  к:joined(20,-4,-3,'L6 -19 L4 -1 Q6 -9 9 -10 Q15 -13 17 -20 Q15 -12 9 -10 Q14 -10 16 -4 Q18 -1 20 -3'),
-  л:joined(22,-6,-3,'Q4 3 8 -11 L13 -20 L15 -4 Q17 1 22 -3'),
-  н:joined(21,-8,-3,'L5 -18 L3 -2 L5 -11 Q15 -7 16 -19 L15 -5 Q15 0 21 -3'),
-  р:joined(20,-4,-7,'L6 -19 L2 11 L5 -10 C17 -31 23 -8 11 -4 Q7 -3 6 -7 Q10 1 20 -7'),
-  с:joined(16,-9,-3,'Q12 -24 14 -16 C5 -23 -5 5 16 -3'),
-  т:joined(25,-4,-6,'Q4 -7 6 -19 L4 -3 L12 -19 L12 -2 L20 -19 Q16 4 25 -6'),
-  у:joined(21,-7,-6,'L5 -19 C1 -3 5 3 12 -9 L17 -18 C14 15 0 15 5 6 Q9 1 21 -6')
-}
+const {extra,semi,quick,tall,latin,book}=window.PocherkStyles
+export {semi}
 export const newForms=char=>[semi[char],quick[char]].filter(Boolean)
 function distance(a,b){
   // Banded dynamic time warping allows a letter to be wider in one sample.
@@ -224,38 +161,50 @@ function distance(a,b){
   }
   return prev[72]/72
 }
-export function mixedFit(canvas,text,expanded=false){
+export function mixedFit(canvas,text,expanded=false,compact=false){
   const ref=features(canvas,true)
+  const ordinary=synth(text,base,true)
+  const proportion=ref.aspect/ordinary.aspect
+  // A neighbouring line can inflate the measured height. Bound the target
+  // and give tall loops priority only for very dense, connected samples.
+  const narrow=compact&&proportion<.65&&ref.gaps<.16
+  const target=compact?Math.max(ref.aspect,.35*ordinary.aspect):ref.aspect
   const joins=clamp(115-245*ref.gaps,30,99)
   const rhythm=clamp(42+60*(ref.spread-1.62),30,82)
   let hand=base,best=Infinity
-  function evaluate(candidate){
-    const m=synth(text,candidate,true)
+  function evaluate(candidate,m=synth(text,candidate,true)){
     const gapWeight=expanded?2.2:1.4
     const score=distance(ref.bands,m.bands)+.03*Math.abs(m.angle-ref.angle)+
       (expanded?.32*Math.abs(Math.log(m.continuity/ref.continuity)):0)+
-      1.6*Math.abs(Math.log(m.aspect/ref.aspect))+gapWeight*Math.abs(m.gaps-ref.gaps)+
+      (compact?2.2:1.6)*Math.abs(Math.log(m.aspect/target))+gapWeight*Math.abs(m.gaps-ref.gaps)+
+      (narrow&&!candidate.tall ? .32 : 0)+
       .45*Math.abs(m.spread-ref.spread)+.55*Math.abs(m.bridges-ref.bridges)
     if(score<best){hand=candidate;best=score}
     return m
   }
-  evaluate(base)
+  evaluate(base,ordinary)
   // The native shapes already lean. Measure their rendered lean before
   // applying shear; the studio slider limits do not apply to these trials.
   // Keep print shapes as individual candidates. A print-only starting
   // alphabet makes all unseen letters look typeset on the control line.
   const families=expanded?['round','angular','quick','semi']:['round','angular','print']
+  if(compact)families.push('tall')
   for(const family of families){
     const h={...base,family,rhythm,joins,roughness:clamp(.66*rhythm,18,52),flourish:78}
     if(family==='semi')Object.assign(h,{family:'round',semi:true,personalForms:semi})
     if(family==='quick')Object.assign(h,{family:'round',quick:true,personalForms:{...extra,...quick}})
+    if(family==='tall')Object.assign(h,{family:'round',tall:true,personalForms:tall})
+    if(compact&&h.personalForms){
+      h.family=h.tall?'tall':h.semi?'mixed':'swift'
+      h.personalForms={...h.personalForms,...(h.semi?book:latin)}
+    }
     const native=synth(text,{...h,slant:0},true).angle
     const tilt=Math.atan(Math.tan(ref.angle*Math.PI/180)-Math.tan(native*Math.PI/180))*180/Math.PI
     for(const shift of [-6,0,6]){
       const slant=clamp(tilt+shift,-36,30)
       const initial=synth(text,{...h,slant})
-      for(const spacing of [6,16,28]){
-        const width=clamp(100*ref.aspect/initial.aspect-(spacing-15)*.8,80,120)
+      for(const spacing of compact?[3,10,18,28]:[6,16,28]){
+        const width=clamp(100*target/initial.aspect-(spacing-15)*.8,compact?45:80,120)
         evaluate({...h,slant,width,spacing})
       }
     }
@@ -265,13 +214,26 @@ export function mixedFit(canvas,text,expanded=false){
     const current=hand
     const personalForms={...current.personalForms}
     delete personalForms[c]
-    for(const [i] of pen.library[c].entries()){
+    const count=compact?pen.library[c].length:pen.originalCount[c]
+    for(let i=0;i<count;i++){
+      if(pen.library[c][i]===current.personalForms?.[c])continue
       if(!current.personalForms?.[c]&&i===pen.baseForm(current.family,c))continue
       evaluate({...current,personalForms,forms:{...current.forms,[c]:[i]}})
     }
+    if(compact)continue
     if(extra[c])evaluate({...current,personalForms:{...current.personalForms,[c]:extra[c]}})
     if(expanded)for(const glyph of newForms(c)){
       if(glyph!==current.personalForms?.[c])evaluate({...current,personalForms:{...personalForms,[c]:glyph}})
+    }
+  }
+  if(compact){
+    // Refit after selecting the actual bowls and loops, which have their
+    // own advances. Keep gaps independent of the horizontal letter scale.
+    const picked=hand
+    for(const step of [-12,-6,0,6,12]){
+      for(const offset of [-6,0,6]){
+        evaluate({...picked,width:clamp(picked.width+step,45,120),spacing:clamp(picked.spacing+offset,2,38)})
+      }
     }
   }
   // Estimate a transferable slant on a fixed phrase as well. Otherwise
@@ -288,3 +250,4 @@ export function mixedFit(canvas,text,expanded=false){
   return {hand,angle:ref.angle}
 }
 export const expandedFit=(canvas,text)=>mixedFit(canvas,text,true)
+export const compactFit=(canvas,text)=>mixedFit(canvas,text,true,true)

@@ -17,8 +17,10 @@ canvas,svg{display:block;width:100%;object-fit:contain;max-width:100%;height:aut
 #status{color:#915020}#result{margin:10px 0;font-size:14px;color:#146254}#reveal{font-size:14px}
 @media(max-width:650px){body{padding:14px 10px}section{padding:14px}.sample{grid-template-columns:1fr;padding-top:6px;min-height:0}svg{height:62px}#tabs{gap:4px}#tabs button{padding:5px 8px}.row{gap:8px}canvas{max-height:78px}}
 .paragraph svg{height:auto;max-height:420px}
+#view.full :is(canvas,svg){height:auto;max-height:clamp(104px,19vh,170px)}
+#custom .choice{margin-top:10px}
 </style>
-<nav><strong>Plottery　/　HAND-5</strong><a id="version" href="#v2">Вторая проба</a><a id="third" href="#v3">Третья проба</a><a href="/speech/">Речь в текст →</a></nav>
+<nav><strong>Plottery　/　HAND-5</strong><a id="version" href="#v2">Вторая проба</a><a id="third" href="#v3">Третья проба</a><a id="fourth" href="#v4">Четвёртая проба</a><a href="/speech/">Речь в текст →</a></nav>
 <h1>Похож ли почерк?</h1>
 <p>Для каждого автора сравните два варианта с оригиналом. В одном из них движок подстроился под первую строку. Во втором остались обычные настройки. Порядок меняется.</p>
 <div id="tabs"></div>

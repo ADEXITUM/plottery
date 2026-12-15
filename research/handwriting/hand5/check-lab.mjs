@@ -70,7 +70,7 @@ try{
     await page.waitForSelector('#view canvas')
     assert.match(await page.innerText('#progress'),/0 из 12/)
     const expanded=await page.evaluate(async()=>{
-      const {samples,semi,newForms,crop,expandedFit,synth}=await import('/fit.js')
+      const {samples,semi,newForms,crop,expandedFit,compactFit,synth,features}=await import('/fit.js')
       const forms=Object.keys(semi).flatMap(newForms)
       const results=[]
       for(const [id,a,b] of samples){
@@ -79,7 +79,10 @@ try{
         await image.decode()
         const {hand}=expandedFit(crop(image,a),a[4])
         const used=Object.values(hand.personalForms??{}).filter(glyph=>forms.includes(glyph)).length
-        results.push({id,used,angle:synth(b[4],hand).angle})
+        const fourth=compactFit(crop(image,a),a[4]).hand
+        const prior=synth(b[4],hand),now=synth(b[4],fourth),ref=features(crop(image,b))
+        results.push({id,used,angle:prior.angle,fourthAngle:now.angle,width:fourth.width,
+          earlier:Math.abs(Math.log(prior.aspect/ref.aspect)),current:Math.abs(Math.log(now.aspect/ref.aspect))})
       }
       return {results,letters:Object.keys(semi).length,forms:forms.length}
     })
@@ -88,11 +91,30 @@ try{
     assert.ok(expanded.results.some(r=>r.used))
     assert.ok(expanded.results.every(r=>Number.isFinite(r.angle)))
     console.log('Third error',rows.reduce((n,r,i)=>n+Math.abs(r.target-expanded.results[i].angle),0)/rows.length)
+    console.log('Fourth error',rows.reduce((n,r,i)=>n+Math.abs(r.target-expanded.results[i].fourthAngle),0)/rows.length)
+    for(const k of ['earlier','current'])console.log(k,expanded.results.reduce((n,r)=>n+r[k],0)/rows.length)
+    const dense=expanded.results.find(r=>r.id===6)
+    console.log(dense)
+    assert.ok(dense.width<70&&dense.current<dense.earlier)
     await page.click('#vote button')
     assert.ok(await page.evaluate(()=>['v1','v2','v3'].every(v=>localStorage.getItem('hand5.fit.'+v))))
     const third=page.waitForEvent('download')
     await page.click('#download')
     assert.equal((await third).suggestedFilename(),'hand5-reviews-v3.json')
+    await page.click('#fourth')
+    await page.waitForSelector('h1:has-text("Четвёртая проба")')
+    await page.waitForSelector('#view canvas')
+    assert.match(await page.innerText('#progress'),/0 из 12/)
+    await page.click('#custom summary')
+    await page.getByText('English',{exact:true}).click()
+    assert.equal(await page.locator('#extra svg').count(),2)
+    await page.getByText('Соединения',{exact:true}).click()
+    assert.ok(await page.locator('#extra [data-pen-join]').count()>10)
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+    await page.click('#vote button')
+    const fourth=page.waitForEvent('download')
+    await page.click('#download')
+    assert.equal((await fourth).suggestedFilename(),'hand5-reviews-v4.json')
   }
   if(!process.argv.includes('--hands-only')){
     await page.goto(url+'speech/')

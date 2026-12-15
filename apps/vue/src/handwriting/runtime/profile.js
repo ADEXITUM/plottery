@@ -16,7 +16,7 @@
       const {families,library} = window.PocherkPen;
       if (Object.hasOwn(families,saved.family)) profile.family = saved.family;
       profile.locked = dimensions.filter(k=>Array.isArray(saved.locked) ? saved.locked.includes(k) : profile[k]!==defaults[k]);
-      for (const [name,[low,high]] of Object.entries({width:[80,120],rhythm:[0,100],flourish:[0,100]})) {
+      for (const [name,[low,high]] of Object.entries({width:[45,120],rhythm:[0,100],flourish:[0,100]})) {
         if (!Number.isFinite(saved[name]) || saved[name]<low || saved[name]>high) continue;
         profile[name]=saved[name];
         if (Array.isArray(saved.locked) && saved.locked.includes(name)) profile.locked.push(name);

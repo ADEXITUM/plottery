@@ -221,7 +221,8 @@ onMounted(()=>modal.value?.showModal())
 .stage-track .past span{background:#167b60;color:white}
 .stage-track button:disabled{opacity:.58;cursor:not-allowed}
 .picker-body{padding:20px var(--gutter) 24px;overflow:auto;min-height:0;overscroll-behavior:contain}
-.family-pick{display:flex;gap:4px;flex-wrap:wrap;background:var(--bg);border-radius:10px;padding:4px;margin-bottom:16px}
+.family-pick{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;background:var(--bg);border-radius:10px;padding:4px;margin-bottom:16px}
+@media(max-width:590px){.family-pick{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .family-pick button{padding:7px;flex:1;color:var(--muted);font-size:.84rem;font-weight:600;border-radius:7px}
 .family-pick button[aria-pressed=true]{background:var(--surface);color:var(--accent);box-shadow:0 1px 5px #182b501a}
 .tune-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:clamp(20px,4vw,38px);align-items:start}

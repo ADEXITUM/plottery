@@ -89,6 +89,55 @@ test('pair shaping, seeded reach and balance use the local NFC context',()=>{
   assert.ok(new Set(handles(100)).size>20)
 })
 
+test('both alphabets have additional forms in each case without replacing the old choices',()=>{
+  const ru='абвгдеёжзийклмнопрстуфхцчшщъыьэюя',en='abcdefghijklmnopqrstuvwxyz'
+  for(const c of ru+en+(ru+en).toUpperCase()){
+    const glyphs=engine.library[c]
+    assert.ok(glyphs.length>engine.originalCount[c],c)
+    assert.equal(new Set(glyphs.map(g=>g.strokes.join('|'))).size,glyphs.length,c)
+    for(const family of Object.keys(engine.families))assert.ok(glyphs[engine.baseForm(family,c)],family+' '+c)
+  }
+})
+
+test('compact writing compresses the advance but keeps the vertical scale, spaces and personal choices',()=>{
+  const slim=engine.withFamily({...hand,locked:[]},'tall')
+  assert.equal(slim.width,55)
+  assert.equal(engine.withFamily({...slim,width:49,locked:['width']},'mixed').width,49)
+  const text='молоко minimum'
+  const width=w=>engine.writer(text,{...slim,width:w}).take(0,Infinity).stops.at(-1)
+  assert.ok(width(45)<width(100)*.55)
+  const heights=w=>flow(text,{...slim,width:w}).filter(el=>el.tag==='g').map(el=>numbers(el.attrs.transform)[3])
+  assert.deepEqual(heights(45),heights(100))
+  for(const gap of [' ','  ','\n','\t','\u00a0']){
+    assert.equal(connectors(flow('о'+gap+'а',{...slim,joins:100,width:45})).length,0)
+  }
+})
+
+test('interword spacing follows rhythm in the sample and page compositor alike',()=>{
+  const text='а а а а а а а а а а'
+  for(const rhythm of [0,100]){
+    const profile={...hand,width:49,roughness:0,rhythm}
+    const writer=engine.writer(text,profile)
+    const row=writer.take(0,Infinity)
+    const spaces=row.stops.slice(2).flatMap((stop,i)=>i%2?[]:[(stop-row.stops[i+1]).toFixed(4)])
+    assert.equal(new Set(spaces).size,rhythm?9:1)
+    assert.deepEqual(writer.paint(row,false).children,flow(text,profile))
+  }
+})
+
+test('repeated pairs include bows and opposite inflections without changing word advances',()=>{
+  const text='оо '.repeat(120)
+  const profile={roughness:0,rhythm:0,spacing:34,flourish:100,slant:0}
+  const variants=connectors(flow(text,profile))
+  const patterns=new Set(variants.map(([a,b,m,n,p,q,c,d])=>{
+    const delta=(x,y)=>y-b-(d-b)*(x-a)/(c-a)
+    return [Math.sign(delta(m,n)),Math.sign(delta(p,q))].join(',')
+  }))
+  for(const pair of ['1,1','-1,-1','1,-1','-1,1'])assert.ok(patterns.has(pair),pair)
+  const stops=flourish=>engine.writer(text,{...hand,flourish}).take(0,Infinity).stops
+  assert.deepEqual(stops(0),stops(100))
+})
+
 test('all library anchors meet the transformed primary path at extreme settings',()=>{
   const profile={...hand,slant:22,size:120,width:80,rhythm:100,roughness:100}
   for(const [letter,forms] of Object.entries(engine.library))for(const [i,glyph] of forms.entries()){
@@ -147,6 +196,17 @@ function measure(nodes) {
 test('main strokes stay connected across marks and all dots survive export',()=>{
   const result=measure(flow('айёяа'))
   assert.deepEqual(result,{strokes:5,joins:4,paths:13})
+})
+
+test('dense and running forms retain real export joins across both alphabets',()=>{
+  for(const family of ['tall','mixed','swift']){
+    const profile=engine.withFamily({...hand,locked:[]},family)
+    const text='Нити, мышь и чай. Beautiful, quick little fox. Клубок лёгких линий.'
+    const nodes=flow(text,{...profile,width:45,flourish:100,joins:100})
+    const {paths,strokes,joins}=measure(nodes)
+    assert.ok(joins>0)
+    assert.equal(strokes,paths-2*joins)
+  }
 })
 
 test('long Russian lecture keeps continuous strokes through line breaks and export',t=>{

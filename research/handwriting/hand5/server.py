@@ -17,7 +17,7 @@ from benchmark import distance
 
 HERE = Path(__file__).resolve().parent
 RUNTIME = ROOT / 'apps/vue/src/handwriting/runtime'
-PARTS = ('priority', 'other', 'latin', 'symbols', 'ru-forms', 'latin-digit-forms', 'accents', 'variation', 'pen')
+PARTS = ('priority', 'other', 'latin', 'symbols', 'ru-forms', 'latin-digit-forms', 'styles', 'accents', 'variation', 'pen')
 PEN = b'\n;\n'.join((RUNTIME/(name+'.js')).read_bytes() for name in PARTS)
 PORT = 4318 if writer else 4319
 ORIGIN = f'127.0.0.1:{PORT}'

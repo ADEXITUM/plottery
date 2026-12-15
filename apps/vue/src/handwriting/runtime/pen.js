@@ -10,21 +10,40 @@
   for (const collection of [window.PocherkRuAdditions, window.PocherkLatinDigitAdditions]) {
     for (const [char, extra] of Object.entries(collection)) library[char] = [...library[char], ...extra];
   }
+  // Append only. Profiles and the node editor refer to a form by its index.
+  const originalCount=Object.fromEntries(Object.entries(library).map(([c,forms])=>[c,forms.length]));
+  for(const style of Object.values(window.PocherkStyles)){
+    for(const [c,glyph] of Object.entries(style))library[c]=[...library[c],glyph];
+  }
+  const {extra,semi,quick,tall,latin,book,caps,upper}=window.PocherkStyles;
+  const indices=style=>Object.fromEntries(Object.entries(style).map(([c,glyph])=>[c,library[c].indexOf(glyph)]));
+  const styles={
+    swift:indices({...extra,...quick,...latin}),
+    mixed:indices({...semi,...book,...caps,...upper}),
+    tall:indices({...tall,...latin,...caps,...upper}),
+  };
   const families = {
     round:{name:'Связный округлый',slant:8,spacing:15,joins:95,roughness:18,size:100},
     angular:{name:'Угловатый',slant:14,spacing:20,joins:60,roughness:30,size:95},
     print:{name:'Полупечатный',slant:1,spacing:38,joins:20,roughness:14,size:100},
+    swift:{name:'Беглый',slant:13,spacing:11,joins:94,roughness:30,size:100},
+    mixed:{name:'Смешанный',slant:4,spacing:16,joins:68,roughness:21,size:100},
+    tall:{name:'Узкий с петлями',slant:8,spacing:8,joins:95,roughness:23,size:100,width:55},
   };
   function withFamily(profile, family) {
     const draft = {...profile,family};
+    if(!profile.locked.includes('width')&&(family==='tall'||profile.family==='tall')){
+      draft.width=families[family].width??100;
+    }
     for (const key of ['slant','spacing','joins','roughness','size']) {
       if (!profile.locked.includes(key)) draft[key]=families[family][key];
     }
     return draft;
   }
   function baseForm(family, char) {
+    if(styles[family]?.[char]!==undefined)return styles[family][char];
     if (family==='print') return char==='д' ? 2 : 1;
-    if (family==='angular' && library[char].length>=3) {
+    if (family==='angular' && originalCount[char]>=3) {
       return 'МмЖжКкШшЩщТтДдИАNMWVKXZkvwxz47'.includes(char) ? 1 : 2;
     }
     return 0;
@@ -40,7 +59,7 @@
     const stops=[0];
     let end=first,x=0;
     while(end<chars.length && chars[end]!=='\n') {
-      const advance=shapes[end]?.advance??space;
+      const advance=shapes[end]?.advance??space(end);
       if(end>first && x+advance>limit) break;
       x+=advance;stops.push(x);end++;
     }
@@ -71,7 +90,7 @@
     }
     // Spaces that fall across a soft wrap still belong to the source line.
     while(end<chars.length && /[^\S\n]/u.test(chars[end])) {
-      stops.push(Math.min(limit,stops.at(-1)+space));end++;
+      stops.push(Math.min(limit,stops.at(-1)+space(end)));end++;
     }
     return {first,end,next:chars[end]==='\n'?end+1:end,stops,hyphen};
   }
@@ -107,16 +126,25 @@
       }
       return {glyph,key:useRecorded ? char : entry?.key ?? (personal ? char : undefined),pending:personal && !personal[char]};
     });
-    // Anticipate the next entry only if its chosen form accepts a join.
-    // The same seeded decision is used in paint, before the geometry check.
+    // Decide once per pair. Never plan across a space, a lifted form or a mark.
+    for(let i=1;i<shapes.length;i++){
+      if(shapes[i-1]?.glyph.exit&&shapes[i]?.glyph.entry&&random(seed,i,5)<profile.joins/100){
+        shapes[i].incoming=transition(chars[i-1],chars[i],profile,i);
+      }
+    }
     for(const [i,shape] of shapes.entries())if(shape) {
       const next=shapes[i+1]?.glyph.entry && random(seed,i+1,5)<profile.joins/100;
-      const style=makeVariation(profile,i,shape.glyph,next?chars[i+1]:undefined);
+      const style=makeVariation(profile,i,shape.glyph,next?chars[i+1]:undefined,shape.incoming,shapes[i+1]?.incoming);
       shape.style=style;
       shape.advance=shape.glyph.w*style.sx+style.gap;
     }
     const lineStarts=[],hyphens=[];
-    const space=(12+(profile.spacing??20)/12)*scale;
+    const compact=profile.width>=45&&profile.width<80?Math.sqrt(profile.width/80):1;
+    const wordGap=(12+(profile.spacing??20)/12)*scale*compact;
+    // Existing widths and families keep their line breaks on reopening.
+    const swing=compact<1||styles[profile.family] ? .24*Math.max(0,Math.min(100,profile.rhythm??55))/100 : 0;
+    const space=i=>wordGap*(swing&&chars[i]===' '&&wordPart(chars[i-1])&&wordPart(chars[i+1])
+      ?1+swing*(random(seed,i,57)*2-1):1);
     let first=0,widest=left;
     do {
       const row=takeLine(chars,shapes,first,options.wrap?width-left-right:Infinity,space,12*scale);
@@ -131,14 +159,37 @@
       if(row.end===chars.length) break;
       first=row.next;
     } while(true);
-    return {chars,shapes,lineStarts,lineHeight,top,width,widest,right,absent,hyphens};
+    return {chars,shapes,space,lineStarts,lineHeight,top,width,widest,right,absent,hyphens};
   }
   const side=([x,y],[u,v],[a,b])=>(u-x)*(b-y)-(v-y)*(a-x);
   function crosses([a,b],[c,d]) {
     for(let k=0;k<2;k++)if(Math.max(a[k],b[k])<Math.min(c[k],d[k])||Math.max(c[k],d[k])<Math.min(a[k],b[k]))return false;
     return side(a,b,c)*side(a,b,d)<=0 && side(c,d,a)*side(c,d,b)<=0;
   }
-  function pairCurve([a,b,u,v],[c,d,s,t],pick,neighbors,flourish,balance) {
+  // Height offsets, outgoing and incoming curvature. Context biases the
+  // choice while a stable per-occurrence seed breaks repeated silhouettes.
+  const transitions=[
+    [0,0,0,0], [2,4,.38,.25], [-4,-3,-.35,-.25], [4,-4,.20,-.27],
+    [-4,3,-.24,.24], [1,1,-.42,.42], [2,0,.45,-.45], [-1,-1,.06,.06]
+  ];
+  function transition(left,right,profile,index){
+    const pair=Math.imul(left.codePointAt(0),31)^right.codePointAt(0);
+    const {random}=window.PocherkVariation,seed=profile.seed??0;
+    const strength=Math.max(0,Math.min(100,profile.flourish??55))/100;
+    const pick=random(seed,index,pair),balance=random(seed,index,pair^0x25d1);
+    const roll=random(seed,index,pair^0x7e21);
+    const high='обвobrvw'.includes(left);
+    const low='лмяaimun'.includes(right);
+    const kind=roll<.24?(high?2:low?1:3):Math.floor((roll-.24)*transitions.length/.76);
+    const [out,into,bow,returnBow]=transitions[kind];
+    const amplitude=Math.sqrt(strength)*(.78+.42*pick);
+    // Borrow a little of each terminal to give the curve space. The advance
+    // and line breaks stay fixed. Do not retract either end on a plain join.
+    const shorten=kind===0?0:amplitude*(.7+1.25*balance);
+    return {kind,pick,balance,strength,shorten,start:out*amplitude,end:into*amplitude,bow:bow*amplitude,returnBow:returnBow*amplitude};
+  }
+  function pairCurve([a,b,u,v],[c,d,s,t],plan,neighbors) {
+    const {pick,strength:flourish,balance,bow,returnBow}=plan;
     const dx=c-a,dy=d-b,length=Math.hypot(dx,dy);
     if(dx<.4||length>=20||Math.abs(dy)>12)return;
     const edges=neighbors().filter(([p,q])=>Math.max(p[0],q[0])>=a&&Math.min(p[0],q[0])<=c);
@@ -148,11 +199,17 @@
     const skew=flourish*(balance-.5)*1.5;
     const out=reach*(1+skew),into=reach*(1-skew);
     const cap=Math.min(1,.94*dx/(length*Math.max(.01,out*u+into*s)),.97/Math.max(out,into));
-    const variants=[[out*cap,into*cap],[.25,.25],[0,0]];
-    for(const [out,into] of variants){
+    const variants=[[out*cap,into*cap,true],[.25,.25,false],[0,0,false]];
+    for(const [out,into,shaped] of variants){
       const p=[a,b],q=[c,d];
       const m=out?[a+length*out*u,b+length*out*v]:[a+dx/3,b+dy/3];
       const n=into?[c-length*into*s,d-length*into*t]:[c-dx/3,d-dy/3];
+      if(shaped&&plan.kind){
+        const shift=Math.min(7,dx*1.4);
+        const blend=flourish*(plan.kind===7 ? .95 : .63);
+        m[1]+=(b+dy*(m[0]-a)/dx-m[1])*blend+shift*bow;
+        n[1]+=(b+dy*(n[0]-a)/dx-n[1])*blend+shift*returnBow;
+      }
       if(m[0]<a||n[0]>c||n[0]<m[0])continue;
       const curve=[];
       window.PocherkVariation.flatten(curve,p,m,n,q);
@@ -167,9 +224,7 @@
   function paint(layout,profile,interactive,segment) {
     const {chars,shapes,lineHeight,top}=layout;
     const end=segment?.end ?? chars.length;
-    const seed=profile.seed ?? 0, {random}=window.PocherkVariation;
     const flow = svg('g', {fill:'none',stroke:'#253e7b','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round'});
-    const flourish=Math.max(0,Math.min(100,profile.flourish??55))/100;
     // Finish a connected run before returning for accents and crossbars.
     // sheet-job can then concatenate the main paths on both sides of a join.
     const deferred=[];
@@ -191,12 +246,10 @@
       let edges;
       const currentEdges=()=>edges??=style.edges(g,x,baseline);
       let connected=false;
-      if (previous && start && random(seed,i,5) < profile.joins / 100) {
-        const pair=Math.imul(chars[i-1].codePointAt(0),31)^char.codePointAt(0);
-        const d=pairCurve(previous,start,random(seed,i,pair),()=>previousEdges().concat(currentEdges()),
-          flourish,random(seed,i,pair^0x25d1));
+      if (previous && start && shape.incoming) {
+        const d=pairCurve(previous,start,shape.incoming,()=>previousEdges().concat(currentEdges()));
         if(d) {
-          flow.append(svg('path',{'data-pen-join':'',d}));
+          flow.append(svg('path',{'data-pen-join':i,d}));
           connected=true;
         }
       }
@@ -240,8 +293,7 @@
   // Shape once per document. The page compositor supplies the available
   // width of each line after placing figures in physical coordinates.
   function writer(text,profile) {
-    const layout=layoutText(text,profile), {chars,shapes}=layout;
-    const space=(12+(profile.spacing??20)/12)*(profile.size??100)/100;
+    const layout=layoutText(text,profile), {chars,shapes,space}=layout;
     const hyphenWidth=12*(profile.size??100)/100;
     return {chars,absent:[...layout.absent],take:(first,limit)=>takeLine(chars,shapes,first,limit,space,hyphenWidth),
       paint:(segment,interactive)=>paint(layout,profile,interactive,segment)};
@@ -273,5 +325,5 @@
     link.href=url; link.download='roscherk.svg'; link.click();
     setTimeout(()=>URL.revokeObjectURL(url),15000);
   }
-  window.PocherkPen = { render, writer, svg, library, families, withFamily, baseForm, download };
+  window.PocherkPen = { render, writer, svg, library, originalCount, families, withFamily, baseForm, download };
 })();

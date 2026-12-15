@@ -35,7 +35,9 @@ function prepare(q:Question){
     }
   }
   const {axis,fine}=q
-  const choices=range(current,axis,fine).map(value=>({
+  const values=range(current,axis,fine)
+  if(axis.key==='width'&&!fine&&values[0]>66)values.push(52)
+  const choices=values.sort((a,b)=>a-b).map(value=>({
     name:axis.name+' '+value+axis.unit,hand:{...current,[axis.key]:value},
   }))
   const diagnostic=axisText(axis.key)
@@ -44,13 +46,13 @@ function prepare(q:Question){
     hint:axis.hint+' Сейчас '+axisValue(current,axis)+axis.unit+'.',
     text:diagnostic?diagnostic+'\n'+excerpt:sample,choices}
 }
-// Only reach changes between the two cards. Inspect the same real join
-// in both, skipping a comparison if the change would be imperceptible.
+// Compare the same pair even if one candidate lifted elsewhere in the word.
 function joinDetail(pages:SVGSVGElement[]){
   const joins=pages.map(page=>Array.from(page.querySelectorAll<SVGPathElement>('[data-pen-join]')))
+  const matching=new Map(joins[1].map(path=>[path.dataset.penJoin,path]))
   let best=.18,focus=-1
   joins[0].forEach((a,i)=>{
-    const b=joins[1][i]
+    const b=matching.get(a.dataset.penJoin)
     if(!b)return
     const la=a.getTotalLength(),lb=b.getTotalLength()
     for(const t of [.25,.5,.75]){
@@ -62,7 +64,7 @@ function joinDetail(pages:SVGSVGElement[]){
   if(focus<0)return
   const chosen=joins[0][focus],center=chosen.getPointAtLength(chosen.getTotalLength()/2)
   return pages.map((page,i)=>{
-    joins[i][focus].setAttribute('stroke','#008475')
+    joins[i].find(path=>path.dataset.penJoin===chosen.dataset.penJoin)!.setAttribute('stroke','#008475')
     const detail=page.cloneNode(true) as SVGSVGElement
     detail.setAttribute('viewBox',[center.x-22,center.y-10,44,20].join(' '))
     return detail.outerHTML
@@ -131,7 +133,7 @@ const full=computed(()=>engine.render(sample,{...props.hand,personalForms:props.
       </div>
       <h3 aria-live="polite">{{round.title}}</h3>
       <p class="meta">{{round.hint}}</p>
-      <div class="comparison" :class="{three:round.cards.length>2}">
+      <div class="comparison" :class="{three:round.cards.length>2&&round.cards.length!==4,bases:round.question.kind==='family'}">
         <button v-for="(card,i) in round.cards" :key="i" class="candidate" @click="answer(card.hand)">
           <span class="candidate-paper" aria-hidden="true">
             <span v-if="card.zoom" class="zoom" v-html="card.zoom"></span>
@@ -168,6 +170,7 @@ const full=computed(()=>engine.render(sample,{...props.hand,personalForms:props.
 .fit .meta{margin-top:6px}
 .comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin:20px 0 14px}
 .comparison.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+.bases .excerpt :deep(svg){max-height:16vh}
 .candidate{display:flex;flex-direction:column;overflow:hidden;border-radius:13px;border:1px solid var(--line);padding:0;color:var(--text);text-align:left}
 .candidate:hover:enabled,.candidate:focus-visible{border-color:var(--accent);background:var(--tint);filter:none;box-shadow:0 3px 12px #1b4aa416}
 .candidate-paper,.fit-result{display:grid;place-items:center;background:repeating-linear-gradient(#fbfcff 0 24px,#e8eef9 24px 25px);width:100%;padding:10px}
