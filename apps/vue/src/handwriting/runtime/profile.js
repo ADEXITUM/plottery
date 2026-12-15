@@ -1,7 +1,7 @@
 (() => {
   'use strict';
   const key = 'roscherk.experiment.v1';
-  const ranges = {slant:[-8,22], joins:[0,100], roughness:[0,100], spacing:[0,80], size:[80,120]};
+  const ranges = {slant:[-32,30], joins:[0,100], roughness:[0,100], spacing:[0,80], size:[80,120]};
   const defaults = {slant:5, joins:85, roughness:25, spacing:20, size:100, seed:0};
   const dimensions = Object.keys(ranges);
   function read(empty = {}) {

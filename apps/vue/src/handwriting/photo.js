@@ -192,7 +192,7 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
     const tilt=Math.atan(Math.tan(angle*radians)-Math.tan(native*radians))/radians
     let best={cost:Infinity}
     for(const off of [-9,0,10]){
-      const hand={...seed,spacing:clamp(spacing+off,0,60),slant:clamp(tilt,-8,22),width:clamp(100*ratio-(spacing+off-15)*.8,45,120)}
+      const hand={...seed,spacing:clamp(spacing+off,0,60),slant:clamp(tilt,-32,30),width:clamp(100*ratio-(spacing+off-15)*.8,45,120)}
       const cost=score(hand)
       if(cost<best.cost)best={hand,cost}
     }
@@ -207,7 +207,7 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
     function refine(){
       const h=result.hand
       for(const d of [-1,1]){
-        tryHand({...h,slant:clamp(h.slant+d*6,-8,22)})
+        tryHand({...h,slant:clamp(h.slant+d*6,-32,30)})
         tryHand({...h,width:clamp(h.width+d*11,45,120)})
         tryHand({...h,joins:clamp(h.joins+d*22,0,100)})
       }
@@ -228,7 +228,22 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
     refine()
   }
   signal?.throwIfAborted()
-  return {angle,hands:finalists.sort((a,b)=>a.cost-b.cost).map(r=>r.hand)}
+  // Transfer the slant to unfamiliar letters. A fit on the supplied
+  // strings alone confounds a particular allograph with pen inclination.
+  const hands=finalists.sort((a,b)=>a.cost-b.cost).map(r=>r.hand)
+  for(const [i,hand] of hands.entries()){
+    let best=Infinity
+    for(const delta of [0,-4,4,-8,8,-12,12]){
+      const variant={...hand,slant:clamp(hand.slant+delta,-32,30)}
+      const observed=synth('линии и петли пера',variant,true).angle
+      const other=synth('время писать слова',variant,true).angle
+      const loss=Math.abs(observed-angle)+Math.abs(other-angle)+.17*Math.abs(delta)
+      if(loss<best){best=loss;hands[i]=variant}
+    }
+    await tick()
+    signal?.throwIfAborted()
+  }
+  return {angle,hands}
 }
 // Projection deskew and line segmentation. Light gradients are removed in
 // overlapping neighbourhoods before projecting. Never persist the bitmap.
