@@ -7,9 +7,21 @@ let blob,url,worker,active,recording,mode='file',elapsed=0,dirty=false
 const embedded=parent!==window
 if(embedded){
   document.body.classList.add('embedded')
+  if(window.frameElement){
+    const root=parent.document.documentElement
+    const sync=()=>{
+      const styles=parent.getComputedStyle(root)
+      for(const key of ['bg','surface','text','muted','line','btn','btn-text','accent','tint','shadow'])
+        document.documentElement.style.setProperty('--'+key,styles.getPropertyValue('--'+key))
+      document.documentElement.style.fontFamily=styles.fontFamily
+      document.documentElement.style.colorScheme=root.dataset.theme==='tide'?'dark':'light'
+    }
+    sync()
+    const observer=new MutationObserver(sync)
+    observer.observe(root,{attributes:true,attributeFilter:['data-theme']})
+    addEventListener('pagehide',()=>observer.disconnect())
+  }
   new ResizeObserver(()=>parent.postMessage({kind:'plottery-audio-height',height:document.body.offsetHeight+2},location.origin)).observe(document.body)
-  $('use').hidden=false
-  $('use').onclick=()=>parent.postMessage({kind:'plottery-transcript',text:draft.value},location.origin)
 }else if(document.documentElement.hasAttribute('data-lab')){
   $('home').href='/';$('home').textContent='Почерк по фото →'
 }
@@ -18,7 +30,12 @@ function help(show){tip.hidden=!show}
 hint.onpointerenter=hint.onfocus=hint.onclick=()=>help(true)
 hint.onpointerleave=hint.onblur=()=>help(false)
 document.addEventListener('keydown',event=>{
-  if(event.key==='Escape'&&!tip.hidden){event.preventDefault();help(false)}
+  if(event.key!=='Escape')return
+  if(!tip.hidden){event.preventDefault();help(false)}
+  else if(embedded){
+    event.preventDefault()
+    parent.postMessage({kind:'plottery-audio-escape'},location.origin)
+  }
 })
 document.addEventListener('pointerdown',e=>{if(!hint.contains(e.target))help(false)})
 
@@ -54,7 +71,14 @@ $('clear').onclick=async()=>{
   }catch{status('Не удалось очистить файлы моделей.',true)}
 }
 
-function progress({phase,total,start,end,tokens,seconds}){
+let workers=1
+function progress({phase,total,start,end,tokens,seconds,threads,delta}){
+  if(phase==='partial'){
+    const preview=$('partial')
+    preview.textContent=(preview.textContent+delta).slice(-180)
+    return
+  }
+  if(threads)workers=threads
   if(phase==='loading'){
     status('Запускаем Whisper на устройстве…')
     return
@@ -67,7 +91,7 @@ function progress({phase,total,start,end,tokens,seconds}){
       status('Распознаём '+clock(time)+' из '+clock(total)+' · '+Math.floor(fraction*100)+'%')
     }else status('Распознаём с '+clock(start))
   }
-  $('tokens').textContent=tokens?'Токенов во фрагменте · '+tokens:'Анализируем фрагмент…'
+  $('tokens').textContent=(tokens?'Токенов во фрагменте · '+tokens:'Анализируем фрагмент…')+' · Потоков CPU '+workers
 }
 function clock(seconds){
   const s=Math.floor(seconds)
@@ -79,7 +103,10 @@ function status(message,error=false){
 }
 function refresh(){
   const busy=!!active
+  if(!busy)$('partial').textContent=''
   document.body.dataset.unsaved=String(busy||!!recording||!!(blob?.recorded&&!blob.saved)||!!(dirty&&draft.value))
+  document.body.dataset.unsavedRecording=String(!!recording||!!(blob?.recorded&&!blob.saved))
+  if(embedded)parent.postMessage({kind:'plottery-audio-state',text:busy?'':draft.value,busy,recording:!!recording},location.origin)
   $('pick').hidden=mode!=='file'
   $('recorder').hidden=mode!=='mic'
   $('player').hidden=mode!=='player'
@@ -90,12 +117,11 @@ function refresh(){
   $('finish').hidden=$('pause').hidden=!recording?.device
   $('pause').textContent=recording?.device?.state==='paused'?'Продолжить':'Пауза'
   $('start').disabled=!blob||busy||remaining===null
-  $('use').disabled=busy||!draft.value.trim()
   $('change').hidden=busy
   $('start').hidden=busy
   $('cancel').hidden=!busy||!blob
   $('progress').hidden=!busy||!blob
-  $('output').hidden=!(busy&&blob)&&!draft.value&&document.activeElement!==draft
+  $('output').hidden=!draft.value&&document.activeElement!==draft
   $('micHint').textContent=recording?.device?'Нажмите «Готово», чтобы прослушать и сохранить запись.':'Доступ к микрофону понадобится после нажатия «Начать запись».'
   draft.readOnly=busy
   $('copy').disabled=$('save').disabled=!draft.value
@@ -146,6 +172,7 @@ $('file').onchange=event=>{
   event.target.value=''
 }
 function append({text,chunks}){
+  $('partial').textContent=''
   if(text){
     if(!draft.value)draft.value=text
     else draft.value+='\n'+text
@@ -211,10 +238,7 @@ $('start').onclick=async()=>{
     }
     if(active===controller){
       status(draft.value?'Готово · Запись '+clock(elapsed)+' · Обработка '+clock((performance.now()-start)/1000):'Речь не найдена.')
-      if(draft.value&&embedded)requestAnimationFrame(()=>{
-        const top=$('output').getBoundingClientRect().top
-        if(top>innerHeight-150)window.scrollBy(0,top-50)
-      })
+      if(draft.value&&embedded)requestAnimationFrame(()=>$('output').scrollIntoView({block:'nearest'}))
     }
   }catch(e){
     if(active!==controller)return

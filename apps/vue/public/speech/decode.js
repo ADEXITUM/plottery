@@ -6,7 +6,7 @@ let decoder
 function quietCut(samples,rate){
   const step=Math.round(rate*.04)
   let start=0,best=Infinity
-  for(let i=20*rate;i+4*step<=samples.length;i+=step){
+  for(let i=25*rate;i+4*step<=samples.length;i+=step){
     let energy=0
     for(let j=i;j<i+4*step;j+=4)energy+=samples[j]*samples[j]
     if(energy<=best){start=i+2*step;best=energy}
@@ -43,20 +43,21 @@ export async function* windows(file,signal){
       signal.throwIfAborted()
       if(!window){
         rate=buffer.sampleRate
-        window=new Float32Array(rate*27)
+        window=new Float32Array(rate*30)
       }
       if(rate!==buffer.sampleRate)throw Error('Частота звука меняется внутри записи.')
       const channels=Array.from({length:buffer.numberOfChannels},(_,i)=>buffer.getChannelData(i))
       let pos=0
       while(pos<buffer.length){
-        const n=Math.min(window.length-used,buffer.length-pos)
-        window.fill(0,used,used+n)
-        for(const c of channels)for(let i=0;i<n;i++)window[used+i]+=c[pos+i]/channels.length
-        used+=n;pos+=n
+        // Only split when more data follows. Exactly 30 seconds fits in Whisper.
         if(used===window.length){
           yield await take(quietCut(window,rate))
           signal.throwIfAborted()
         }
+        const n=Math.min(window.length-used,buffer.length-pos)
+        window.fill(0,used,used+n)
+        for(const c of channels)for(let i=0;i<n;i++)window[used+i]+=c[pos+i]/channels.length
+        used+=n;pos+=n
       }
     }
     if(used)yield await take(used)

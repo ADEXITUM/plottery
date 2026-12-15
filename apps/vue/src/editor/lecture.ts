@@ -1,3 +1,5 @@
+import type {formats} from './lecture-format'
+export {lecturePrompt} from './lecture-format'
 import type {DiagramBlock,DiagramNode,DocumentBlock} from '../data/model'
 import {parsePoints} from '../rendering/math-blocks'
 
@@ -39,39 +41,25 @@ function flowchart(rows:string[],after:number):DiagramBlock {
   return {kind:'diagram',id:id(),after,nodes:all,edges}
 }
 
-const formats={
+const parsers={
   mermaid:{
-    example:'flowchart TD\nA[Сердце] --> B[Артерии]\nB --> C[Капилляры]',
-    rule:'Схема без циклов. Только flowchart TD или LR, идентификаторы латиницей, короткие подписи в квадратных скобках, до 3 уровней по 3 узла. Каждая связь на своей строке.',
     parse:flowchart
   },
   fraction:{
-    example:'a + b\n2',
-    rule:'Дробь. Две строки, сначала числитель, затем знаменатель. До 64 символов в каждой строке.',
     parse(rows:string[],after:number):DocumentBlock{
       if(rows.length!==2||rows.some(r=>r.length>64))throw Error('Для дроби нужны две строки до 64 символов.')
       return {kind:'fraction',id:id(),after,numerator:rows[0],denominator:rows[1]}
     }
   },
   graph:{
-    example:'0; 0\n1; 2\n2; 3',
-    rule:'График по заданным числам. От 2 до 100 точек, на каждой строке x; y. Не придумывай данные.',
     parse(rows:string[],after:number):DocumentBlock{
       const points=rows.join('\n')
       if(rows.length>100||!parsePoints(points))throw Error('Для графика нужны от 2 до 100 строк вида 1; 2.')
       return {kind:'graph',id:id(),after,points}
     }
   }
-}
+} satisfies Record<keyof typeof formats,unknown>
 const fence='```'
-export function lecturePrompt(){
-  return [
-    'Оформи лекцию для рукописной студии Plottery. Используй русский текст, короткие абзацы, заголовки # и списки с дефисом. Без эмодзи, HTML, таблиц, LaTeX и внешней рамки кода.',
-    'Когда полезно, поставь после отдельного абзаца редактируемую вставку в блоке кода. Внутри используй только указанный синтаксис. Примеры формата:',
-    ...Object.entries(formats).map(([key,f])=>[f.rule,fence+key,f.example,fence].join('\n')),
-    'Тема или исходный текст лекции:'
-  ].join('\n\n')
-}
 export const looksFormatted=(text:string)=>/^(?:#{1,6}\s|```(?:mermaid|graph|fraction)\s*$|[-*+]\s+)|\*\*[^*\n]+\*\*/m.test(text)
 
 export function lectureLine(row:string){
@@ -87,12 +75,12 @@ export function parseLecture(source:string):Lecture {
     const row=lines[i],header=row.trim()
     if(header.startsWith(fence)){
       const key=header.slice(3).trim().toLowerCase(),start=i+1
-      if(!Object.hasOwn(formats,key))throw Error('Строка '+start+'. Поддерживаются блоки '+Object.keys(formats).join(', ')+'.')
+      if(!Object.hasOwn(parsers,key))throw Error('Строка '+start+'. Поддерживаются блоки '+Object.keys(parsers).join(', ')+'.')
       const body:string[]=[]
       while(++i<lines.length&&lines[i].trim()!==fence)if(lines[i].trim())body.push(lines[i].trim())
       if(i===lines.length)throw Error('Закройте блок из строки '+start+' тремя обратными кавычками.')
       if(blocks.length>=50)throw Error('Вставляйте до 50 объектов за один раз.')
-      try{blocks.push(formats[key as keyof typeof formats].parse(body,paragraphs))}
+      try{blocks.push(parsers[key as keyof typeof formats].parse(body,paragraphs))}
       catch(e){throw Error('Строка '+start+'. '+(e as Error).message)}
       continue
     }

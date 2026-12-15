@@ -22,9 +22,9 @@ The studio SHALL offer Whisper Small by default and Base as a lighter alternativ
 - **WHEN** the installed model runs offline
 - **THEN** the user sees decoding activity, completed audio duration and editable output, and can cancel without losing completed segments
 
-#### Scenario: Transfer
-- **WHEN** the user transfers the checked transcript to the lecture dialog
-- **THEN** it stays local until a separate explicit cloud request
+#### Scenario: Switching tools
+- **WHEN** the user switches between text, generation and speech in the same themed dialog
+- **THEN** drafts and local transcription remain available until closed and only an explicit action can send the selected text for post-processing
 
 ### Requirement: Independent scan effects
 The studio SHALL keep paper texture separate from optional text ink variation and apply both only to raster scans.
@@ -38,7 +38,11 @@ The studio SHALL keep paper texture separate from optional text ink variation an
 - **THEN** only scan text changes and diagrams, vector geometry, words and pen paths stay intact
 
 ### Requirement: Explicit external summary
-The studio SHALL send only the visible lecture input and format instructions on explicit request, with a temporary key and capped model rates.
+The studio SHALL send only the selected visible text or topic on explicit request to the application server. Only the server SHALL hold the provider credential, choose the model and instructions, and enforce request, output and price limits.
+
+#### Scenario: No server credential
+- **WHEN** the studio runs on static hosting or the server is not configured
+- **THEN** local import, prompt copying and local transcription remain available without requesting a personal API key
 
 #### Scenario: Review
 - **WHEN** the provider returns a complete response

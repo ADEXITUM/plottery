@@ -1,5 +1,7 @@
 import {assetUrl,loadModule,modelFiles} from './models.js'
 let model,Streamer
+const threads=self.crossOriginIsolated&&typeof SharedArrayBuffer!=='undefined'
+  ?Math.min(4,Math.max(1,Math.floor((navigator.hardwareConcurrency||2)/2))):1
 async function init(size){
   const {pipeline,env,WhisperTextStreamer}=await loadModule('transformers.min.js')
   Streamer=WhisperTextStreamer
@@ -10,7 +12,7 @@ async function init(size){
   env.useCustomCache=true
   env.customCache=await modelFiles(size)
   const wasm=env.backends.onnx.wasm
-  wasm.numThreads=1
+  wasm.numThreads=threads
   wasm.proxy=false
   const mjs=await assetUrl('ort-wasm-simd-threaded.jsep.mjs')
   const binary=await assetUrl('ort-wasm-simd-threaded.jsep.wasm')
@@ -24,9 +26,9 @@ self.onmessage=async({data:{size,pcm}})=>{
     if(!model)self.postMessage({phase:'loading'})
     model??=await init(size)
     let tokens=0
-    self.postMessage({phase:'running',tokens})
+    self.postMessage({phase:'running',tokens,threads})
     const streamer=new Streamer(model.tokenizer,{
-      skip_prompt:true,callback_function:()=>{},
+      skip_prompt:true,callback_function:delta=>self.postMessage({phase:'partial',delta}),
       token_callback_function:()=>self.postMessage({phase:'running',tokens:++tokens}),
       on_chunk_end:seconds=>self.postMessage({phase:'running',seconds,tokens})
     })

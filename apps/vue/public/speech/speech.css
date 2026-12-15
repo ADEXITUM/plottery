@@ -55,6 +55,7 @@ audio{display:block;width:100%;margin:12px 0 18px}
 .accent:hover:not(:disabled){background:#095849}
 progress{width:100%;height:9px;accent-color:var(--green);margin-top:14px}
 #status:not(:empty){margin-top:12px}
+#partial:not(:empty){margin:10px 0 2px;font-size:15px;overflow-wrap:anywhere;color:var(--ink);border-left:2px solid var(--green);padding-left:10px}
 #status.error{color:#a63d36}
 textarea{width:100%;resize:vertical;display:block;margin:14px 0;line-height:1.6}
 .actions{flex-wrap:wrap}
@@ -74,17 +75,56 @@ summary{cursor:pointer;font-weight:600}
 .model select{border:1px solid var(--border);border-radius:10px;background:white;font:inherit;color:inherit;padding:8px 10px;max-width:100%}
 #clear{margin-left:auto;font-weight:400;color:var(--muted);font-size:13px;margin-top:10px}
 #tokens:not(:empty){margin-top:6px}
-.embedded{padding:6px 4px 10px}
-html:has(.embedded){background:transparent}
-.embedded nav,.embedded .eyebrow,.embedded h1,.embedded #copy{display:none}
-.embedded header{display:flex;align-items:center;gap:8px;margin:4px 0 14px;position:relative}
+html:has(.embedded),html:not([data-lab]){
+ --ink:var(--text,#17223c);--green:var(--accent,#214fc8);--border:var(--line,#d9dfeb);--mint:var(--tint,#e9efff);
+ background:var(--bg,#f3f5fa)
+}
+html:has(.embedded){background:transparent;overflow:hidden}
+.embedded{padding:3px;margin:0 auto}
+.embedded nav,.embedded .eyebrow,.embedded h1{display:none}
+.embedded header{display:flex;align-items:center;gap:8px;margin:0 0 12px;position:relative}
 .embedded .headline{position:static;order:1}
 .embedded header p{font-size:14px}
-.embedded section{border-radius:15px;padding:14px;box-shadow:none}
+.embedded section{border:0;margin:0;padding:0;box-shadow:none;background:transparent}
+.embedded button,.embedded textarea,.embedded select,.embedded #tip{background:var(--surface);border-radius:9px}
+.embedded button{font-size:14px;padding:9px 12px}
+.embedded button:focus-visible,.embedded textarea:focus-visible{outline:2px solid var(--accent)}
+.embedded .tabs{background:none;gap:16px;border-bottom:1px solid var(--line);border-radius:0;padding:0;margin-bottom:14px}
+.embedded .tabs button{flex:none;border:0;background:none;border-radius:0;border-bottom:2px solid transparent;padding:8px 3px;box-shadow:none}
+.embedded .tabs [aria-pressed=true]{border-color:var(--accent)}
+.embedded #drop{background:var(--bg);border-color:var(--line);padding:25px 10px;border-radius:14px}
+.embedded #drop:hover,.embedded #drop.over,.embedded .upload{background:var(--tint);border-color:var(--accent)}
+.embedded .upload{height:44px;width:44px;border-radius:12px}
+.embedded #drop strong{font-size:16px}
+.embedded .link{background:none;padding-inline:0}
+.embedded .accent,.embedded .accent:hover:not(:disabled){background:var(--btn);color:var(--btn-text)}
+.embedded .monitor{background:radial-gradient(ellipse at bottom,#26436d,#121d36)}
+.embedded #record{background:#fff}
+.embedded #hint{background:var(--surface);border-color:var(--line);padding:0;border-radius:50%}
+.embedded #status.error{color:var(--text);font-weight:600}
+.embedded #output{margin-top:12px}
+.embedded #output h2{font-size:17px}
+.embedded #output textarea{font-size:15px;margin:8px 0}
+.embedded #output button:not(#times button){background:transparent;color:var(--accent);padding:2px 0;border:0}
+.embedded #output .actions{gap:15px}
+.embedded #output .actions button{flex:none}
+.embedded #output small{display:none}
+.embedded details{margin:12px 0 0}
+.embedded #clear{margin-top:2px}
 @media(max-width:540px){
  body{padding:0 12px 30px}header{margin:24px 4px 18px}nav{font-size:13px;padding:16px 2px}nav span{margin:0 2px}nav a{font-size:13px}
  section{padding:14px;border-radius:19px}.monitor{padding:14px}.tabs button,button{font-size:14px}
  .controls button{width:100%}#output .actions{width:100%}#output .actions>*{flex:auto}#drop small{font-size:13px}
  #timer{font-size:20px}.actions{gap:6px}
+}
+@media(prefers-color-scheme:dark){
+  :root:not(:has(.embedded)){
+    color-scheme:dark;--ink:#eff4ff;--green:#9ebfff;--muted:#b0bfd9;--border:#354561;--mint:#283d69;background:#101625
+  }
+  body:not(.embedded) :is(section,button,textarea,select,#tip){background:#192239}
+  body:not(.embedded) :is(.tabs,#drop){background:#101625}
+  body:not(.embedded) :is(.accent,#record){background:#96baff;color:#0d1c38}
+  body:not(.embedded) .upload{background:var(--mint)}
+  body:not(.embedded) #status.error{color:#ffbebb}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}

@@ -23,6 +23,7 @@ createServer(async(req,res)=>{
     if(req.url==='/speech/')body=body.toString().replace('<html lang="ru">','<html lang="ru" data-lab>')
     res.writeHead(200,{'Content-Type':types[extname(path||'pen.js')]||'application/octet-stream',
       'Cache-Control':'no-store','Cross-Origin-Resource-Policy':'same-origin','X-Content-Type-Options':'nosniff',
+      'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp',
       'Content-Security-Policy':"default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; worker-src 'self' blob:; connect-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'"})
     res.end(body)
   }catch{res.writeHead(404).end()}

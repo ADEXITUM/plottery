@@ -72,8 +72,8 @@ function stubPrintWorker(){
 
 const browser=await chromium.launch({channel:process.env.CHROME_CHANNEL??'chrome',headless:true})
 const errors=[]
-async function createPage(stub,init){
-  const page=await browser.newPage({viewport:{width:1280,height:860}})
+async function createPage(stub,init,options={}){
+  const page=await browser.newPage({viewport:{width:1280,height:860},...options})
   page.setDefaultTimeout(10000)
   page.setDefaultTimeout(8000)
   page.on('pageerror',error=>errors.push(error.message))
@@ -883,15 +883,21 @@ async function editDuringPrint(){
   await page.close()
 }
 async function lecture(){
-  const {page,click,button}=await createPage(false)
+  const {page,click,button}=await createPage(false,undefined,{serviceWorkers:'block'})
   await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
-  await page.route('https://openrouter.ai/**',route=>route.fulfill({json:{
-    choices:[{finish_reason:'stop',message:{content:'# Конспект\n- Мышцы'}}],
-    usage:{cost:0.000392,prompt_tokens:4000,completion_tokens:800}
-  }}))
-  await click('Лекция из ИИ')
+  const requests=[]
+  await page.route('**/api/lecture',route=>{
+    if(route.request().method()==='GET')return route.fulfill({json:{available:true}})
+    requests.push(route.request().postDataJSON())
+    return route.fulfill({json:{text:'# Конспект\n- Мышцы',cost:.000392}})
+  })
+  await click('ИИ-возможности')
   const dialog=page.locator('dialog.lecture')
+  assert.equal(await dialog.locator('input[type=password]').count(),0)
+  await dialog.getByLabel('Текст лекции').fill('Отдельный текст')
+  await click('Генерация')
+  await dialog.getByLabel('Тема лекции').fill('Мышцы')
   await click('Речь в текст')
   const audioPage=dialog.frameLocator('iframe')
   await audioPage.locator('#hint').hover()
@@ -900,21 +906,40 @@ async function lecture(){
   await audioPage.locator('#tip').waitFor({state:'hidden'})
   await audioPage.locator('#drop').waitFor()
   assert.equal(await audioPage.locator('#example').count(),0)
-  await page.evaluate(()=>window.postMessage({kind:'plottery-transcript',text:'Другой источник'},location.origin))
-  await click('← Назад без переноса')
-  assert.equal(await dialog.getByLabel('Текст лекции').inputValue(),'')
-  await dialog.locator('.online summary').click()
-  await dialog.getByLabel('Текст лекции').fill('Сведения о мышцах')
-  const key=dialog.locator('input[type=password]')
-  await key.fill('local-stub')
-  await click('Отправить текст в OpenRouter')
+  await page.evaluate(()=>{
+    document.documentElement.dataset.theme='tide'
+    window.postMessage({kind:'plottery-audio-state',text:'Другой источник'},location.origin)
+  })
+  await page.waitForFunction(()=>document.querySelector('dialog.lecture iframe').contentDocument.documentElement.style.colorScheme==='dark')
+  assert.equal(await dialog.getByText('Вставить расшифровку').count(),0)
+  await page.setViewportSize({width:390,height:844})
+  await audioPage.locator('#transcript').evaluate(el=>{
+    el.value='Сведения о мышцах'
+    el.dispatchEvent(new Event('input'))
+  })
+  await dialog.getByText('Вставить расшифровку').waitFor()
+  assert.ok(await dialog.evaluate(d=>d.scrollWidth<=d.clientWidth&&d.querySelector('iframe').contentDocument.body.scrollWidth<=d.querySelector('iframe').clientWidth))
+  await dialog.getByRole('button',{name:'Текст',exact:true}).click()
+  assert.equal(await dialog.getByLabel('Текст лекции').inputValue(),'Отдельный текст')
+  await click('Речь в текст')
+  await click('Обработка расшифровки с ИИ')
+  assert.deepEqual(requests,[])
+  await click('Отправить текст и собрать конспект')
   await dialog.getByText(/0\.000392/).waitFor()
-  assert.equal(await dialog.getByLabel('Проверьте конспект перед вставкой').inputValue(),'# Конспект\n- Мышцы')
+  assert.equal(await dialog.getByLabel('Проверьте результат перед вставкой').inputValue(),'# Конспект\n- Мышцы')
   assert.equal(await page.locator('#phrase').inputValue(),'')
   await click('Вернуться к исходнику')
-  assert.equal(await dialog.getByLabel('Текст лекции').inputValue(),'Сведения о мышцах')
+  assert.equal(await audioPage.locator('#transcript').inputValue(),'Сведения о мышцах')
+  await click('Генерация')
+  await click('Сгенерировать лекцию')
+  await dialog.locator('.answer').waitFor()
+  assert.deepEqual(requests,[{task:'summary',text:'Сведения о мышцах'},{task:'generate',text:'Мышцы'}])
+  await click('Речь в текст')
+  await audioPage.locator('#transcript').fill('')
+  await page.setViewportSize({width:1280,height:900})
+  await page.evaluate(()=>delete document.documentElement.dataset.theme)
   await page.keyboard.press('Escape')
-  await page.waitForFunction(()=>document.querySelector('dialog.lecture input').value==='')
+  await dialog.waitFor({state:'hidden'})
   await page.locator('#phrase').focus()
   const text='# Лекция\n- **Мышцы**\n```mermaid\nflowchart TD\nA[Плечо] --> B[Кисть]\n```\nГрафик\n```graph\n1;2\n2;3\n```\nДробь\n```fraction\nx\n2\n```'
   await page.evaluate(value=>{
