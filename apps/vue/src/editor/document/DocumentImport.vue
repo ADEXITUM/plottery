@@ -5,7 +5,9 @@ import type {SourceArea,SourceFragment} from '../../data/model'
 import type {Lecture} from '../lecture'
 import {ask,tooLarge} from '../lecture-ai'
 import {readFile,type Reader,type Sheet,type Region,type Rect} from './reader'
+import {selectWords} from './selection'
 import {capture,trace,assemble,type Fragment} from './fragments'
+import SourceText from './SourceText.vue'
 import Thumbnail from './Thumbnail.vue'
 
 const props=defineProps<{work?:string;sources?:SourceFragment[]}>()
@@ -13,9 +15,21 @@ const emit=defineEmits<{insert:[lecture:Lecture]}>()
 const modal=ref<HTMLDialogElement>(),fileInput=ref<HTMLInputElement>(),surface=ref<HTMLDivElement>(),scroller=ref<HTMLDivElement>()
 const reader=shallowRef<Reader>(),sheet=shallowRef<Sheet>(),bitmap=shallowRef<HTMLCanvasElement>()
 const file=ref(''),error=ref(''),status=ref(''),index=ref(0),zoom=ref(100),query=ref(''),searching=ref(false)
-const queue=ref<Fragment[]>([]),mode=ref<'select'|'picture'|'text'>('select')
+const queue=ref<Fragment[]>([]),mode=ref<'select'|'picture'|'text'|'ocr'>('select')
 const frame=ref<Rect>(),sending=ref(false),summary=ref(''),target=ref<Fragment>()
 const active=computed(()=>sheet.value?.regions.filter(r=>r.text)||[])
+const picked=computed(()=>frame.value&&mode.value==='text'?selectWords(active.value,frame.value).words:[])
+const progress=ref<number>()
+let recognition:AbortController|undefined
+function cancelRecognition(){
+  recognition?.abort();recognition=undefined;progress.value=undefined
+}
+const hint=computed(()=>{
+  if(mode.value==='ocr')return 'Обведите одну колонку печатного текста. Русский и английский распознаются на устройстве.'
+  if(mode.value==='text')return 'Проведите рамкой по словам. Подсвеченные слова попадут в конспект.'
+  if(!active.value.length)return 'На странице нет текстового слоя. Обведите рисунок или выберите «Скан в текст».'
+  return mode.value==='select'?'Нажмите на абзац, таблицу или рисунок.':'Обведите рисунок вместе с подписями.'
+})
 const docx=computed(()=>/\.docx$/i.test(file.value))
 let request=0,search=0,controller=new AbortController()
 const positions=ref<Record<string,Position>>({})
@@ -81,6 +95,7 @@ function savePending(){if(timer)flush()}
 window.addEventListener('pagehide',savePending)
 onBeforeUnmount(()=>window.removeEventListener('pagehide',savePending))
 function reset(){
+  cancelRecognition()
   flush()
   fileId.value='';removing.value='';focusMark.value=undefined;inBook.value=false
   request++;search++;controller.abort()
@@ -139,6 +154,7 @@ async function show(i:number,hit?:Region,source?:SourceFragment){
   const doc=reader.value
   if(!doc||i<0||i>=doc.count)return
   const id=++request
+  cancelRecognition()
   focusMark.value=source
   search++;searching.value=false;index.value=i;frame.value=undefined;sheet.value=undefined;bitmap.value=undefined
   error.value='';status.value='Готовим страницу…'
@@ -179,15 +195,16 @@ function position(r:Rect){
   const {width,height}=sheet.value!
   return {left:100*r.x/width+'%',top:100*r.y/height+'%',width:100*r.w/width+'%',height:100*r.h/height+'%'}
 }
-function add(region:Region){
+function add(region:Region,original?:string){
   const {width,height}=sheet.value!
   const x=Math.max(0,region.x/width),y=Math.max(0,region.y/height)
   const w=Math.min(1,(region.x+region.w)/width)-x,h=Math.min(1,(region.y+region.h)/height)-y
   if(w<=0||h<=0)return
-  const area:SourceArea={kind:region.kind==='image'?'image':mode.value==='text'?'frame':'block',x,y,w,h}
+  const area:SourceArea={kind:region.kind==='image'?'image':mode.value==='text'||original?'frame':'block',x,y,w,h}
   const source:SourceFragment={file:file.value,page:index.value+1,fileId:fileId.value||undefined,area}
   error.value=''
   if(region.text){
+    if(original)source.image=original
     source.text=region.text
     queue.value.push({source,value:region.text})
   }else{
@@ -212,7 +229,7 @@ function point(e:PointerEvent){
   return {x:clamp((e.clientX-b.left)/b.width)*sheet.value!.width,y:clamp((e.clientY-b.top)/b.height)*sheet.value!.height}
 }
 function begin(e:PointerEvent){
-  if(mode.value==='select'||e.button!==0||!e.isPrimary)return
+  if(recognition||mode.value==='select'||e.button!==0||!e.isPrimary)return
   const el=e.currentTarget as HTMLElement
   el.setPointerCapture(e.pointerId)
   start=point(e);frame.value={...start,w:0,h:0}
@@ -222,6 +239,19 @@ function drag(e:PointerEvent){
   const {x,y}=point(e)
   frame.value={x:Math.min(start.x,x),y:Math.min(start.y,y),w:Math.abs(start.x-x),h:Math.abs(start.y-y)}
 }
+async function scan(area:Rect){
+  const task=recognition=new AbortController()
+  const source=bitmap.value!,scale=source.width/sheet.value!.width
+  progress.value=0;error.value=''
+  try{
+    const image=capture(source,area,scale,2200)
+    const {recognize}=await import('./ocr')
+    const text=await recognize(image,task.signal,p=>{if(!task.signal.aborted)progress.value=p})
+    if(!task.signal.aborted)add({...area,kind:'text',text},capture(source,area,scale).toDataURL())
+  }catch(e){
+    if(!task.signal.aborted)error.value=e instanceof Error?e.message:'Не удалось распознать область.'
+  }finally{if(recognition===task)cancelRecognition()}
+}
 function finish(e:PointerEvent){
   if(!frame.value||!e.isPrimary)return
   drag(e)
@@ -229,11 +259,11 @@ function finish(e:PointerEvent){
   frame.value=undefined
   if(area.w<4||area.h<4){error.value='Потяните за угол нужной области, чтобы выделить её рамкой.';return}
   if(mode.value==='text'){
-    const text=active.value.filter(r=>r.x+r.w>area.x&&r.y+r.h>area.y&&r.x<area.x+area.w&&r.y<area.y+area.h)
-      .map(r=>r.text).join('\n')
+    const {text}=selectWords(active.value,area)
     if(!text){error.value='В выделении нет текста. Попробуйте режим «Рисунок».';return}
     add({...area,kind:'text',text})
-  }else add({...area,kind:'image'})
+  }else if(mode.value==='ocr')void scan(area)
+  else add({...area,kind:'image'})
 }
 function cancelAI(){controller.abort();sending.value=false;target.value=undefined;summary.value=''}
 async function send(){
@@ -293,7 +323,7 @@ function apply(){
         <p v-else>Соберите конспект из абзацев, таблиц и рисунков с разных страниц.</p>
         <details v-if="sources?.length"><summary>Исходные фрагменты · {{sources.length}}</summary>
           <article v-for="(s,i) in sources" :key="i"><small>{{s.file}} · стр. {{s.page}}</small>
-            <p v-if="s.text">{{s.text}}</p><img v-if="s.image" :src="s.image" alt="Исходный фрагмент">
+            <SourceText v-if="s.text" :text="s.text"/><img v-if="s.image" :src="s.image" alt="Исходный фрагмент">
           </article>
         </details>
         <p v-if="status" role="status">{{status}}</p>
@@ -309,11 +339,12 @@ function apply(){
           <form @submit.prevent="find"><input v-model="query" type="search" aria-label="Поиск в документе" placeholder="Найти текст" @input="changeQuery">
             <button :disabled="!query.trim()||searching">{{searching?'Ищем…':'Найти'}}</button>
           </form>
-          <div class="modes">
+          <fieldset class="modes" :disabled="progress!==undefined">
             <button :aria-pressed="mode==='select'" @click="mode='select'">Блоки</button>
             <button :disabled="!active.length" :aria-pressed="mode==='text'" @click="mode='text'">Текст рамкой</button>
             <button :aria-pressed="mode==='picture'" @click="mode='picture'">Рисунок</button>
-          </div>
+            <button :aria-pressed="mode==='ocr'" @click="mode='ocr'">Скан в текст</button>
+          </fieldset>
         </div>
         <div class="doc-layout">
           <nav class="pages" aria-label="Миниатюры страниц">
@@ -322,7 +353,12 @@ function apply(){
             </button>
           </nav>
           <section class="viewer">
-            <small v-if="sheet">{{!active.length?'На странице нет текстового слоя. Выделите рисунок рамкой.':mode==='select'?'Нажмите на абзац, таблицу или рисунок.':mode==='text'?'Обведите нужные абзацы. Они добавятся целиком.':'Обведите область для обводки вместе с подписями.'}}</small>
+            <div v-if="progress!==undefined" class="processing" role="status">
+              <span>Распознавание · {{progress}}%</span>
+              <progress :value="progress" max="100"></progress>
+              <button @click="cancelRecognition">Отменить</button>
+            </div>
+            <small v-else-if="sheet">{{hint}}</small>
             <div ref="scroller" class="scroller">
               <p v-if="status" role="status">{{status}}</p>
               <div v-if="sheet" class="paper" :class="{framing:mode!=='select'}" :style="{width:zoom+'%'}"
@@ -336,6 +372,7 @@ function apply(){
                   <button v-for="(r,j) in sheet.regions" :key="j" class="region" :class="{hit:matches(r)}"
                     :style="position(r)" :aria-label="r.text|| (r.lines?'Линии схемы':'Изображение')" @click="add(r)"></button>
                 </template>
+                <div v-for="(word,j) in picked" :key="'w'+j" class="picked" :style="position(word)"></div>
                 <div v-if="frame" class="frame" :class="{image:mode==='picture'}" :style="position(frame)"></div>
               </div>
             </div>
@@ -349,13 +386,13 @@ function apply(){
             <div v-if="inBook" class="queue">
               <article v-for="(s,i) in used" :key="i" :class="s.area?.kind">
                 <button class="locate" @click="locate(s)">✓ {{s.area?kinds[s.area.kind]:'Фрагмент'}} · стр. {{s.page}}</button>
-                <p v-if="s.text">{{s.text}}</p><img v-if="s.image" :src="s.image" alt="Исходный рисунок">
+                <SourceText v-if="s.text" :text="s.text"/><img v-if="s.image" :src="s.image" alt="Исходный рисунок">
               </article>
             </div>
             <div v-else class="queue">
               <p v-if="!queue.length">Здесь можно будет проверить текст, исправить переносы и поменять порядок фрагментов.</p>
               <article v-for="(part,i) in queue" :key="i" :class="part.source.area?.kind">
-                <div class="row"><button class="locate" title="Показать на странице" @click="locate(part.source)">{{i+1}} · {{part.source.area?kinds[part.source.area.kind]:'Фрагмент'}} · стр. {{part.source.page}}</button>
+                <div class="row"><button class="locate" title="Показать на странице" @click="locate(part.source)">{{i+1}} · {{part.source.text&&part.source.image?'Скан':part.source.area?kinds[part.source.area.kind]:'Фрагмент'}} · стр. {{part.source.page}}</button>
                   <button :aria-label="'Выше '+(i+1)" :disabled="!i" @click="move(i,-1)">↑</button>
                   <button :aria-label="'Ниже '+(i+1)" :disabled="i===queue.length-1" @click="move(i,1)">↓</button>
                   <button :aria-label="'Удалить фрагмент '+(i+1)" @click="queue.splice(i,1);cancelAI()">×</button>
@@ -370,8 +407,10 @@ function apply(){
                   <label><input type="checkbox" v-model="part.formatted"> Markdown</label>
                   <button :disabled="!!target||!part.value.trim()" @click="target=part">Сократить с ИИ</button>
                 </div>
-                <details><summary>Оригинал</summary>
-                  <p v-if="part.source.text">{{part.source.text}}</p><img v-if="part.source.image" :src="part.source.image" alt="Оригинал">
+                <details class="original" :open="!!part.source.image&&!!part.source.text">
+                  <summary>Оригинал</summary>
+                  <img v-if="part.source.image" :src="part.source.image" alt="Выделенная область">
+                  <SourceText v-else-if="part.source.text" :text="part.source.text"/>
                 </details>
                 <div v-if="target===part" class="consent">
                   <template v-if="summary">
@@ -393,7 +432,7 @@ function apply(){
       <p class="error" role="alert" v-if="error">{{error}}</p>
       <footer v-if="reader">
         <button class="quiet" @click="reset">Мои файлы</button>
-        <button class="primary" :disabled="!queue.length||!!target" @click="apply">Вставить в тетрадь</button>
+        <button class="primary" :disabled="!queue.length||!!target||progress!==undefined" @click="apply">Вставить в тетрадь</button>
       </footer>
     </dialog>
   </Teleport>
@@ -473,6 +512,22 @@ article img,article svg{width:100%;max-height:155px;object-fit:contain;backgroun
 summary{cursor:pointer}
 .consent{padding:10px;background:var(--tint);border-radius:8px}
 footer{border-top:1px solid var(--line)}
+.picked{position:absolute;pointer-events:none;background:#3564df4a;outline:1px solid #3564df66;border-radius:2px}
+.modes{margin:0;border:0;padding:0;min-width:0;flex-wrap:wrap;justify-content:center}
+.processing{display:flex;align-items:center;justify-content:center;gap:10px;padding:10px;font-size:.85rem;flex-wrap:wrap}
+.processing progress{width:100px;accent-color:var(--accent)}
+.processing button{color:var(--accent)}
+.original{min-width:0;border-top:1px solid var(--line);margin-top:3px;padding-top:7px}
+.original summary{display:flex;gap:8px;align-items:center;list-style:none;padding:3px 1px;font-weight:500}
+.original summary:before{content:"";width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(-45deg);margin-left:2px}
+.original[open] summary:before{transform:rotate(45deg)}
+.original[open] summary{color:var(--accent)}
+.original .excerpt,.original img{display:block;margin:7px 0 0;border-radius:7px}
+.original .excerpt{display:grid}
+.original img{background:white;padding:0;max-height:300px}
+.queue .row label{display:flex;gap:5px;align-items:center;color:var(--muted)}
+.queue .row button:not(.locate){background:transparent;border-color:transparent;color:var(--muted)}
+.queue .row button:not(.locate):hover{background:var(--tint);color:var(--accent)}
 .error{padding:8px 20px;color:var(--text);background:#ee704628}
 @media(max-width:970px){
 .doc-layout{grid-template-columns:minmax(0,1fr) 285px}

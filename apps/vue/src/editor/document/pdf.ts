@@ -1,4 +1,5 @@
 import {getDocument,GlobalWorkerOptions,OPS,Util,type PDFPageProxy} from 'pdfjs-dist'
+import {words} from './selection'
 import worker from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import {canvas,paragraphs,type Reader,type Region,type Sheet} from './reader'
 import type {PenPoint} from '../../data/model'
@@ -59,11 +60,18 @@ async function illustrations(page:PDFPageProxy,transform:number[]){
 async function sheet(page:PDFPageProxy):Promise<Sheet>{
   const view=page.getViewport({scale:1}),{width,height,transform}=view
   const runs:Region[]=[]
-  for(const item of (await page.getTextContent()).items){
+  const {items,styles}=await page.getTextContent()
+  const measure=canvas(1,1)
+  for(const item of items){
     if(!('str' in item)||!item.str.trim())continue
     const [, ,a,b,x,y]=Util.transform(transform,item.transform)
     const h=Math.max(1,Math.hypot(a,b))
-    runs.push({x,y:y-h*.85,w:Math.max(1,item.width*view.scale),h,text:item.str.trim(),kind:'text'})
+    const box={x,y:y-h*.85,w:Math.max(1,item.width*view.scale),h}
+    measure.font=h+'px '+(styles[item.fontName]?.fontFamily||'serif')
+    const row=words(measure,item.str,box)
+    if(!row.length)continue
+    const first=row[0],last=row.at(-1)!
+    runs.push({...box,x:first.x,w:last.x+last.w-first.x,text:item.str.trim(),kind:'text',rows:[row]})
   }
   const text=paragraphs(runs)
   const images=await illustrations(page,transform)

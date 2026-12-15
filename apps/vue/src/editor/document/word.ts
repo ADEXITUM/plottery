@@ -1,4 +1,5 @@
 import {unzipSync,strFromU8} from 'fflate'
+import {words,listBreaks} from './selection'
 import {canvas,type Reader,type Region,type Sheet} from './reader'
 
 const width=794,height=1123,left=70,body=width-2*left,step=25
@@ -30,15 +31,44 @@ function wrap(ctx:CanvasRenderingContext2D,text:string,limit:number){
   return lines
 }
 
+// Common Word lists store labels separately from the visible runs.
+function numbering(xml:Uint8Array|undefined){
+  if(!xml)return ()=>''
+  const doc=parse(xml)
+  const definitions=new Map(all(doc,'abstractNum').map(n=>[attr(n,'abstractNumId'),n]))
+  const instances=new Map(all(doc,'num').map(n=>[attr(n,'numId'),n]))
+  const counters=new Map<string,number[]>()
+  const value=(el:Element,tag:string)=>all(el,tag)[0]?.getAttributeNS(el.namespaceURI,'val')??''
+  return (p:Element)=>{
+    const num=all(p,'numPr')[0]
+    if(!num)return ''
+    const id=value(num,'numId'),depth=Number(value(num,'ilvl'))
+    const instance=instances.get(id)
+    if(!instance||id==='0'||!Number.isInteger(depth)||depth<0||depth>8)return ''
+    const def=definitions.get(value(instance,'abstractNumId'))
+    const level=def&&all(def,'lvl').find(l=>Number(attr(l,'ilvl'))===depth)
+    if(!level)return ''
+    if(value(level,'numFmt')==='bullet')return '• '
+    const counts=counters.get(id)??[]
+    counts.length=depth+1
+    const override=all(instance,'lvlOverride').find(l=>Number(attr(l,'ilvl'))===depth)
+    const start=Number((override&&value(override,'startOverride'))||value(level,'start')||1)
+    counts[depth]=counts[depth]===undefined?start:counts[depth]+1
+    counters.set(id,counts)
+    const format=value(level,'lvlText')||('%'+(depth+1)+'.')
+    return format.replace(/%([1-9])/g,(_,n)=>String(counts[Number(n)-1]??1))+' '
+  }
+}
 export async function word(data:Uint8Array):Promise<Reader>{
   let bytes=0
   const archive=unzipSync(data,{filter:entry=>{
-    if(!/^word\/(document\.xml|_rels\/document\.xml\.rels|media\/[^/]+\.(png|jpe?g|webp|gif|bmp))$/i.test(entry.name))return false
+    if(!/^word\/(document\.xml|numbering\.xml|_rels\/document\.xml\.rels|media\/[^/]+\.(png|jpe?g|webp|gif|bmp))$/i.test(entry.name))return false
     bytes+=entry.originalSize
     if(bytes>96*1024*1024)throw Error('Содержимое DOCX больше 96 МБ. Разделите документ.')
     return true
   }})
   if(!archive['word/document.xml'])throw Error('В файле нет документа Word.')
+  const label=numbering(archive['word/numbering.xml'])
   const root=all(parse(archive['word/document.xml']),'body')[0]
   const rels=archive['word/_rels/document.xml.rels'],links=new Map<string,string>()
   if(rels)for(const r of all(parse(rels),'Relationship')){
@@ -65,13 +95,15 @@ export async function word(data:Uint8Array):Promise<Reader>{
     if(!text.trim())return
     const font=title?'bold 21px Arial':'17px Arial'
     measure.font=font
-    const lines=wrap(measure,text.trim(),body)
+    const lines=text.trim().split('\n').flatMap(row=>wrap(measure,row,body).map((value,i)=>({value,start:i===0})))
     while(lines.length){
       room(step)
       const part=lines.splice(0,Math.max(1,Math.floor((height-left-y)/step)))
       const top=y,h=part.length*step
-      regions.push({kind:'text',x:left,y,w:body,h,text:part.join(' ')})
-      commands.push(ctx=>{ctx.font=font;part.forEach((line,i)=>ctx.fillText(line,left,top+i*step+3))})
+      const rows=part.map(({value},i)=>words(measure,value,{x:left,y:top+i*step+3,w:measure.measureText(value).width,h:step-4}))
+      const content=part.map(({value,start},i)=>(i?(start?'\n':' '):'')+value).join('')
+      regions.push({kind:'text',x:left,y,w:body,h,text:listBreaks(content),rows})
+      commands.push(ctx=>{ctx.font=font;part.forEach(({value},i)=>ctx.fillText(value,left,top+i*step+3))})
       y+=h+9
     }
   }
@@ -88,10 +120,13 @@ export async function word(data:Uint8Array):Promise<Reader>{
       room(h)
       const top=y
       if(!region||!regions.includes(region)){
-        region={kind:'table',x:left,y,w:body,h:0,text:''};regions.push(region)
+        region={kind:'table',x:left,y,w:body,h:0,text:'',rows:[]};regions.push(region)
       }
       region.text+=(region.text?'\n':'')+cells.join(' | ')
       region.h+=h
+      values.forEach((lines,j)=>lines.forEach((line,i)=>{
+        region!.rows!.push(words(measure,line,{x:left+j*w+6,y:top+i*step+6,w:measure.measureText(line).width,h:step-5}))
+      }))
       commands.push(ctx=>{
         ctx.font='16px Arial'
         values.forEach((lines,j)=>{
@@ -122,7 +157,7 @@ export async function word(data:Uint8Array):Promise<Reader>{
       if(element.localName!=='p')continue
       if(all(element,'pageBreakBefore').length&&regions.length)finish()
       const style=all(element,'pStyle')[0],title=!!style&&/heading|title|заголовок/i.test(attr(style,'val')??'')
-      let text=''
+      let text=label(element)
       for(const node of all(element,'*')){
         if(node.localName==='t')text+=node.textContent
         if(node.localName==='tab')text+=' '

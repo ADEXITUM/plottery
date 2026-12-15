@@ -9,8 +9,8 @@ export interface Fragment {
   drawing?:TracedDrawing
   formatted?:boolean
 }
-export function capture(original:HTMLCanvasElement,area:Rect,scale:number){
-  const k=Math.min(maxSide/Math.max(area.w,area.h),scale)
+export function capture(original:HTMLCanvasElement,area:Rect,scale:number,limit=maxSide){
+  const k=Math.min(limit/Math.max(area.w,area.h),scale)
   const ctx=canvas(area.w*k,area.h*k)
   ctx.drawImage(original,area.x*scale,area.y*scale,area.w*scale,area.h*scale,0,0,ctx.canvas.width,ctx.canvas.height)
   return ctx.canvas

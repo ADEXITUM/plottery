@@ -1,10 +1,12 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import {cpSync} from 'node:fs'
+import {cpSync,createReadStream} from 'node:fs'
 import {resolve} from 'node:path'
 import {lectureAPI} from './server/lecture.mjs'
 import {lecturePrompt} from './src/editor/lecture-format'
 
+const dictionaries=['rus','eng']
+const dictionary=(lang:string)=>resolve('node_modules/@tesseract.js-data',lang,'4.0.0_best_int',lang+'.traineddata.gz')
 const headers={'Cross-Origin-Opener-Policy':'same-origin','Cross-Origin-Embedder-Policy':'require-corp'}
 
 const handwriting = resolve('../../research/handwriting')
@@ -19,6 +21,19 @@ export default defineConfig({
     name:'local-lecture-api',
     configureServer(server){server.middlewares.use(lectureAPI(lecturePrompt()))},
     configurePreviewServer(server){server.middlewares.use(lectureAPI(lecturePrompt()))},
+  },{
+    // Keep compressed language data opaque. A .gz suffix can make the
+    // server decompress it before the offline manifest check.
+    name:'local-print-ocr',
+    configureServer(server){
+      for(const lang of dictionaries)server.middlewares.use('/assets/ocr/'+lang+'.traineddata',(_,res)=>{
+        res.setHeader('Content-Type','application/octet-stream')
+        createReadStream(dictionary(lang)).pipe(res)
+      })
+    },
+    writeBundle(options){
+      for(const lang of dictionaries)cpSync(dictionary(lang),resolve(options.dir!,'assets/ocr',lang+'.traineddata'))
+    },
   },{
     name:'local-sketch-fonts',
     writeBundle(options) {

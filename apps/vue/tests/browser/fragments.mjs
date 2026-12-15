@@ -154,6 +154,73 @@ try{
   assert.equal(await dialog.locator('.mark').count(),0)
   await click('Мои файлы')
   assert.equal(await saved.count(),2)
+  await click('Закрыть импорт')
+  await context.setOffline(true)
+  const lines=new jsPDF()
+  lines.setFont('courier','normal')
+  lines.setFontSize(14)
+  const list=['1. Left alpha right','2. Left bravo right','3. Left gamma right']
+  list.forEach((s,i)=>lines.text(s,22,25+i*5.6))
+  const scanned=await page.evaluate(()=>{
+    const c=document.createElement('canvas'),ctx=c.getContext('2d')
+    c.width=1500;c.height=270
+    ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height)
+    ctx.fillStyle='black';ctx.font='46px Arial'
+    ctx.fillText('1. История медицины',40,75)
+    ctx.fillText('2. Развитие науки',40,145)
+    ctx.fillText('3. Методы исследования 2026',40,215)
+    return c.toDataURL()
+  })
+  lines.addPage();lines.addImage(scanned,'PNG',15,15,180,32.4)
+  await file('Tasks.pdf',lines.output('arraybuffer'))
+  await dialog.locator('.region').first().click()
+  assert.equal(await dialog.getByLabel('Фрагмент 1',{exact:true}).inputValue(),list.join('\n'))
+  await click('Текст рамкой')
+  const draw=async(x,y,x2,y2)=>{
+    const r=await dialog.locator('.paper').boundingBox()
+    await page.mouse.move(r.x+x*r.width/210,r.y+y*r.height/297)
+    await page.mouse.down()
+    await page.mouse.move(r.x+x2*r.width/210,r.y+y2*r.height/297,{steps:4})
+  }
+  const start=22+lines.getTextWidth('1. Left ')
+  await draw(start,20.7,start+lines.getTextWidth('alpha'),31.2)
+  assert.equal(await dialog.locator('.picked').count(),2)
+  await page.mouse.up()
+  assert.equal(await dialog.getByLabel('Фрагмент 2',{exact:true}).inputValue(),'alpha\nbravo')
+  await click('Страница 2')
+  await dialog.getByText(/На странице нет текстового слоя/).waitFor()
+  await click('Скан в текст')
+  await draw(13,13,197,50)
+  await page.mouse.up()
+  const recognized=dialog.getByLabel('Фрагмент 3',{exact:true})
+  await recognized.waitFor({timeout:25000})
+  assert.match(await recognized.inputValue(),/медицины[\s\S]+науки[\s\S]+2026/i)
+  await dialog.locator('.original[open] img').waitFor()
+  await recognized.fill('Проверено 2026')
+  await click('Вставить в тетрадь')
+  assert.ok((await phrase.inputValue()).includes([...list,'alpha','bravo','Проверено 2026'].join('\n')))
+  assert.equal(requests.length,1)
+  console.log('Word-level frame, list breaks and reviewed offline Russian OCR passed')
+  const numbered=zipSync({
+    'word/numbering.xml':strToU8(`<w:numbering xmlns:w="urn:word">
+      <w:abstractNum w:abstractNumId="5"><w:lvl w:ilvl="0"><w:start w:val="2"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>
+      <w:num w:numId="7"><w:abstractNumId w:val="5"/></w:num>
+    </w:numbering>`),
+    'word/document.xml':strToU8(`<w:document xmlns:w="urn:word"><w:body>
+      <w:p><w:r><w:t>знать:</w:t><w:br/><w:t>- теоретический материал</w:t></w:r></w:p>
+      <w:p><w:pPr><w:numPr><w:numId w:val="7"/></w:numPr></w:pPr><w:r><w:t>История медицины</w:t></w:r></w:p>
+      <w:p><w:pPr><w:numPr><w:numId w:val="7"/></w:numPr></w:pPr><w:r><w:t>Развитие науки</w:t></w:r></w:p>
+    </w:body></w:document>`)
+  })
+  await file('Задачи.docx',numbered)
+  await dialog.locator('.region').first().click()
+  await click('2. История медицины')
+  await click('3. Развитие науки')
+  await dialog.locator('.original summary').first().click()
+  await dialog.locator('.original .heading').first().waitFor()
+  assert.equal(await dialog.getByLabel('Фрагмент 1',{exact:true}).inputValue(),'знать:\n- теоретический материал')
+  await click('Вставить в тетрадь')
+  assert.ok((await phrase.inputValue()).includes('знать:\n- теоретический материал\n2. История медицины\n3. Развитие науки'))
   assert.deepEqual(errors,[])
   console.log('Offline PDF, scan, paths, DOCX table, image, sources, undo and redo passed')
 }catch(e){

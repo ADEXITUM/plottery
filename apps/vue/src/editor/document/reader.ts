@@ -1,7 +1,8 @@
+import {appendRun,listBreaks,marker,markerOnly,type TextRow} from './selection'
 import type {PenPoint} from '../../data/model'
 
 export interface Rect {x:number;y:number;w:number;h:number}
-export interface Region extends Rect {text?:string;kind:'text'|'table'|'image';lines?:PenPoint[][]}
+export interface Region extends Rect {text?:string;rows?:TextRow[];kind:'text'|'table'|'image';lines?:PenPoint[][]}
 export interface Sheet {
   width:number;height:number
   regions:Region[]
@@ -30,21 +31,32 @@ function lastNear(lines:Region[],y:number,test:(line:Region)=>boolean){
 }
 export function paragraphs(runs:Region[]):Region[]{
   const lines:Region[]=[]
-  for(const r of runs.sort((a,b)=>a.y-b.y||a.x-b.x)){
-    const row=lastNear(lines,r.y,l=>Math.abs(l.y-r.y)<r.h*.32&&r.x>=l.x-1&&r.x-l.x-l.w<r.h*1.25)
+  // Sort by baseline bands before stitching runs. Numbers, bullets and
+  // neighbouring spans may have slightly different baselines or fonts.
+  for(const r of runs.sort((a,b)=>Math.abs(a.y-b.y)<Math.min(a.h,b.h)*.3?a.x-b.x:a.y-b.y)){
+    const row=lastNear(lines,r.y,l=>Math.abs(l.y-r.y)<r.h*.32&&r.x>=l.x-1&&r.x-l.x-l.w<r.h*(markerOnly.test(l.text!)?3:1.25))
     if(row){
-      row.text+=((r.x-row.x-row.w)>.14*r.h?' ':'')+r.text
+      const space=r.x-row.x-row.w>.11*r.h||markerOnly.test(row.text!)
+      row.text+=(space?' ':'')+r.text
+      if(row.rows&&r.rows)appendRun(row.rows[0],r.rows[0],space)
       Object.assign(row,bounds(row,r))
     }else lines.push({...r})
   }
   const result:Region[]=[]
   for(const line of lines){
-    const p=lastNear(result,line.y,r=>line.y>=r.y+r.h*.68&&line.y-r.y-r.h<line.h*.56&&Math.abs(line.x-r.x)<line.h*.9)
+    const p=lastNear(result,line.y,r=>{
+      const dx=line.x-r.x
+      const aligned=Math.abs(dx)<line.h*.9||(marker.test(r.text!)&&dx>=0&&dx<line.h*2.6)
+      return aligned&&line.y>=r.y+r.h-line.h*.3&&line.y-r.y-r.h<line.h*.56
+    })
     if(p){
-      p.text+=(p.text?.endsWith('-')?'\n':' ')+line.text
+      const separate=marker.test(line.text!)||/[:：-]$/.test(p.text!)
+      p.text+=(separate?'\n':' ')+line.text
+      if(line.rows)p.rows?.push(...line.rows)
       Object.assign(p,bounds(p,line))
     }else result.push(line)
   }
+  for(const block of result)block.text=listBreaks(block.text!)
   return result
 }
 export async function readFile(name:string,bytes:ArrayBuffer):Promise<Reader>{
