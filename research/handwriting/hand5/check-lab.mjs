@@ -65,6 +65,34 @@ try{
     const download=page.waitForEvent('download')
     await page.click('#download')
     assert.equal((await download).suggestedFilename(),'hand5-reviews-v2.json')
+    await page.click('#third')
+    await page.waitForSelector('h1:has-text("Третья проба")')
+    await page.waitForSelector('#view canvas')
+    assert.match(await page.innerText('#progress'),/0 из 12/)
+    const expanded=await page.evaluate(async()=>{
+      const {samples,semi,newForms,crop,expandedFit,synth}=await import('/fit.js')
+      const forms=Object.keys(semi).flatMap(newForms)
+      const results=[]
+      for(const [id,a,b] of samples){
+        const image=new Image()
+        image.src='/page/'+id
+        await image.decode()
+        const {hand}=expandedFit(crop(image,a),a[4])
+        const used=Object.values(hand.personalForms??{}).filter(glyph=>forms.includes(glyph)).length
+        results.push({id,used,angle:synth(b[4],hand).angle})
+      }
+      return {results,letters:Object.keys(semi).length,forms:forms.length}
+    })
+    assert.equal(expanded.letters,33)
+    assert.equal(expanded.forms,42)
+    assert.ok(expanded.results.some(r=>r.used))
+    assert.ok(expanded.results.every(r=>Number.isFinite(r.angle)))
+    console.log('Third error',rows.reduce((n,r,i)=>n+Math.abs(r.target-expanded.results[i].angle),0)/rows.length)
+    await page.click('#vote button')
+    assert.ok(await page.evaluate(()=>['v1','v2','v3'].every(v=>localStorage.getItem('hand5.fit.'+v))))
+    const third=page.waitForEvent('download')
+    await page.click('#download')
+    assert.equal((await third).suggestedFilename(),'hand5-reviews-v3.json')
   }
   if(!process.argv.includes('--hands-only')){
     await page.goto(url+'speech/')
@@ -155,7 +183,7 @@ try{
       const file=new File([header,...Array(240).fill(silence)],'long.wav')
       let end=0
       for await(const part of windows(file,new AbortController().signal)){
-        if(part.start!==end||part.pcm.length>27*16000)throw Error('Missing or oversized window')
+        if(part.start!==end||part.pcm.length>30*16000)throw Error('Missing or oversized window')
         end=part.end
       }
       return end

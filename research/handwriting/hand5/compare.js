@@ -1,12 +1,16 @@
-import {samples,base,crop,fit,mixedFit} from './fit.js'
+import {samples,base,crop,fit,mixedFit,expandedFit} from './fit.js'
 const $=id=>document.getElementById(id)
-const second=location.hash==='#v2'
-const key=second?'hand5.fit.v2':'hand5.fit.v1'
+const version=location.hash==='#v3'?3:location.hash==='#v2'?2:1
+const key='hand5.fit.v'+version
 window.addEventListener('hashchange',()=>location.reload())
-if(second){
-  document.querySelector('h1').textContent='Похож ли почерк? Вторая проба'
+if(version>1){
+  document.querySelector('h1').textContent='Похож ли почерк? '+(version===3?'Третья':'Вторая')+' проба'
   $('version').href='#v1'
   $('version').textContent='Первая проба'
+  if(version===3){
+    $('third').href='#v2'
+    $('third').textContent='Вторая проба'
+  }
   $('custom').querySelector('summary').textContent='Проверить на абзаце или написать своё'
   const input=$('custom').querySelector('input')
   input.maxLength=200
@@ -41,7 +45,7 @@ function pair(where,text){
   if(!text.trim())return
   for(let i=0;i<2;i++){
     const which=entry().first===(i===0)
-    const wrap=second&&where==='extra'
+    const wrap=version>1&&where==='extra'
     const {page,absent}=window.PocherkPen.render(text,which?profile.hand:base,wrap?{wrap,width:600}:{})
     if(absent.size){$(where).textContent='Нет букв для '+[...absent].join(' ');return}
     sample(where,letter(i)+(shown?(which?' · Подбор':' · Обычный'):''),page)
@@ -57,10 +61,11 @@ function update(){
   $('title').textContent='Автор '+String(author).padStart(2,'0')
   $('reveal').textContent=shown?'Скрыть настройки':'Раскрыть варианты'
   $('info').hidden=!shown
-  const tilt=second?'наклон образца '+angle+'° · настройка пера '+h.slant+'°':
+  const tilt=version>1?'наклон образца '+angle+'° · настройка пера '+h.slant+'°':
     'наклон '+h.slant+'°'+(h.slant!==angle?' (оценка '+angle+'° за пределами движка)':'')
-  $('info').textContent='Подбор '+letter(e.first?0:1)+' · '+window.PocherkPen.families[h.family].name+' · '+tilt+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
-  if(second){
+  const style=h.semi?'Полупечатный':h.quick?'Беглый':window.PocherkPen.families[h.family].name
+  $('info').textContent='Подбор '+letter(e.first?0:1)+' · '+style+' · '+tilt+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
+  if(version>1){
     const forms=Object.keys({...h.forms,...h.personalForms})
     $('info').textContent+=forms.length?' · изменены буквы '+forms.join(' '):' · базовые формы букв'
   }
@@ -96,7 +101,7 @@ async function select(index){
     if(request!==serial)return
     photo=image
     const line=samples[index][1]
-    profile=(second?mixedFit:fit)(crop(photo,line),line[4])
+    profile=[fit,mixedFit,expandedFit][version-1](crop(photo,line),line[4])
     ready=true;$('status').textContent='';$('note').disabled=false;update()
   }catch{if(request===serial)$('status').textContent='Не удалось открыть образец. Проверьте локальные файлы HWR200.'}
 }
@@ -115,7 +120,7 @@ $('download').onclick=()=>{
   })
   const a=document.createElement('a')
   a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
-  a.download=second?'hand5-reviews-v2.json':'hand5-reviews.json'
+  a.download='hand5-reviews'+(version===1?'':'-v'+version)+'.json'
   a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 select(0)
