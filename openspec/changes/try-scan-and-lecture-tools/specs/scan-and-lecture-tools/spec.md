@@ -11,6 +11,21 @@ The speech demo SHALL accept one recording without application duration or size 
 - **WHEN** a user asks to record, grants microphone access and finishes
 - **THEN** the microphone is released and the recording is available for playback, download and transcription
 
+### Requirement: Optional speech models
+The studio SHALL offer Whisper Small by default and Base as a lighter alternative, download model assets only after consent, and let users remove the local copy.
+
+#### Scenario: Fresh browser
+- **WHEN** the user opens the editor or starts recording
+- **THEN** no model files are requested and the model size is visible before download
+
+#### Scenario: Local playback and decoding
+- **WHEN** the installed model runs offline
+- **THEN** the user sees decoding activity, completed audio duration and editable output, and can cancel without losing completed segments
+
+#### Scenario: Transfer
+- **WHEN** the user transfers the checked transcript to the lecture dialog
+- **THEN** it stays local until a separate explicit cloud request
+
 ### Requirement: Independent scan effects
 The studio SHALL keep paper texture separate from optional text ink variation and apply both only to raster scans.
 

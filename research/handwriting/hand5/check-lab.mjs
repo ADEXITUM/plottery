@@ -47,11 +47,23 @@ try{
   }
   if(!process.argv.includes('--hands-only')){
     await page.goto(url+'speech/')
-    await page.click('#example')
+    assert.equal(await page.locator('#example').count(),0)
+    await page.hover('#hint')
+    await page.waitForSelector('#tip')
+    await page.keyboard.press('Escape')
+    assert.ok(!await page.isVisible('#tip'))
+    await page.locator('#file').setInputFiles(example)
+    assert.equal(await page.inputValue('#size'),'small')
+    await page.getByText(/скачать 275/).waitFor()
+    assert.equal(await page.evaluate(async()=>[...(await (await caches.open('plottery-speech-v1')).keys())].length),0)
     await page.waitForFunction(()=>document.querySelector('audio').duration>0)
     for(let i=0;i<2;i++){
-      if(i)await page.context().setOffline(true)
+      if(i){
+        await page.getByText(/Модель на устройстве/).waitFor()
+        await page.context().setOffline(true)
+      }
       await page.click('#start')
+      await page.waitForFunction(()=>document.querySelector('#tokens').textContent.includes('Токенов'),null,{timeout:90000})
       await page.waitForFunction(()=>document.querySelector('#cancel').hidden,null,{timeout:120000})
       const text=await page.locator('textarea').inputValue()
       assert.ok(text&&await page.locator('#times button').count()>0)
@@ -62,6 +74,8 @@ try{
     assert.match(await page.innerText('#status'),/Остановлено/)
     await page.context().setOffline(false)
     await page.reload()
+    await page.locator('#file').setInputFiles(example)
+    await page.getByText(/Модель на устройстве/).waitFor()
     await page.setViewportSize({width:390,height:844})
     await page.click('#fromMic')
     await page.click('#record')
@@ -96,8 +110,18 @@ try{
       const input=document.querySelector('#file')
       input.files=files.files;input.dispatchEvent(new Event('change'))
     })
+    await page.selectOption('#size','base')
     await recognize()
     assert.match(await page.locator('textarea').inputValue(),/мышц/i)
+    await page.click('#clear')
+    await page.getByText(/скачать 103/).waitFor()
+    assert.ok(await page.locator('textarea').inputValue())
+    await page.locator('textarea').fill('')
+    await page.click('#start')
+    await page.click('#cancel')
+    await page.getByText(/Загрузка остановлена/).waitFor()
+    await page.click('#start')
+    await page.waitForFunction(()=>document.querySelector('#cancel').hidden,null,{timeout:120000})
     // A 76.8 MB virtual WAV fixture exercises both former limits. Never materialize all its PCM at once.
     const length=await page.evaluate(async()=>{
       const {windows}=await import('/speech/decode.js')

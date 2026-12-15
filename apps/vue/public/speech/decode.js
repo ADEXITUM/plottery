@@ -1,4 +1,5 @@
-import {Input,BlobSource,ALL_FORMATS,AudioBufferSink} from './mediabunny.mjs'
+import {loadModule} from './models.js'
+let decoder
 
 // Keep one window in memory. Cut near the middle of a quiet interval so
 // adjoining windows cover the source exactly once without overlap duplicates.
@@ -24,6 +25,7 @@ async function resample(samples,rate){
 }
 
 export async function* windows(file,signal){
+  const {Input,BlobSource,ALL_FORMATS,AudioBufferSink}=decoder??=await loadModule('mediabunny.mjs')
   const input=new Input({formats:ALL_FORMATS,source:new BlobSource(file)})
   try{
     const track=await input.getPrimaryAudioTrack()
@@ -62,7 +64,7 @@ export async function* windows(file,signal){
   }finally{input.dispose()}
 }
 
-export function infer(worker,pcm,signal){
+function infer(worker,pcm,signal,size,notify){
   return new Promise((resolve,reject)=>{
     const abort=()=>reject(signal.reason)
     signal.throwIfAborted()
@@ -70,19 +72,19 @@ export function infer(worker,pcm,signal){
     const fail=()=>reject(Error('Не удалось запустить Whisper. Проверьте локальные файлы модели и поддержку WASM.'))
     worker.onerror=fail
     worker.onmessage=({data})=>{
-      if(data.running)return
+      if(data.phase)return notify(data)
       signal.removeEventListener('abort',abort)
       if(data.error)fail()
       else resolve(data)
     }
-    worker.postMessage(pcm,[pcm.buffer])
+    worker.postMessage({pcm,size},[pcm.buffer])
   })
 }
 
-export async function* transcribe(file,worker,signal){
+export async function* transcribe(file,worker,signal,size,progress=()=>{}){
   for await(const {pcm,start,end,total} of windows(file,signal)){
     signal.throwIfAborted()
-    const result=pcm.some(x=>Math.abs(x)>.0001)?await infer(worker,pcm,signal):{text:'',chunks:[]}
+    const result=pcm.some(x=>Math.abs(x)>.0001)?await infer(worker,pcm,signal,size,info=>progress({start,end,total,...info})):{text:'',chunks:[]}
     const text=result.text.trim()
     const chunks=(result.chunks??[]).map(({text,timestamp})=>({
       text:text.trim(),time:Math.min(end,start+Math.max(0,timestamp[0]??0))

@@ -11,12 +11,16 @@
   <symbol id="folder" viewBox="0 0 24 24"><path d="M2 7V5q0-2 2-2h5l3 3h8q2 0 2 2v10q0 2-2 2H4q-2 0-2-2V7Zm0 3h20"/></symbol>
   <symbol id="upload" viewBox="0 0 24 24"><path d="M5 15v4q0 2 2 2h10q2 0 2-2v-4M12 3v13m-6-7 6-6 6 6"/></symbol>
   <symbol id="wave" viewBox="0 0 24 24"><path d="M2 10v4m4-8v12m4-16v20m4-15v10m4-13v16m4-10v4"/></symbol>
-  <symbol id="lock" viewBox="0 0 24 24"><rect x="5" y="10" width="14" height="11" rx="3"/><path d="M8 10V7a4 4 0 1 1 8 0v3m-4 5v2"/></symbol>
 </svg>
-<nav><strong>Plottery <span>/</span> Лаборатория</strong><a href="/">Почерк по фото →</a></nav>
+<nav><strong>Plottery <span>/</span> Лаборатория</strong><a id="home" href="../">К студии →</a></nav>
 <main>
-  <header><div class="eyebrow"><svg><use href="#wave"/></svg> Whisper Base · Русский язык</div>
-    <h1>Речь в текст</h1>
+  <header><div class="eyebrow"><svg><use href="#wave"/></svg> Whisper · Русский язык</div>
+    <div class="headline"><h1>Речь в текст</h1>
+      <span class="help">
+        <button id="hint" type="button" aria-label="Справка об обработке звука" aria-describedby="tip">i</button>
+        <span id="tip" role="tooltip" hidden>Звук обрабатывается в этом браузере. Для первого запуска скачайте модель. Готовые файлы сохраняются на устройстве, потом можно работать без сети.</span>
+      </span>
+    </div>
     <p>Выберите запись целиком или надиктуйте свою.</p>
   </header>
   <section class="source">
@@ -29,7 +33,6 @@
       <button id="drop"><span class="upload"><svg><use href="#upload"/></svg></span>
         <strong>Выбрать аудио</strong><small>Или перетащите сюда файл<br>MP3, OGG из Telegram, WAV, M4A, WebM</small>
       </button>
-      <button class="link" id="example">Послушать пример</button>
     </div>
     <div id="recorder" hidden>
       <div class="monitor">
@@ -45,19 +48,22 @@
     <div id="player" hidden>
       <div class="row"><strong id="name"></strong><button class="link" id="saveAudio" hidden>Скачать запись</button></div>
       <audio id="audio" controls preload="metadata"></audio>
-      <details id="reference" hidden><summary>Текст примера · синтез Windows</summary>Сегодня мы изучаем мышцы плеча. Не путайте сгибание и разгибание. Повторите упражнение пятнадцать раз.</details>
+      <div class="row model"><label for="size">Модель</label>
+        <select id="size"><option value="small">Whisper Small · точнее</option><option value="base">Whisper Base · легче</option></select>
+      </div>
+      <small id="storage"></small>
       <div class="row controls"><button id="start" class="accent" disabled>Распознать на компьютере</button>
         <button id="cancel" hidden>Остановить</button><button id="change" class="link">Другая запись</button></div>
     </div>
-    <progress id="progress" value="0" max="1" hidden></progress>
+    <progress id="progress" aria-label="Ход загрузки и распознавания" value="0" max="1" hidden></progress>
     <p id="status" role="status"></p>
-    <div class="privacy"><svg><use href="#lock"/></svg>Звук обрабатывается в этом браузере</div>
+    <div class="row"><small id="tokens"></small><button id="clear" class="link" hidden>Удалить модели с устройства</button></div>
   </section>
   <section id="output" hidden>
     <div class="row"><h2>Расшифровка</h2><span id="length"></span></div>
     <textarea id="transcript" aria-label="Расшифровка" rows="8" placeholder="Здесь появится текст первого фрагмента…"></textarea>
     <div class="row"><div class="actions"><button id="copy" class="accent">Скопировать</button><button id="save">Скачать TXT</button></div>
-      <a href="http://localhost:4317/" target="_blank" rel="noreferrer">В студию →</a></div>
+      <button class="accent" id="use" hidden>К тексту лекции →</button></div>
     <details><summary>Послушать по времени</summary><div id="times"></div></details>
     <small>Проверьте термины, отрицания и числа. Сохраните текст перед закрытием страницы.</small>
   </section>

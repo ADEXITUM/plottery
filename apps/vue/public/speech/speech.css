@@ -3,7 +3,7 @@
 body{max-width:900px;margin:auto;padding:0 24px 58px}
 [hidden]{display:none!important}
 main{max-width:704px;margin:auto}
-nav,.row,.actions,.tabs,.privacy,button,.eyebrow,.upload{display:flex;align-items:center;gap:10px}
+nav,.row,.actions,.tabs,button,.eyebrow,.upload{display:flex;align-items:center;gap:10px}
 .row,nav{justify-content:space-between;flex-wrap:wrap}
 nav{font-size:14px;border-bottom:1px solid var(--border);padding:22px 0}
 nav span{font-weight:400;color:#8ea299;margin:0 8px}
@@ -33,9 +33,9 @@ button:disabled{opacity:.58;cursor:default}
 .upload{color:var(--green);background:#dff0e8;border-radius:17px;width:54px;height:54px;justify-content:center;margin-bottom:7px}
 .upload svg{width:26px;height:26px}
 .link{background:none;border:0;padding:6px 0}
-#example{margin:10px auto 0}
-.privacy{justify-content:center;text-align:center;color:var(--muted);font-size:13px;margin-top:18px;border-top:1px solid #edf1ed;padding-top:17px}
-.privacy svg{width:15px;height:15px}
+
+
+
 #recorder small{text-align:center;display:block;margin-top:12px}
 .monitor{background:radial-gradient(ellipse at bottom,#215549,#122d2a);border-radius:18px;padding:18px 22px;color:#e9fff7}
 #timer{font-variant-numeric:tabular-nums;font-size:23px;letter-spacing:.02em}
@@ -64,10 +64,27 @@ summary{cursor:pointer;font-weight:600}
 #times button{align-items:baseline;justify-content:flex-start;border:0;background:none;text-align:left;width:100%;font-size:14px;font-weight:400;padding:8px}
 #times time{color:var(--green);font-variant-numeric:tabular-nums;flex-shrink:0}
 #times button:hover{background:var(--mint)}
+.headline,.help{display:flex;align-items:center;gap:14px}
+.headline{position:relative}
+#hint{display:inline-grid;place-items:center;flex:none;padding:0;border-radius:50%;width:19px;height:19px;font:bold 13px Georgia;color:var(--muted);border-color:#a9bab3}
+#hint:hover{color:var(--green);border-color:currentColor}
+#tip{position:absolute;top:85%;left:0;z-index:3;background:white;border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 30px #08132133;width:min(312px,100%);padding:12px 14px;font-size:14px}
+.model{margin:16px 0 8px}
+.model label{font-weight:600;font-size:14px}
+.model select{border:1px solid var(--border);border-radius:10px;background:white;font:inherit;color:inherit;padding:8px 10px;max-width:100%}
+#clear{margin-left:auto;font-weight:400;color:var(--muted);font-size:13px;margin-top:10px}
+#tokens:not(:empty){margin-top:6px}
+.embedded{padding:6px 4px 10px}
+html:has(.embedded){background:transparent}
+.embedded nav,.embedded .eyebrow,.embedded h1,.embedded #copy{display:none}
+.embedded header{display:flex;align-items:center;gap:8px;margin:4px 0 14px;position:relative}
+.embedded .headline{position:static;order:1}
+.embedded header p{font-size:14px}
+.embedded section{border-radius:15px;padding:14px;box-shadow:none}
 @media(max-width:540px){
  body{padding:0 12px 30px}header{margin:24px 4px 18px}nav{font-size:13px;padding:16px 2px}nav span{margin:0 2px}nav a{font-size:13px}
  section{padding:14px;border-radius:19px}.monitor{padding:14px}.tabs button,button{font-size:14px}
  .controls button{width:100%}#output .actions{width:100%}#output .actions>*{flex:auto}#drop small{font-size:13px}
- .privacy{font-size:12px;gap:5px}#timer{font-size:20px}.actions{gap:6px}
+ #timer{font-size:20px}.actions{gap:6px}
 }
 @media(prefers-reduced-motion:reduce){button{transition:none}}
