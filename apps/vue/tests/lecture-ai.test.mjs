@@ -48,6 +48,50 @@ test('server owns the credential, prompt, route and budget',async t=>{
     assert.deepEqual(user,{role:'user',content:'Выделение'})
   }
 })
+
+test('Streaming reports partial text, preserves split UTF-8 and rejects incomplete streams',async t=>{
+  const event=value=>'data: '+JSON.stringify(value)+'\r\n\r\n'
+  let stop=true
+  const api=await app(t,{key:'demo',send:async(url,init)=>{
+    assert.equal(JSON.parse(init.body).stream,true)
+    const raw=': heartbeat\n\n'+event({choices:[{delta:{content:'Начало'}}]})+
+      event({choices:[{delta:{content:' и конец'},finish_reason:stop?'stop':null}]})+
+      event({choices:[],usage:{cost:0.0002}})+'data: [DONE]\n\n'
+    const bytes=Buffer.from(raw)
+    return new Response(new ReadableStream({start(c){
+      for(let i=0;i<bytes.length;i+=3)c.enqueue(bytes.slice(i,i+3))
+      c.close()
+    }}),{headers:{'content-type':'text/event-stream'}})
+  }})
+  const parts=[]
+  const run=()=>ask('Тема','generate',undefined,api.send,text=>parts.push(text))
+  assert.deepEqual(await run(),{text:'Начало и конец',cost:.0002})
+  assert.deepEqual(parts,['Начало','Начало и конец'])
+  stop=false
+  await assert.rejects(run(),/прервалась/)
+})
+
+test('Comparison accepts one bounded raster and returns only validated style parameters',async t=>{
+  let requests=0
+  const fit={candidate:2,slant:3,width:-10,spacing:1,joins:5,connection:'arch'}
+  const api=await app(t,{key:'demo',send:async(url,init)=>{
+    const body=JSON.parse(init.body)
+    assert.equal(body.model,'google/gemini-2.5-flash-lite')
+    assert.equal(body.messages[1].content[1].image_url.url,image)
+    const result=++requests===1?{...fit,extra:'discard'}:{...fit,slant:100}
+    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]})
+  }})
+  const task='hand-comparison'
+  const bytes=Buffer.alloc(80)
+  bytes.write('89504e470d0a1a0a0000000d49484452',0,'hex')
+  bytes.writeUInt32BE(960,16);bytes.writeUInt32BE(768,20)
+  const image='data:image/png;base64,'+bytes.toString('base64')
+  assert.equal((await api.post({task,image:'https://example.org'})).status,400)
+  assert.equal((await api.post({task,image,text:'extra'})).status,400)
+  assert.deepEqual(await (await api.post({task,image})).json(),{fit})
+  assert.equal((await api.post({task,image})).status,502)
+  assert.equal(requests,2)
+})
 test('no credential, wrong origin, oversized payload and untrusted model overrides stay local',async t=>{
   const input={task:'summary',text:'данные'}
   let count=0

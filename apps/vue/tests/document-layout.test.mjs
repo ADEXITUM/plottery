@@ -453,3 +453,18 @@ test('lecture formats create anchored blocks and reject unsupported or incomplet
   assert.throws(()=>parseLecture('```graph\n0; 1\n2; nope\n```'),/графика/)
   assert.throws(()=>parseLecture('```fraction\nx\ny'),/Закройте/)
 })
+
+test('Review splits large diagrams, preserves other objects and falls back per block',async()=>{
+  const {parseLecture,reviewLecture}=await vite.ssrLoadModule('/src/editor/lecture.ts')
+  const fence='```'
+  const source=['Введение',fence+'mermaid','flowchart TD','A[Раз] --> B[Два] --> C[Три] --> D[Четыре] --> A',fence,
+    'Далее',fence+'mermaid','flowchart TD','X[Вход] -->|подпись| Y[Выход]',fence,fence+'fraction','a','b',fence,'Вывод'].join('\n')
+  const fixed=reviewLecture(source)
+  assert.equal(fixed.asText,1)
+  const value=parseLecture(fixed.text)
+  assert.deepEqual(value.blocks.map(b=>b.kind),['diagram','diagram','fraction'])
+  assert.equal(value.blocks.slice(0,2).flatMap(b=>b.edges).length,4)
+  assert.match(value.text,/Вход.*подпись.*Выход/)
+  assert.ok(value.text.endsWith('Вывод'))
+  assert.equal(reviewLecture(fixed.text).changes,0)
+})

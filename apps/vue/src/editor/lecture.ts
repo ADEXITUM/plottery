@@ -92,3 +92,63 @@ export function parseLecture(source:string):Lecture {
   }
   return {text:output.join('\n'),blocks}
 }
+
+
+// Recover individual blocks only in the review dialog. Other imports stay strict.
+export function reviewLecture(raw:string){
+  let changes=0,asText=0
+  const lines=raw.replace(/\r\n?/g,'\n').split('\n')
+  if(/^```(?:md|markdown|text)?$/i.test(lines[0].trim())&&lines.at(-1)?.trim()===fence){
+    lines.shift();lines.pop();changes++
+  }
+  const output:string[]=[]
+  for(let i=0;i<lines.length;i++){
+    const header=lines[i].trim()
+    if(!header.startsWith(fence)){output.push(lines[i]);continue}
+    const start=i
+    while(++i<lines.length&&lines[i].trim()!==fence){}
+    const chunk=lines.slice(start,i+1).join('\n')
+    try{parseLecture(chunk);output.push(chunk);continue}catch{/* Try a smaller equivalent. */}
+    const body=lines.slice(start+1,i).map(s=>s.trim()).filter(Boolean)
+    changes++
+    if(/^```mermaid$/i.test(header)){
+      try{
+        const direction=body[0]?.match(/^(?:graph|flowchart)\s+(TD|TB|LR)\s*;?$/i)?.[1]??'TD'
+        const rows=body.slice(/^(graph|flowchart)\s/i.test(body[0])?1:0)
+          .flatMap(row=>row.split(';')).map(row=>row.trim()).filter(Boolean)
+          .map(row=>row.replace(/([A-Za-z]\w*)\s*(?:\(([^()]+)\)|\{([^{}]+)\})/g,(_,key,a,b)=>key+'['+(a||b)+']')
+            .replace(/\["([^"]+)"\]/g,'[$1]').replace(/==>|→/g,'-->'))
+        const labels=new Map<string,string>()
+        const links:string[][]=[]
+        for(const row of rows){
+          const keys=row.split('-->').map(part=>{
+            const match=/^([A-Za-z]\w*)\s*(?:\[([^\[\]<>]{1,42})\])?$/.exec(part.trim())
+            if(!match)throw Error()
+            if(match[2])labels.set(match[1],match[2])
+            return match[1]
+          })
+          for(let j=1;j<keys.length;j++)links.push([keys[j-1],keys[j]])
+        }
+        if(!links.length||links.length>40||[...labels.keys()].some(k=>!links.flat().includes(k)))throw Error()
+        const blocks:string[]=[]
+        const build=(edges:string[])=>[fence+'mermaid','flowchart '+direction,...edges,fence].join('\n')
+        let group:string[]=[]
+        for(const pair of links){
+          const edge=pair.map(k=>labels.has(k)?k+'['+labels.get(k)+']':k).join(' --> ')
+          try{parseLecture(build([...group,edge]));group.push(edge)}
+          catch{
+            if(!group.length)throw Error()
+            parseLecture(build([edge]))
+            blocks.push(build(group));group=[edge]
+          }
+        }
+        output.push(...blocks,build(group))
+        continue
+      }catch{/* Keep unsupported syntax readable, including labels on arrows. */}
+    }
+    asText++
+    output.push(...body.filter(s=>!/^((graph|flowchart) (TD|LR|TB)|direction (LR|TB))$/i.test(s))
+      .map(s=>'• '+s.replace(/(?:[A-Za-z]\w*)\["?([^\]"]+)"?\]/g,'$1').replace(/\s*-->\s*/g,' — ')))
+  }
+  return {text:output.join('\n'),changes,asText}
+}

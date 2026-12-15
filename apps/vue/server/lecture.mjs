@@ -1,5 +1,7 @@
 // Local operator-funded pilot. Never import this module into the browser.
 import {instruction,instructions} from '../src/editor/transform-prompt.mjs'
+import {validSheet,comparison,readComparison} from './hand-comparison.mjs'
+import {relayLecture} from './lecture-stream.mjs'
 const endpoint='https://openrouter.ai/api/v1/chat/completions'
 const rates={prompt:.15,completion:.30,request:0}
 const tasks={
@@ -32,14 +34,17 @@ export function lectureAPI(format,{key=process.env.PLOTTERY_OPENROUTER_KEY?.trim
       let bytes=0
       for await(const chunk of req){
         bytes+=chunk.length
-        if(bytes>200000)return reply(413)
+        if(bytes>1150000)return reply(413)
         chunks.push(chunk)
       }
       input=JSON.parse(Buffer.concat(chunks).toString())
     }catch{return reply(400)}
-    if(typeof input?.text!=='string'||!input.text.trim()||typeof input.task!=='string'||
+    const visual=input?.task==='hand-comparison'
+    if(visual){
+      if(!validSheet(input.image)||Object.keys(input).length!==2)return reply(400)
+    }else if(typeof input?.text!=='string'||!input.text.trim()||typeof input.task!=='string'||
       !Object.hasOwn(tasks,input.task)||Object.keys(input).length!==2)return reply(400)
-    if(Buffer.byteLength(input.text)>96000)return reply(413)
+    if(!visual&&Buffer.byteLength(input.text)>96000)return reply(413)
     const time=now()
     while(calls.length&&calls[0]<=time-3600000)calls.shift()
     if(busy||calls.length>=10)return reply(429)
@@ -49,11 +54,12 @@ export function lectureAPI(format,{key=process.env.PLOTTERY_OPENROUTER_KEY?.trim
     const timer=setTimeout(()=>controller.abort(),85000)
     res.once('close',()=>controller.abort())
     try{
+      const stream=!visual&&req.headers.accept==='application/x-ndjson'
       const response=await send(endpoint,{
         method:'POST',signal:controller.signal,redirect:'error',headers:{
           'Content-Type':'application/json',Authorization:'Bearer '+key
-        },body:JSON.stringify({
-          model:'deepseek/deepseek-v4-flash',max_tokens:2400,reasoning:{enabled:false},
+        },body:JSON.stringify(visual?comparison(input.image):{
+          stream,model:'deepseek/deepseek-v4-flash',max_tokens:2400,reasoning:{enabled:false},
           provider:{max_price:rates,sort:'price',data_collection:'deny',allow_fallbacks:false},
           messages:[{role:'system',content:Object.hasOwn(instructions,input.task)?tasks[input.task]:[tasks[input.task],format,
             'Вставки необязательны. Примеры выше показывают только синтаксис. Не копируй их. Блок fraction допустим только для явного отношения числителя к знаменателю, никогда для вычитания или сравнения. Для обычных наблюдений используй простой список.'
@@ -61,11 +67,14 @@ export function lectureAPI(format,{key=process.env.PLOTTERY_OPENROUTER_KEY?.trim
         })
       })
       if(!response.ok)return reply(response.status===429?429:502)
+      if(stream&&response.headers.get('content-type')?.includes('text/event-stream'))return await relayLecture(response.body,res)
       const data=await response.json()
       const choice=data?.choices?.[0],content=choice?.message?.content,cost=data?.usage?.cost
       if(choice?.finish_reason==='length')return reply(422)
       if(choice?.finish_reason!=='stop'||typeof content!=='string'||!content.trim())return reply(502)
-      reply(200,{text:content.trim(),cost:Number.isFinite(cost)?cost:undefined})
+      const charge=Number.isFinite(cost)?cost:undefined
+      if(visual)return reply(200,{fit:readComparison(content),cost:charge})
+      reply(200,{text:content.trim(),cost:charge})
     }catch{reply(502)}
     finally{clearTimeout(timer);busy=false}
   }
