@@ -1,6 +1,9 @@
 <script setup lang="ts">
-defineProps<{name:'pages'|'pen'|'page'|'plot'|'user'|'sun'|'moon'|'download'|'back'|'next'|'diagram'|'graph'|'fraction'|'insert'|'image'|'help'|'refresh'|'undo'|'redo'|'clock'|'pause'|'play'|'stop'|'trash'|'bell'}>()
+defineProps<{name:keyof typeof paths}>()
 const paths={
+  mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V5ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8',
+  clipboard:'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 12h6m-6 4h4',
+  spark:'m10 5 2 6 6 2-6 2-2 6-2-6-6-2 6-2 2-6ZM18 2v6m-3-3h6M19 17v4m-2-2h4',
   clock:'M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0ZM12 6v6l4 2',
   pause:'M8 5h2v14H8zM14 5h2v14h-2z',
   play:'M7 4v16l13-8Z',

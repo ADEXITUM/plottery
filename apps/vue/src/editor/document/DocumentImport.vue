@@ -9,8 +9,20 @@ import {selectWords} from './selection'
 import {capture,trace,assemble,type Fragment} from './fragments'
 import SourceText from './SourceText.vue'
 import Thumbnail from './Thumbnail.vue'
+import DiagramReview from './DiagramReview.vue'
+import type {RenderHand} from '../../handwriting/engine'
 
-const props=defineProps<{work?:string;sources?:SourceFragment[]}>()
+const props=defineProps<{work?:string;sources?:SourceFragment[];hand:RenderHand}>()
+const review=ref<Fragment>()
+let returnTo:HTMLElement|null
+function inspect(part:Fragment,event:MouseEvent){
+  returnTo=event.currentTarget as HTMLElement
+  review.value=part
+}
+function back(){
+  review.value=undefined
+  void nextTick(()=>returnTo?.focus())
+}
 const emit=defineEmits<{insert:[lecture:Lecture]}>()
 const modal=ref<HTMLDialogElement>(),fileInput=ref<HTMLInputElement>(),surface=ref<HTMLDivElement>(),scroller=ref<HTMLDivElement>()
 const reader=shallowRef<Reader>(),sheet=shallowRef<Sheet>(),bitmap=shallowRef<HTMLCanvasElement>()
@@ -28,13 +40,14 @@ const hint=computed(()=>{
   if(mode.value==='ocr')return 'Обведите одну колонку печатного текста. Русский и английский распознаются на устройстве.'
   if(mode.value==='text')return 'Проведите рамкой по словам. Подсвеченные слова попадут в конспект.'
   if(!active.value.length)return 'На странице нет текстового слоя. Обведите рисунок или выберите «Скан в текст».'
-  return mode.value==='select'?'Нажмите на абзац, таблицу или рисунок.':'Обведите рисунок вместе с подписями.'
+  return mode.value==='select'?'Нажмите на блок для выбора. Ещё раз — чтобы снять. Галочка откроет источник.':'Обведите рисунок вместе с подписями.'
 })
 const docx=computed(()=>/\.docx$/i.test(file.value))
 let request=0,search=0,controller=new AbortController()
 const positions=ref<Record<string,Position>>({})
 const files=ref<ShelfItem[]>([]),fileId=ref(''),removing=ref(''),notice=ref('')
 const inBook=ref(false),focusMark=ref<SourceFragment>()
+const removed=ref<{item:Fragment;at:number}>()
 const used=computed(()=>props.sources?.filter(s=>fileId.value&&s.fileId===fileId.value)??[])
 const marks=computed(()=>[
   ...used.value.map((source,i)=>({source,order:i+1,placed:true})),
@@ -95,7 +108,9 @@ function savePending(){if(timer)flush()}
 window.addEventListener('pagehide',savePending)
 onBeforeUnmount(()=>window.removeEventListener('pagehide',savePending))
 function reset(){
+  review.value=undefined
   cancelRecognition()
+  removed.value=undefined
   flush()
   fileId.value='';removing.value='';focusMark.value=undefined;inBook.value=false
   request++;search++;controller.abort()
@@ -195,12 +210,55 @@ function position(r:Rect){
   const {width,height}=sheet.value!
   return {left:100*r.x/width+'%',top:100*r.y/height+'%',width:100*r.w/width+'%',height:100*r.h/height+'%'}
 }
-function add(region:Region,original?:string){
+function areaFor(region:Region,original?:string):SourceArea{
   const {width,height}=sheet.value!
   const x=Math.max(0,region.x/width),y=Math.max(0,region.y/height)
   const w=Math.min(1,(region.x+region.w)/width)-x,h=Math.min(1,(region.y+region.h)/height)-y
-  if(w<=0||h<=0)return
-  const area:SourceArea={kind:region.kind==='image'?'image':mode.value==='text'||original?'frame':'block',x,y,w,h}
+  return {kind:region.kind==='image'?'image':mode.value==='text'||original?'frame':'block',x,y,w,h}
+}
+function key(a:SourceArea){
+  return [a.kind,...[a.x,a.y,a.w,a.h].map(n=>Math.round(n*1e6))].join('/')
+}
+const marked=computed(()=>new Map(marks.value.map(m=>[key(m.source.area!),m])))
+const blockRegions=computed(()=>mode.value==='select'?sheet.value?.regions.map(r=>{
+  const id=key(areaFor(r))
+  return {r,id,mark:marked.value.get(id)}
+}):undefined)
+const repeatable=computed(()=>{
+  const s=focusMark.value
+  if(!s?.area||s.page!==index.value+1)return
+  const id=key(s.area)
+  return blockRegions.value?.find(b=>b.id===id&&b.mark?.placed)?.r
+})
+function removePart(i:number){
+  if(target.value===queue.value[i])cancelAI()
+  const [item]=queue.value.splice(i,1)
+  removed.value={item,at:i}
+  focusMark.value=undefined
+}
+function reveal(source:SourceFragment,placed:boolean,i:number){
+  inBook.value=placed;focusMark.value=source
+  void nextTick(()=>modal.value?.querySelectorAll('.queue article')[i]?.scrollIntoView({block:'nearest'}))
+}
+function restore(){
+  if(!removed.value)return
+  const {item,at}=removed.value
+  const i=Math.min(at,queue.value.length)
+  queue.value.splice(i,0,item)
+  removed.value=undefined
+  reveal(item.source,false,i)
+}
+function toggleMark(m:typeof marks.value[number]){
+  if(m.placed)reveal(m.source,true,m.order-1)
+  else {inBook.value=false;removePart(m.order-1)}
+}
+function add(region:Region,original?:string,repeat=false){
+  const area=areaFor(region,original)
+  if(area.w<=0||area.h<=0)return
+  const prev=marked.value.get(key(area))
+  if(prev&&!repeat){toggleMark(prev);return}
+  const last=removed.value?.item.source
+  if(last?.page===index.value+1&&last.area&&key(last.area)===key(area)){restore();return}
   const source:SourceFragment={file:file.value,page:index.value+1,fileId:fileId.value||undefined,area}
   error.value=''
   if(region.text){
@@ -281,18 +339,19 @@ function apply(){
   try{emit('insert',assemble(queue.value));queue.value=[];close()}
   catch(e){error.value=(e as Error).message}
 }
+defineExpose({open})
 </script>
 <template>
-  <button class="glyph-action" @mousedown.prevent @click="open">PDF и Word</button>
   <Teleport to="body">
-    <dialog ref="modal" class="doc-import" :class="{loaded:reader}" aria-labelledby="import-title" @cancel.prevent="close">
-      <header>
+    <dialog ref="modal" class="doc-import" :class="{loaded:reader}" :aria-labelledby="review?'review-title':'import-title'" @cancel.prevent="review?back():close()">
+      <DiagramReview v-if="review?.source.image" :source="review.source.image" :hand="hand" :previous="review.diagram" @back="back" @accept="review.diagram=$event;back()"/>
+      <header v-show="!review">
         <div><h2 id="import-title">{{file||'Импорт из PDF и Word'}}</h2>
           <small>{{docx?'Страницы DOCX зависят от шрифтов и могут отличаться от Word.':'Файлы и выбор сохраняются в этом браузере.'}}</small>
         </div>
         <button class="dismiss" aria-label="Закрыть импорт" @click="close">×</button>
       </header>
-      <p v-if="notice" class="error" role="status">{{notice}}</p>
+      <p v-if="notice&&!review" class="error" role="status">{{notice}}</p>
       <input ref="fileInput" hidden type="file" accept=".pdf,.docx" @change="selectFile">
       <section v-if="!reader" class="start">
         <button class="drop" @click="fileInput?.click()" @dragover.prevent @drop.prevent="load($event.dataTransfer?.files[0])">
@@ -329,7 +388,7 @@ function apply(){
         <p v-if="status" role="status">{{status}}</p>
       </section>
       <template v-else>
-        <div class="tools">
+        <div v-show="!review" class="tools">
           <button :disabled="!index" aria-label="Предыдущая страница документа" @click="show(index-1)">←</button>
           <span>{{index+1}} / {{reader.count}}</span>
           <button :disabled="index+1>=reader.count" aria-label="Следующая страница документа" @click="show(index+1)">→</button>
@@ -346,7 +405,7 @@ function apply(){
             <button :aria-pressed="mode==='ocr'" @click="mode='ocr'">Скан в текст</button>
           </fieldset>
         </div>
-        <div class="doc-layout">
+        <div v-show="!review" class="doc-layout">
           <nav class="pages" aria-label="Миниатюры страниц">
             <button v-for="n in reader.count" :key="n" :aria-label="'Страница '+n" :aria-current="n===index+1?'page':undefined" @click="show(n-1)">
               <Thumbnail :reader="reader" :index="n-1"/>
@@ -365,11 +424,15 @@ function apply(){
                 @pointerdown="begin" @pointermove="drag" @pointerup="finish" @pointercancel="frame=undefined">
                 <div ref="surface" class="surface"></div>
                 <div v-for="m in marks" :key="String(m.placed)+m.order" class="mark"
-                  :class="[m.source.area!.kind,{placed:m.placed,focused:focusMark===m.source}]" :style="areaStyle(m.source.area!)" aria-hidden="true">
-                  <span :class="{inside:m.source.area!.x<.05}">{{m.placed?'✓':m.order}}</span>
+                  :class="[m.source.area!.kind,{placed:m.placed,focused:focusMark===m.source}]" :style="areaStyle(m.source.area!)">
+                  <button class="badge" :class="{inside:m.source.area!.x<.07}"
+                    :aria-label="(m.placed?'Показать источник ':'Снять выбор ')+m.order" :title="m.placed?'Показать в тетради':'Снять выбор'"
+                    @pointerdown.stop @click.stop="toggleMark(m)">{{m.placed?'✓':m.order}}</button>
                 </div>
                 <template v-if="mode==='select'">
-                  <button v-for="(r,j) in sheet.regions" :key="j" class="region" :class="{hit:matches(r)}"
+                  <button v-for="({r,mark},j) in blockRegions" :key="j" class="region" :class="{hit:matches(r)}"
+                    :aria-pressed="mark?.placed===false"
+                    :title="mark?.placed?'Показать в тетради':mark?'Снять выбор':'Добавить в конспект'"
                     :style="position(r)" :aria-label="r.text|| (r.lines?'Линии схемы':'Изображение')" @click="add(r)"></button>
                 </template>
                 <div v-for="(word,j) in picked" :key="'w'+j" class="picked" :style="position(word)"></div>
@@ -384,23 +447,32 @@ function apply(){
             </div>
             <div class="legend"><span>Блок</span><span class="frame-label">Текст рамкой</span><span class="image-label">Рисунок</span></div>
             <div v-if="inBook" class="queue">
-              <article v-for="(s,i) in used" :key="i" :class="s.area?.kind">
+              <article v-for="(s,i) in used" :key="i" :class="[s.area?.kind,{current:focusMark===s}]">
                 <button class="locate" @click="locate(s)">✓ {{s.area?kinds[s.area.kind]:'Фрагмент'}} · стр. {{s.page}}</button>
                 <SourceText v-if="s.text" :text="s.text"/><img v-if="s.image" :src="s.image" alt="Исходный рисунок">
+                <button v-if="focusMark===s&&repeatable" class="quiet" @click="add(repeatable,undefined,true)">Добавить ещё раз</button>
               </article>
             </div>
             <div v-else class="queue">
-              <p v-if="!queue.length">Здесь можно будет проверить текст, исправить переносы и поменять порядок фрагментов.</p>
-              <article v-for="(part,i) in queue" :key="i" :class="part.source.area?.kind">
+              <div v-if="removed" class="recover" role="status">Выбор снят <button @click="restore">Вернуть</button></div>
+              <div v-if="!queue.length" class="empty-queue">
+                <strong>Соберите конспект</strong>
+                <p>Выберите блоки на странице или обведите часть текста и рисунки рамкой.</p>
+                <p>Здесь можно поправить текст и изменить порядок перед вставкой.</p>
+              </div>
+              <article v-for="(part,i) in queue" :key="i" :class="[part.source.area?.kind,{current:focusMark===part.source}]">
                 <div class="row"><button class="locate" title="Показать на странице" @click="locate(part.source)">{{i+1}} · {{part.source.text&&part.source.image?'Скан':part.source.area?kinds[part.source.area.kind]:'Фрагмент'}} · стр. {{part.source.page}}</button>
                   <button :aria-label="'Выше '+(i+1)" :disabled="!i" @click="move(i,-1)">↑</button>
                   <button :aria-label="'Ниже '+(i+1)" :disabled="i===queue.length-1" @click="move(i,1)">↓</button>
-                  <button :aria-label="'Удалить фрагмент '+(i+1)" @click="queue.splice(i,1);cancelAI()">×</button>
+                  <button :aria-label="'Удалить фрагмент '+(i+1)" @click="removePart(i)">×</button>
                 </div>
                 <template v-if="part.drawing">
-                  <svg :viewBox="'0 0 '+part.drawing.width+' '+part.drawing.height" role="img" aria-label="Штрихи рисунка">
+                  <p v-if="part.diagram">Узлы · {{part.diagram.nodes.length}} &nbsp; Стрелки · {{part.diagram.edges.length}}</p>
+                  <svg v-else :viewBox="'0 0 '+part.drawing.width+' '+part.drawing.height" role="img" aria-label="Штрихи рисунка">
                     <polyline v-for="(line,k) in part.drawing.strokes" :key="k" :points="line.join(' ')" fill="none" stroke="#1746a2" stroke-width="1.6"/>
                   </svg>
+                  <button class="quiet" :disabled="!!target||progress!==undefined" @click="inspect(part,$event)">{{part.diagram?'Изменить схему':'Разобрать схему с ИИ'}}</button>
+                  <button v-if="part.diagram" class="link-btn" @click="part.diagram=undefined">Вернуть обводку</button>
                 </template>
                 <textarea v-model="part.value" :rows="part.drawing?1:4" :aria-label="'Фрагмент '+(i+1)" :readonly="target===part" placeholder="Подпись"></textarea>
                 <div v-if="part.source.text" class="row">
@@ -429,8 +501,8 @@ function apply(){
           </section>
         </div>
       </template>
-      <p class="error" role="alert" v-if="error">{{error}}</p>
-      <footer v-if="reader">
+      <p class="error" role="alert" v-if="error&&!review">{{error}}</p>
+      <footer v-if="reader&&!review">
         <button class="quiet" @click="reset">Мои файлы</button>
         <button class="primary" :disabled="!queue.length||!!target||progress!==undefined" @click="apply">Вставить в тетрадь</button>
       </footer>
@@ -493,9 +565,14 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .paper>.frame:not(.image){--mark:#3262cc}
 .mark.placed{border-style:dashed;background:color-mix(in srgb,var(--mark) 7%,transparent)}
 .mark.focused{outline:2px solid var(--mark);outline-offset:2px}
-.mark span{position:absolute;top:-1px;right:100%;background:var(--mark);color:white;min-width:15px;line-height:15px;text-align:center;font-size:11px;font-weight:bold;border-radius:4px 0 0 4px}
-.mark span.inside{left:0;right:auto;border-radius:2px}
+.badge{position:absolute;top:-1px;right:100%;background:var(--mark);color:white;min-width:18px;line-height:18px;padding:0 3px;text-align:center;font-size:11px;font-weight:bold;border-radius:4px 0 0 4px;pointer-events:auto}
+.badge:hover,.badge:focus-visible{outline:2px solid var(--mark);outline-offset:1px}
+.badge.inside{left:0;right:auto;border-radius:2px}
 .queue article{border-left:3px solid var(--mark)}
+.queue article.current{border-color:var(--mark);box-shadow:0 0 0 2px color-mix(in srgb,var(--mark) 17%,transparent)}
+.recover{position:sticky;top:0;background:var(--tint);display:flex;align-items:center;justify-content:space-between;padding:7px 10px;border-radius:9px;font-size:.85rem;z-index:2}
+.recover button{color:var(--accent);font-weight:600}
+.empty-queue{padding:16px 8px;display:grid;gap:10px;font-size:.93rem}
 .queue .locate{font-size:.78rem;font-weight:600;margin-right:auto;border:none;background:transparent;color:var(--text);text-align:left;padding:3px 0}
 .queue .locate:hover{text-decoration:underline;color:var(--accent)}
 @media(max-width:720px){.lists{padding-top:5px}.legend{padding-top:4px}.lists button{padding:5px}}

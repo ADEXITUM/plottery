@@ -24,7 +24,9 @@ function flowchart(rows:string[],after:number):DiagramBlock {
       previous=node
     }
   }
-  const all=[...nodes.values()]
+  return layoutDiagram([...nodes.values()],edges,direction,after)
+}
+export function layoutDiagram(all:DiagramNode[],edges:DiagramBlock['edges'],direction:string,after:number):DiagramBlock {
   if(!edges.length||all.length>9||edges.length>12)throw Error('Нужны связи и не более 9 узлов и 12 стрелок.')
   const placed=new Set<string>(),levels:DiagramNode[][]=[]
   while(placed.size<all.length){

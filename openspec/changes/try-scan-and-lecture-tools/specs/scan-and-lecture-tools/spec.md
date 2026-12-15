@@ -69,3 +69,10 @@ The studio SHALL show model storage and progress, support cancellation, and keep
 #### Scenario: Failure
 - **WHEN** processing fails or is cancelled
 - **THEN** the selection remains intact and there is no automatic external fallback
+
+### Requirement: Discoverable tools
+The editor SHALL group material sources and insertions by purpose and explain selection tools during onboarding.
+
+#### Scenario: Choose an input
+- **WHEN** the author opens the add menu
+- **THEN** they can start document import, audio, text, generation or object creation without first opening another unrelated tool

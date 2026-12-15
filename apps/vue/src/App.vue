@@ -36,6 +36,7 @@ import {usePrintSession} from './plotter/print-session'
 import {plotter} from './plotter/controller'
 import DocumentImport from './editor/document/DocumentImport.vue'
 import LectureImport from './editor/LectureImport.vue'
+import AddMaterial,{type Action} from './editor/AddMaterial.vue'
 import TransformSelection from './editor/TransformSelection.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -114,6 +115,18 @@ function align(value:Alignment) {
 }
 function startWriting() {blockId.value='';partId.value='';selected.value='';hasCaret.value=true;pasteHint.value=''}
 const lectureDialog=ref<InstanceType<typeof LectureImport>>()
+const documents=ref<InstanceType<typeof DocumentImport>>()
+const blocksPanel=ref<InstanceType<typeof BlockEditor>>()
+async function addMaterial(action:Action){
+  if(printLocked.value)return
+  if(action==='document')return documents.value?.open()
+  if(action==='paste')return clipboardPaste()
+  if(action==='text'||action==='speech'||action==='generate')return lectureDialog.value?.open('',action)
+  tool.value='blocks';toolsExpanded.value=true;selected.value=''
+  await nextTick()
+  if(action==='image')blocksPanel.value?.importImage()
+  else blocksPanel.value?.add(action)
+}
 const fragment=ref<{start:number;end:number;source:string;work?:string}>()
 function openTransform(){
   const {start,end}=range.value
@@ -498,11 +511,11 @@ async function download(all=false) {
           <button :disabled="!canRedo" aria-label="Повторить правку" title="Повторить · Ctrl+Y или Ctrl+Shift+Z" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" @mousedown.prevent @click="navigateHistory(true)"><Icon name="redo"/></button>
         </div>
         <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
-        <button class="glyph-action" @mousedown.prevent @click="clipboardPaste">Вставить текст</button>
-        <DocumentImport :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
+        <AddMaterial @choose="addMaterial"/>
+        <DocumentImport ref="documents" :hand="renderHand" :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
         <LectureImport ref="lectureDialog" @insert="insertLecture"/>
-        <button v-if="range.start!==range.end&&doc.text.slice(range.start,range.end).trim()" class="glyph-action" @mousedown.prevent @click="openTransform">Преобразовать</button>
-        <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
+        <button v-if="range.start!==range.end&&doc.text.slice(range.start,range.end).trim()" class="glyph-action transform-action" @mousedown.prevent @click="openTransform"><Icon name="spark"/>Преобразовать</button>
+        <button v-if="hasCaret&&caretLetter&&!blockId&&range.end-range.start<=1" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
         <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>
         <span v-if="pasteHint" class="meta" role="status">{{pasteHint}}</span>
       </div>
@@ -527,7 +540,7 @@ async function download(all=false) {
           <fieldset><legend>Цвет в файле</legend><div class="ink-bar"><button v-for="(label,key) in inks" :key="key" :data-ink="key" :aria-pressed="doc.ink===key" @click="doc.ink=key"><i></i>{{label}}</button></div></fieldset>
           <LetterChoices v-if="selected" :letter="selected" :hand="renderHand" :own="store.drawings[selected]" @choose="pick"/>
         </section>
-        <BlockEditor v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
+        <BlockEditor ref="blocksPanel" v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
         <div v-else class="paper-settings">
           <fieldset id="paper-types"><legend>Бумага документа</legend>
             <div class="paper-type-options">

@@ -64,6 +64,7 @@ function add(kind:DocumentBlock['kind']) {
   selection.value=block.id;part.value=block.kind==='diagram'?block.nodes[0].id:''
   emit('locate',block.id)
 }
+defineExpose({add,importImage:()=>openImport('')})
 function remove() {
   const remaining=blocks.value.filter(b=>b.id!==selection.value)
   blocks.value=remaining
@@ -77,7 +78,7 @@ function place(block:DocumentBlock,value:string) {
 }
 </script>
 <template>
-  <h2 class="inspector-title">Добавить на лист</h2>
+  <h2 class="inspector-title">Объекты на листе</h2>
   <div class="insert-palette">
     <button v-for="kind of (['diagram','sketch','fraction','graph'] as const)" :key="kind" :aria-label="'Добавить '+({diagram:'схему',sketch:'рисунок',fraction:'дробь',graph:'график'}[kind])" @click="add(kind)"><Icon :name="kind==='sketch'?'pen':kind"/>{{names[kind]}}</button>
   </div>

@@ -11,11 +11,17 @@ const store=useStudio()
 const props=defineProps<{firstVisit:boolean;readyToPrint:boolean;choosingHandwriting:boolean}>()
 const emit=defineEmits<{close:[];created:[];opened:[];paper:[];print:[];handwriting:[]}>()
 const steps=[
-  {title:'Подготовьте текст',body:'Нажмите на лист и напишите или вставьте текст. Во вкладке «Текст» выберите размер почерка. Редактор сразу покажет переносы и количество страниц.',tip:'Работа сохраняется автоматически и появится в «Моих документах».'},
+  {title:'Подготовьте текст',body:'Пишите прямо на листе или нажмите «Добавить» над ним. Можно взять фрагменты из PDF и Word, расшифровать запись или создать лекцию по теме.',tip:''},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
   {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите «Плоттер USB» и порт. '+penOrigin,tip:'Для пробы без USB выберите «Симулятор». Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
 ]
+const examples=[
+  {name:'PDF и Word',icon:'pages',body:'«Добавить» → «PDF и Word». Нажмите на абзацы в нужном порядке. Повторный клик снимет выбор. На скане обведите текст в режиме «Скан в текст».'},
+  {name:'Аудио',icon:'mic',body:'«Добавить» → «Речь в текст». Загрузите запись или включите микрофон. Расшифровка работает в браузере. Проверьте её перед вставкой.'},
+  {name:'Схемы',icon:'diagram',body:'Для готового списка выделите строки и нажмите «Преобразовать». Для пустой схемы выберите «Добавить» → «Схема». Подписи и стрелки меняются во «Вставках».'}
+] as const
+const example=ref(0)
 const step=defineModel<number>('step',{required:true})
 const index=ref(props.firstVisit?-1:step.value),modal=ref<HTMLDialogElement>(),heading=ref<HTMLHeadingElement>()
 async function turn(n:number,event:MouseEvent) {
@@ -65,15 +71,9 @@ onMounted(()=>modal.value?.showModal())
     <div v-if="firstVisit" v-show="index<0" class="welcome-sample" aria-hidden="true">
       <div ref="greeting"></div>
     </div>
-    <div v-if="index>=0" class="guide-illustration" aria-hidden="true">
+    <div v-if="index>0" class="guide-illustration" aria-hidden="true">
       <svg viewBox="0 0 220 104" fill="none">
-        <g v-if="index<=0" stroke-linecap="round" stroke-linejoin="round">
-          <rect x="42" y="11" width="133" height="83" rx="4" class="guide-paper"/>
-          <path d="M53 38h111M53 58h111M53 78h111" class="guide-rule"/>
-          <path d="M64 58Q77 38 83 24Q85 22 82 35L77 58Q84 43 89 40Q92 40 88 54Q87 58 91 53Q101 38 106 37Q108 39 104 53Q103 58 108 54Q117 42 120 47Q122 52 114 56Q111 57 113 51Q119 42 122 46L120 55Q121 58 126 53Q132 47 133 46L130 55Q137 44 140 46Q143 47 138 54Q138 58 144 53" class="guide-ink"/>
-          <path d="M57 17v70" class="guide-margin"/>
-        </g>
-        <g v-else-if="index===1" stroke-linecap="round" stroke-linejoin="round">
+        <g v-if="index===1" stroke-linecap="round" stroke-linejoin="round">
           <path d="M26 18q38-9 83 0v71q-37-9-83 0z M109 18q40-9 83 0v71q-41-9-83 0z" class="guide-paper"/>
           <path d="M32 35q34-6 70 0m-70 15q34-6 70 0m-70 15q34-6 70 0m15-30q32-6 67 0m-67 15q32-6 67 0m-67 15q32-6 67 0" class="guide-rule"/>
           <path d="M43 17v67m131-67v67" class="guide-margin"/>
@@ -104,7 +104,7 @@ onMounted(()=>modal.value?.showModal())
           <DocumentFiles :disabled="busy" @opened="emit('opened')"/>
         </template>
       </div>
-      <p class="guide-tip">{{hasText?'Вы видите первые слова. Весь текст откроется в новом документе.':'Работы сохраняются в «Моих документах» в этом браузере.'}}</p>
+      <p class="guide-tip">{{hasText?'Вы видите первые слова. Весь текст откроется в новом документе.':'Для PDF, Word или аудио начните с чистого листа и нажмите «Добавить». Работы сохраняются в «Моих документах».'}}</p>
       <footer v-if="!hasText&&!busy">
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
@@ -114,7 +114,13 @@ onMounted(()=>modal.value?.showModal())
     <div class="guide-progress"><span>Шаг {{index+1}} из {{steps.length}}</span><progress aria-label="Шаги знакомства" :value="index+1" :max="steps.length"/></div>
     <h2 ref="heading" tabindex="-1">{{steps[index].title}}</h2>
     <p>{{steps[index].body}}</p>
-    <p class="guide-tip">{{steps[index].tip}}</p>
+    <div v-if="index===0" class="examples">
+      <div role="group" aria-label="Способы добавления">
+        <button v-for="(item,i) in examples" :key="i" :aria-pressed="example===i" @click="example=i"><Icon :name="item.icon"/>{{item.name}}</button>
+      </div>
+      <p aria-live="polite">{{examples[example].body}}</p>
+    </div>
+    <p v-else class="guide-tip">{{steps[index].tip}}</p>
     <button v-if="index===0" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
     <footer>
       <button v-if="index||firstVisit" class="quiet" @click="turn(index-1,$event)"><Icon name="back"/>Назад</button>
@@ -149,6 +155,11 @@ onMounted(()=>modal.value?.showModal())
 .guide-travel {stroke:var(--accent);stroke-width:1.5;stroke-dasharray:3 4}
 .guide-progress {justify-content:flex-start;font-size:.79rem;color:var(--muted)}
 .guide-progress progress {width:66px;height:4px;accent-color:var(--accent)}
+.examples{margin:16px 0 10px;padding:10px;border:1px solid var(--line);border-radius:12px}
+.examples>div{display:flex;gap:4px}
+.examples button{flex:1;display:grid;justify-items:center;gap:5px;font-weight:600;white-space:nowrap;font-size:.82rem;color:var(--muted);padding:8px 4px;border-radius:8px}
+.examples [aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.examples p{margin:10px 5px 3px;color:var(--muted);font-size:.88rem}
 .studio-guide h2 {margin:7px 0;font-size:1.42rem;line-height:1.2}
 .studio-guide h2:focus {outline:0}
 .studio-guide>p {font-size:.97rem;line-height:1.5}

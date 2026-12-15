@@ -27,9 +27,10 @@ function clearSession(){
   source.value=topic.value=transcript.value=notice.value=issue.value=''
   answers.value={};bills.value={};ready.value=undefined;post.value=false
 }
-function open(text=''){
+function open(text='',tab:Mode='text'){
   clearSession()
   source.value=text;mode.value='text'
+  select(tab)
   modal.value?.showModal()
 }
 function checkServer(){
@@ -112,7 +113,6 @@ async function copy(){
 defineExpose({open})
 </script>
 <template>
-  <button class="glyph-action" @mousedown.prevent @click="open()">ИИ-возможности</button>
   <dialog class="image-dialog lecture" ref="modal" aria-labelledby="lecture-title" @close="clearSession" @cancel.prevent="close(true)">
     <header class="welcome-head"><h2 id="lecture-title">ИИ-возможности</h2><button class="dismiss" aria-label="Закрыть ИИ-возможности" @click="close()">×</button></header>
     <div class="lecture-tabs" role="group" aria-label="Выберите задачу">

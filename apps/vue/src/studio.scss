@@ -247,6 +247,8 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .object-outline output {position:absolute;right:0;bottom:14px;padding:1px 5px;background:white;color:#19575a;font-size:.75rem;white-space:nowrap}
 .writing-toolbar,.alignment-buttons,.layer-actions {display:flex;align-items:center;gap:5px}
 .writing-toolbar {flex-wrap:wrap;margin:0 0 4px;gap:8px}
+.transform-action {display:inline-flex;align-items:center;gap:6px}
+.transform-action .icon {width:16px;height:16px}
 .alignment-buttons {gap:2px;padding:2px;background:var(--surface);border:1px solid var(--line);border-radius:9px}
 .alignment-buttons button,.glyph-action {border-radius:6px;padding:5px 7px;color:var(--muted)}
 .alignment-buttons button {display:grid;place-items:center}

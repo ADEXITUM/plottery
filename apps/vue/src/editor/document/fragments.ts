@@ -2,11 +2,13 @@ import type {TracedDrawing,SourceFragment,DocumentBlock} from '../../data/model'
 import {traceImage,initialThreshold,maxSide} from '../image/trace'
 import {parseLecture,type Lecture} from '../lecture'
 import {canvas,type Rect,type Region} from './reader'
+import {toDiagram,type Draft} from './diagram-review'
 
 export interface Fragment {
   source:SourceFragment
   value:string
   drawing?:TracedDrawing
+  diagram?:Draft
   formatted?:boolean
 }
 export function capture(original:HTMLCanvasElement,area:Rect,scale:number,limit=maxSide){
@@ -29,8 +31,9 @@ export function trace(image:HTMLCanvasElement,region?:Region,threshold?:number):
 export function assemble(queue:Fragment[]):Lecture{
   const blocks:DocumentBlock[]=[],parts:string[]=[]
   let after=0
-  for(const {drawing,value,formatted} of queue){
-    if(drawing)blocks.push({id:crypto.randomUUID(),after,kind:'sketch',drawing})
+  for(const {drawing,value,formatted,diagram} of queue){
+    if(diagram)blocks.push(toDiagram(diagram,after))
+    else if(drawing)blocks.push({id:crypto.randomUUID(),after,kind:'sketch',drawing})
     if(!value.trim())continue
     const parsed=formatted?parseLecture(value):{text:value,blocks:[]}
     for(const b of parsed.blocks)blocks.push({...b,after:after+(b.after??0)})
