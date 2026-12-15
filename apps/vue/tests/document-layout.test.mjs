@@ -22,6 +22,27 @@ test('switching handwriting families preserves chosen letters and locked setting
   assert.equal(original.family,'round')
 })
 
+test('editable documents retain old excerpts and normalized source marks without complete source files',async t=>{
+  const prior=globalThis.matchMedia
+  t.after(()=>{globalThis.matchMedia=prior})
+  globalThis.matchMedia=()=>({matches:false})
+  const {blankState}=await vite.ssrLoadModule('/src/data/model.ts')
+  const {documentFile,readDocumentFile,validateRecords}=await vite.ssrLoadModule('/src/data/document-file.ts')
+  const records=blankState()
+  const old={file:'first.docx',page:1,text:'Первый абзац'}
+  const area={kind:'frame',x:.15,y:.1,w:.85,h:.5}
+  const source={...old,fileId:'01'.repeat(32),area}
+  records.document.sources=[old,source]
+  const exported=await documentFile(records).text()
+  assert.deepEqual(readDocumentFile(exported).document.sources,[old,source])
+  for(const patch of [{w:-1},{kind:'invalid'},{x:.25},{h:0},{y:NaN}]){
+    records.document.sources=[{...source,area:{...area,...patch}}]
+    assert.throws(()=>validateRecords(records),/фрагменты/)
+  }
+  records.document.sources=[{...source,fileId:'wrong'}]
+  assert.throws(()=>validateRecords(records),/фрагменты/)
+})
+
 test('documents retain their identity across autosaves and print copies receive a new identity',async()=>{
   const priorMatchMedia=globalThis.matchMedia
   globalThis.matchMedia=()=>({matches:false})

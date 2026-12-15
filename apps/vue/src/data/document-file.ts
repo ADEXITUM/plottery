@@ -25,6 +25,10 @@ export function validateRecords(records:Records):Records {
     throw Error('Файл повреждён. Проверьте документ, почерк и профили тетрадей.')
   if(doc.sources!==undefined&&(!Array.isArray(doc.sources)||doc.sources.some(s=>
     !s||typeof s.file!=='string'||!Number.isSafeInteger(s.page)||s.page<1||
+    s.fileId!==undefined&&(typeof s.fileId!=='string'||!/^[a-f0-9]{64}$/.test(s.fileId))||
+    s.area!==undefined&&(!s.area||!['block','image','frame'].includes(s.area.kind)||
+      ![s.area.x,s.area.y,s.area.w,s.area.h].every(n=>Number.isFinite(n)&&n>=0&&n<=1)||
+      !s.area.w||!s.area.h||s.area.x+s.area.w>1.000001||s.area.y+s.area.h>1.000001)||
     s.text!==undefined&&typeof s.text!=='string'||s.image!==undefined&&(typeof s.image!=='string'||!/^data:image\/png;base64,[a-zA-Z0-9+/]+=*$/.test(s.image)))))
     throw Error('Повреждены исходные фрагменты документа.')
 

@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import {computed,ref,shallowRef,onBeforeUnmount,nextTick} from 'vue'
-import type {SourceFragment} from '../../data/model'
+import {computed,ref,watch,shallowRef,onBeforeUnmount,nextTick} from 'vue'
+import {fingerprint,listShelf,readCopy,saveCopy,removeCopy,saveSession,sessionFor,positionsFor,type Position,type ShelfItem} from './shelf'
+import type {SourceArea,SourceFragment} from '../../data/model'
 import type {Lecture} from '../lecture'
 import {ask,tooLarge} from '../lecture-ai'
 import {readFile,type Reader,type Sheet,type Region,type Rect} from './reader'
 import {capture,trace,assemble,type Fragment} from './fragments'
 import Thumbnail from './Thumbnail.vue'
 
-defineProps<{sources?:SourceFragment[]}>()
+const props=defineProps<{work?:string;sources?:SourceFragment[]}>()
 const emit=defineEmits<{insert:[lecture:Lecture]}>()
 const modal=ref<HTMLDialogElement>(),fileInput=ref<HTMLInputElement>(),surface=ref<HTMLDivElement>(),scroller=ref<HTMLDivElement>()
 const reader=shallowRef<Reader>(),sheet=shallowRef<Sheet>(),bitmap=shallowRef<HTMLCanvasElement>()
@@ -17,7 +18,71 @@ const frame=ref<Rect>(),sending=ref(false),summary=ref(''),target=ref<Fragment>(
 const active=computed(()=>sheet.value?.regions.filter(r=>r.text)||[])
 const docx=computed(()=>/\.docx$/i.test(file.value))
 let request=0,search=0,controller=new AbortController()
+const positions=ref<Record<string,Position>>({})
+const files=ref<ShelfItem[]>([]),fileId=ref(''),removing=ref(''),notice=ref('')
+const inBook=ref(false),focusMark=ref<SourceFragment>()
+const used=computed(()=>props.sources?.filter(s=>fileId.value&&s.fileId===fileId.value)??[])
+const marks=computed(()=>[
+  ...used.value.map((source,i)=>({source,order:i+1,placed:true})),
+  ...queue.value.map(({source},i)=>({source,order:i+1,placed:false}))
+].filter(m=>m.source.area&&m.source.page===index.value+1))
+const kinds={block:'Блок',frame:'Текст рамкой',image:'Рисунок'}
+function areaStyle(a:SourceArea){
+  return {left:a.x*100+'%',top:a.y*100+'%',width:a.w*100+'%',height:a.h*100+'%'}
+}
+function locate(s:SourceFragment){
+  focusMark.value=s
+  const i=s.page-1
+  if(index.value!==i||!sheet.value){void show(i,undefined,s);return}
+  centerMark(s)
+}
+function centerMark(s:SourceFragment){
+  const scroll=scroller.value,el=surface.value,a=s.area
+  if(!scroll||!el||!a)return
+  scroll.scrollTop=(a.y+a.h/2)*el.clientHeight-scroll.clientHeight/2
+  scroll.scrollLeft=(a.x+a.w/2)*el.clientWidth-scroll.clientWidth/2
+}
+function countInWork(id:string){return props.sources?.filter(s=>s.fileId===id).length??0}
+async function refresh(){
+  try{
+    files.value=await listShelf()
+    const rows=props.work?await positionsFor(props.work):[]
+    positions.value=Object.fromEntries(rows.map(p=>[p.fileId,p]))
+  }
+  catch{notice.value='Локальная библиотека недоступна. Выбор можно вставить до закрытия окна.'}
+}
+function open(){
+  modal.value?.showModal()
+  void refresh()
+}
+async function forget(id:string){
+  try{
+    await removeCopy(id)
+    files.value=files.value.filter(f=>f.id!==id)
+    removing.value=''
+  }catch{error.value='Не удалось удалить локальную копию.'}
+}
+let timer:ReturnType<typeof setTimeout>|undefined
+function flush(){
+  clearTimeout(timer)
+  timer=undefined
+  if(!fileId.value||!props.work)return
+  const session={fileId:fileId.value,work:props.work,page:index.value,zoom:zoom.value,queue:JSON.parse(JSON.stringify(queue.value))}
+  positions.value[session.fileId]={fileId:session.fileId,work:session.work,page:session.page,pending:queue.value.length}
+  void saveSession(session).catch(()=>{notice.value='Не удалось сохранить очередь в браузере. Вставьте фрагменты перед закрытием.'})
+}
+function scheduleSave(){
+  if(!fileId.value)return
+  clearTimeout(timer)
+  timer=setTimeout(flush,180)
+}
+watch([queue,index,zoom],scheduleSave,{deep:true})
+function savePending(){if(timer)flush()}
+window.addEventListener('pagehide',savePending)
+onBeforeUnmount(()=>window.removeEventListener('pagehide',savePending))
 function reset(){
+  flush()
+  fileId.value='';removing.value='';focusMark.value=undefined;inBook.value=false
   request++;search++;controller.abort()
   reader.value?.close();reader.value=undefined;sheet.value=undefined;bitmap.value=undefined
   queue.value=[];file.value='';error.value='';status.value='';index.value=0;zoom.value=100;query.value=''
@@ -25,17 +90,42 @@ function reset(){
 }
 function close(){modal.value?.close();reset()}
 onBeforeUnmount(reset)
-async function load(input:File|undefined){
+async function load(input:File|ShelfItem|undefined){
   if(!input)return
   reset()
   file.value=input.name
   status.value='Открываем документ…'
   const id=request
   try{
-    const doc=await readFile(input)
+    const fresh=input instanceof File
+    const bytes=await (fresh?input:await readCopy(input.id)).arrayBuffer()
+    const key=fresh?(crypto.subtle?await fingerprint(bytes):''):input.id
+    if(id!==request)return
+    // PDF.js transfers the buffer to its worker. Snapshot it beforehand.
+    const copy=fresh&&key?new Blob([bytes],{type:input.type}):undefined
+    const doc=await readFile(input.name,bytes)
     if(id!==request){doc.close();return}
+    let page=0
+    try{
+      if(!key)throw Error('Требуется защищённое соединение')
+      const row={id:key,name:input.name,count:doc.count,updated:Date.now()}
+      await saveCopy(row,copy)
+      const session=props.work?await sessionFor(key,props.work):undefined
+      if(id!==request){doc.close();return}
+      files.value=[row,...files.value.filter(f=>f.id!==key)]
+      fileId.value=key
+      if(session){
+        page=Math.min(session.page,doc.count-1)
+        zoom.value=session.zoom
+        queue.value=session.queue
+      }
+      notice.value=''
+    }catch{
+      if(id!==request){doc.close();return}
+      notice.value='Файл открылся без сохранения. Проверьте свободное место и доступ к хранилищу браузера.'
+    }
     reader.value=doc
-    await show(0)
+    await show(page)
   }catch(e){if(id===request){status.value='';error.value=(e as Error).message}}
 }
 function changeQuery(){
@@ -45,10 +135,11 @@ function selectFile(){
   const input=fileInput.value!
   void load(input.files?.[0]);input.value=''
 }
-async function show(i:number,hit?:Region){
+async function show(i:number,hit?:Region,source?:SourceFragment){
   const doc=reader.value
   if(!doc||i<0||i>=doc.count)return
   const id=++request
+  focusMark.value=source
   search++;searching.value=false;index.value=i;frame.value=undefined;sheet.value=undefined;bitmap.value=undefined
   error.value='';status.value='Готовим страницу…'
   try{
@@ -63,6 +154,7 @@ async function show(i:number,hit?:Region){
     const area=scroller.value!
     area.scrollTop=hit?hit.y/page.height*surface.value.clientHeight-area.clientHeight/3:0
     area.scrollLeft=hit?hit.x/page.width*surface.value.clientWidth-area.clientWidth/3:0
+    if(source)centerMark(source)
     modal.value?.querySelector('.pages [aria-current]')?.scrollIntoView({block:'nearest'})
   }catch(e){if(id===request){status.value='';error.value='Страница недоступна. '+(e as Error).message}}
 }
@@ -88,7 +180,12 @@ function position(r:Rect){
   return {left:100*r.x/width+'%',top:100*r.y/height+'%',width:100*r.w/width+'%',height:100*r.h/height+'%'}
 }
 function add(region:Region){
-  const source:SourceFragment={file:file.value,page:index.value+1}
+  const {width,height}=sheet.value!
+  const x=Math.max(0,region.x/width),y=Math.max(0,region.y/height)
+  const w=Math.min(1,(region.x+region.w)/width)-x,h=Math.min(1,(region.y+region.h)/height)-y
+  if(w<=0||h<=0)return
+  const area:SourceArea={kind:region.kind==='image'?'image':mode.value==='text'?'frame':'block',x,y,w,h}
+  const source:SourceFragment={file:file.value,page:index.value+1,fileId:fileId.value||undefined,area}
   error.value=''
   if(region.text){
     source.text=region.text
@@ -101,6 +198,7 @@ function add(region:Region){
       queue.value.push({source,drawing,value:''})
     }catch(e){error.value=(e as Error).message;return}
   }
+  inBook.value=false;focusMark.value=undefined
   void nextTick(()=>{const el=modal.value?.querySelector('.queue');if(el)el.scrollTop=el.scrollHeight})
 }
 function move(i:number,by:number){
@@ -150,26 +248,49 @@ async function send(){
   finally{if(!signal.aborted)sending.value=false}
 }
 function apply(){
-  try{emit('insert',assemble(queue.value));close()}
+  try{emit('insert',assemble(queue.value));queue.value=[];close()}
   catch(e){error.value=(e as Error).message}
 }
 </script>
 <template>
-  <button class="glyph-action" @mousedown.prevent @click="modal?.showModal()">PDF и Word</button>
+  <button class="glyph-action" @mousedown.prevent @click="open">PDF и Word</button>
   <Teleport to="body">
     <dialog ref="modal" class="doc-import" :class="{loaded:reader}" aria-labelledby="import-title" @cancel.prevent="close">
       <header>
         <div><h2 id="import-title">{{file||'Импорт из PDF и Word'}}</h2>
-          <small>{{docx?'Страницы DOCX зависят от шрифтов и могут отличаться от Word.':'Файл открывается на этом устройстве.'}}</small>
+          <small>{{docx?'Страницы DOCX зависят от шрифтов и могут отличаться от Word.':'Файлы и выбор сохраняются в этом браузере.'}}</small>
         </div>
         <button class="dismiss" aria-label="Закрыть импорт" @click="close">×</button>
       </header>
+      <p v-if="notice" class="error" role="status">{{notice}}</p>
       <input ref="fileInput" hidden type="file" accept=".pdf,.docx" @change="selectFile">
       <section v-if="!reader" class="start">
         <button class="drop" @click="fileInput?.click()" @dragover.prevent @drop.prevent="load($event.dataTransfer?.files[0])">
           <strong>Выберите PDF или DOCX</strong><span>или перетащите файл сюда</span>
         </button>
-        <p>Соберите конспект из абзацев, таблиц и рисунков с разных страниц.</p>
+        <div v-if="files.length" class="shelf">
+          <h3>Мои файлы</h3>
+          <div v-for="item in files" :key="item.id" class="entry">
+            <template v-if="removing!==item.id">
+              <button class="reopen" @click="load(item)">
+                <span class="format" :class="{word:/\.docx$/i.test(item.name)}">{{/\.docx$/i.test(item.name)?'DOCX':'PDF'}}</span>
+                <span><strong>{{item.name}}</strong>
+                  <small>Стр. {{(positions[item.id]?.page??0)+1}} из {{item.count}}
+                    <template v-if="positions[item.id]?.pending"> · В очереди {{positions[item.id].pending}}</template>
+                    <template v-if="countInWork(item.id)"> · В тетради {{countInWork(item.id)}}</template>
+                  </small>
+                </span>
+              </button>
+              <button class="remove" :aria-label="'Удалить копию '+item.name" title="Удалить локальную копию" @click="removing=item.id">×</button>
+            </template>
+            <div v-else class="confirm">
+              <p>Удалить «{{item.name}}» и очереди этого файла из браузера? Вставленные фрагменты останутся в тетрадях.</p>
+              <button class="quiet" @click="removing=''">Оставить</button>
+              <button class="quiet" @click="forget(item.id)">Удалить копию</button>
+            </div>
+          </div>
+        </div>
+        <p v-else>Соберите конспект из абзацев, таблиц и рисунков с разных страниц.</p>
         <details v-if="sources?.length"><summary>Исходные фрагменты · {{sources.length}}</summary>
           <article v-for="(s,i) in sources" :key="i"><small>{{s.file}} · стр. {{s.page}}</small>
             <p v-if="s.text">{{s.text}}</p><img v-if="s.image" :src="s.image" alt="Исходный фрагмент">
@@ -207,20 +328,34 @@ function apply(){
               <div v-if="sheet" class="paper" :class="{framing:mode!=='select'}" :style="{width:zoom+'%'}"
                 @pointerdown="begin" @pointermove="drag" @pointerup="finish" @pointercancel="frame=undefined">
                 <div ref="surface" class="surface"></div>
+                <div v-for="m in marks" :key="String(m.placed)+m.order" class="mark"
+                  :class="[m.source.area!.kind,{placed:m.placed,focused:focusMark===m.source}]" :style="areaStyle(m.source.area!)" aria-hidden="true">
+                  <span :class="{inside:m.source.area!.x<.05}">{{m.placed?'✓':m.order}}</span>
+                </div>
                 <template v-if="mode==='select'">
-                  <button v-for="(r,j) in sheet.regions" :key="j" class="region" :class="{hit:matches(r),added:queue.some(q=>q.source.page===index+1&&q.source.text===r.text&&!!r.text)}"
+                  <button v-for="(r,j) in sheet.regions" :key="j" class="region" :class="{hit:matches(r)}"
                     :style="position(r)" :aria-label="r.text|| (r.lines?'Линии схемы':'Изображение')" @click="add(r)"></button>
                 </template>
-                <div v-if="frame" class="frame" :style="position(frame)"></div>
+                <div v-if="frame" class="frame" :class="{image:mode==='picture'}" :style="position(frame)"></div>
               </div>
             </div>
           </section>
           <section class="doc-side">
-            <h3>В конспект · {{queue.length}}</h3>
-            <div class="queue">
+            <div class="lists">
+              <button :aria-pressed="!inBook" @click="inBook=false">В конспект · {{queue.length}}</button>
+              <button :aria-pressed="inBook" :disabled="!used.length" @click="inBook=true">В тетради · {{used.length}}</button>
+            </div>
+            <div class="legend"><span>Блок</span><span class="frame-label">Текст рамкой</span><span class="image-label">Рисунок</span></div>
+            <div v-if="inBook" class="queue">
+              <article v-for="(s,i) in used" :key="i" :class="s.area?.kind">
+                <button class="locate" @click="locate(s)">✓ {{s.area?kinds[s.area.kind]:'Фрагмент'}} · стр. {{s.page}}</button>
+                <p v-if="s.text">{{s.text}}</p><img v-if="s.image" :src="s.image" alt="Исходный рисунок">
+              </article>
+            </div>
+            <div v-else class="queue">
               <p v-if="!queue.length">Здесь можно будет проверить текст, исправить переносы и поменять порядок фрагментов.</p>
-              <article v-for="(part,i) in queue" :key="i">
-                <div class="row"><small>{{i+1}} · стр. {{part.source.page}}</small>
+              <article v-for="(part,i) in queue" :key="i" :class="part.source.area?.kind">
+                <div class="row"><button class="locate" title="Показать на странице" @click="locate(part.source)">{{i+1}} · {{part.source.area?kinds[part.source.area.kind]:'Фрагмент'}} · стр. {{part.source.page}}</button>
                   <button :aria-label="'Выше '+(i+1)" :disabled="!i" @click="move(i,-1)">↑</button>
                   <button :aria-label="'Ниже '+(i+1)" :disabled="i===queue.length-1" @click="move(i,1)">↓</button>
                   <button :aria-label="'Удалить фрагмент '+(i+1)" @click="queue.splice(i,1);cancelAI()">×</button>
@@ -257,7 +392,7 @@ function apply(){
       </template>
       <p class="error" role="alert" v-if="error">{{error}}</p>
       <footer v-if="reader">
-        <button class="quiet" @click="reset">Другой файл</button>
+        <button class="quiet" @click="reset">Мои файлы</button>
         <button class="primary" :disabled="!queue.length||!!target" @click="apply">Вставить в тетрадь</button>
       </footer>
     </dialog>
@@ -290,10 +425,41 @@ button:disabled{opacity:.48;cursor:not-allowed}
 .paper{position:relative;margin:auto;box-shadow:0 3px 14px #0002;overflow:hidden}
 .framing{cursor:crosshair;touch-action:none;user-select:none}
 .surface :deep(canvas){display:block;width:100%}
-.region,.frame{position:absolute;background:transparent;padding:0;min-width:0;min-height:0;border:0;border-radius:2px}
-.region:hover,.region:focus-visible,.frame{background:#366bff20;outline:2px solid #366bff;outline-offset:-1px}
+.region,.paper>.frame{position:absolute;background:transparent;padding:0;min-width:0;min-height:0;border:0;border-radius:2px}
+.region:hover,.region:focus-visible{background:#366bff20;outline:2px solid #366bff;outline-offset:-1px}
 .region.hit{background:#ffc21c55}
-.region.added{background:#1d9d7425;box-shadow:inset 3px 0 #1d9d74}
+.doc-import{--mark:#137b67}
+.start{grid-template-columns:minmax(0,1fr)}
+.shelf h3{padding:0 0 6px;font-size:.94rem}
+.entry,.reopen{display:flex;align-items:center;gap:12px}
+.entry{border-top:1px solid var(--line);padding:4px 0}
+.reopen{flex:1;min-width:0;padding:10px 6px;text-align:left;border-radius:9px}
+.reopen:hover,.remove:hover,.lists [aria-pressed=true]{background:var(--tint);color:var(--accent)}
+.reopen span:last-child{min-width:0;display:grid;gap:4px}
+.reopen strong{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-weight:600}
+.reopen small{font-size:.78rem}
+.format{flex:none;display:grid;place-items:center;background:#ffe9e2;color:#a23f2a;font-size:.69rem;font-weight:700;width:44px;height:44px;border-radius:10px}
+.format.word{color:#2253aa;background:#e1ecff}
+.remove{padding:5px 10px;border-radius:8px;font-size:1.15rem;color:var(--muted)}
+.confirm{overflow-wrap:anywhere;min-width:0;padding-block:8px}
+.confirm p{margin-bottom:8px}
+.lists,.legend{display:flex;gap:5px;padding:10px 10px 0;align-items:center}
+.lists button{border-radius:8px;flex:1;font-size:.84rem;padding:9px 3px;font-weight:600}
+.legend{font-size:.74rem;color:var(--muted);gap:12px;flex-wrap:wrap}
+.legend span{display:flex;align-items:center;gap:4px}
+.legend span:before{content:"";width:8px;height:8px;border-radius:2px;background:var(--mark)}
+.frame-label,.mark.frame,article.frame{--mark:#3262cc}
+.image-label,.mark.image,article.image,.frame.image{--mark:#b85412}
+.mark,.paper>.frame{position:absolute;pointer-events:none;border:1.6px solid var(--mark);background:color-mix(in srgb,var(--mark) 13%,transparent);border-radius:3px;outline:none;z-index:1}
+.paper>.frame:not(.image){--mark:#3262cc}
+.mark.placed{border-style:dashed;background:color-mix(in srgb,var(--mark) 7%,transparent)}
+.mark.focused{outline:2px solid var(--mark);outline-offset:2px}
+.mark span{position:absolute;top:-1px;right:100%;background:var(--mark);color:white;min-width:15px;line-height:15px;text-align:center;font-size:11px;font-weight:bold;border-radius:4px 0 0 4px}
+.mark span.inside{left:0;right:auto;border-radius:2px}
+.queue article{border-left:3px solid var(--mark)}
+.queue .locate{font-size:.78rem;font-weight:600;margin-right:auto;border:none;background:transparent;color:var(--text);text-align:left;padding:3px 0}
+.queue .locate:hover{text-decoration:underline;color:var(--accent)}
+@media(max-width:720px){.lists{padding-top:5px}.legend{padding-top:4px}.lists button{padding:5px}}
 .doc-side{overflow:hidden;background:var(--surface);border-left:1px solid var(--line)}
 h3{font-size:1rem;margin:0;padding:14px 14px 4px}
 .queue{display:flex;flex-direction:column;gap:12px}

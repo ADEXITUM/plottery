@@ -471,7 +471,7 @@ async function download(all=false) {
         </div>
         <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
         <button class="glyph-action" @mousedown.prevent @click="clipboardPaste">Вставить текст</button>
-        <DocumentImport :sources="doc.sources" @insert="insertLecture"/>
+        <DocumentImport :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
         <LectureImport ref="lectureDialog" @insert="insertLecture"/>
         <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
         <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>

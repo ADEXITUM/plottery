@@ -47,9 +47,9 @@ export function paragraphs(runs:Region[]):Region[]{
   }
   return result
 }
-export async function readFile(file:File):Promise<Reader>{
-  const data=new Uint8Array(await file.arrayBuffer())
-  if(/\.pdf$/i.test(file.name))return (await import('./pdf')).pdf(data)
-  if(/\.docx$/i.test(file.name))return (await import('./word')).word(data)
+export async function readFile(name:string,bytes:ArrayBuffer):Promise<Reader>{
+  const data=new Uint8Array(bytes)
+  if(/\.pdf$/i.test(name))return (await import('./pdf')).pdf(data)
+  if(/\.docx$/i.test(name))return (await import('./word')).word(data)
   throw Error('Выберите PDF или DOCX. Для старого DOC сохраните копию в DOCX.')
 }

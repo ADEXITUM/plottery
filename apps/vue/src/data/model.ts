@@ -38,7 +38,8 @@ export type Drawing = SketchContent | TracedDrawing
 export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
 export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
 export interface Glyph {w:number;strokes:string[]}
-export type SourceFragment={file:string;page:number;text?:string;image?:string}
+export type SourceArea={kind:'block'|'frame'|'image';x:number;y:number;w:number;h:number}
+export type SourceFragment={file:string;page:number;text?:string;image?:string;fileId?:string;area?:SourceArea}
 export interface LetterDocument {
   sources?:SourceFragment[]
   id?:string
