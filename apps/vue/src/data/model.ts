@@ -20,7 +20,9 @@ export interface NotebookFrame {inner:number;outer:number;top:number;bottom:numb
 export interface CellGrid {width:number;height:number;left:number;top:number;right?:number}
 export interface BedPlacement extends PointMm {rotated:boolean;turn?:'left';anchor?:'firstLine'}
 export interface ObjectBox {x:number;y:number;width:number;height:number;page:number}
-type Placement = {id:string; after:number|null; mode?:ObjectMode; width?:number; height?:number; position?:{page:number;x:number;y:number}}
+export interface InkMark {start:number;end:number;kind:'underline'|'accent'}
+export interface ParagraphStyle {heading?:boolean;underline?:boolean;accent?:boolean;indent?:number}
+type Placement = {autoWrap?:boolean;id:string; after:number|null; mode?:ObjectMode; width?:number; height?:number; position?:{page:number;x:number;y:number}}
 export type MathBlock = Placement & (
   {kind:'fraction'; numerator:string; denominator:string} |
   {kind:'graph'; points:string}
@@ -36,7 +38,8 @@ export type PenPoint = [number,number]
 export type TracedDrawing = {source:'image';originalId?:string;recipe?:ImageRecipe;width:number;height:number;strokes:PenPoint[][]}
 export type Drawing = SketchContent | TracedDrawing
 export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
-export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
+export type TableBlock = Placement & {kind:'table';cells:string[][]}
+export type DocumentBlock = TableBlock | MathBlock | DiagramBlock | SketchBlock
 export interface Glyph {w:number;strokes:string[]}
 export type SourceArea={kind:'block'|'frame'|'image';x:number;y:number;w:number;h:number}
 export type SourceFragment={file:string;page:number;text?:string;image?:string;fileId?:string;area?:SourceArea}
@@ -57,6 +60,8 @@ export interface LetterDocument {
   ruling: Ruling; ink: 'blue' | 'dark' | 'marker'; strength: number; scanSeed: number; scanInk?:boolean
   blocks: DocumentBlock[]
   alignments?:Alignment[]
+  paragraphStyles?:ParagraphStyle[]
+  marks?:InkMark[]
   margins?:PaperMargins
   bedPlacement?:BedPlacement
   spread?:{side:'upper'|'lower';alignToBody?:boolean;foldY:number;firstRuleX:number;outerMargin:number;widths?:Partial<Record<'upper'|'lower',number>>;outerMargins?:Partial<Record<'upper'|'lower',number>>;sideMargins?:Partial<Record<'upper'|'lower',Partial<PaperMargins>>>}
@@ -64,6 +69,7 @@ export interface LetterDocument {
 export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'notebookLayout'|'frame'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'|'printOffsets'>
 export interface NotebookProfile {id:string;name:string;paper:NotebookPaper}
 export interface Hand {
+  connection?:'balanced'|'flat'|'wave'|'arch'
   width?:number; rhythm?:number; flourish?:number
   slant: number; joins: number; roughness: number; spacing: number; size: number; seed: number
   forms: Record<string, number[] | null>; locked: string[]; family?: string

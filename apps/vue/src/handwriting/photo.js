@@ -174,8 +174,14 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
     const typical=synth(sample,base,'photo')
     return {a,known,sample,ratio:known?a.aspect/typical.aspect:a.pitch/typical.pitch}
   })
-  const avg=k=>center(refs.map(r=>r.a[k]))
-  const angle=Math.round(avg('angle')),ratio=center(refs.map(r=>r.ratio))
+  // A short caption or a tilted outlier should not dominate several complete lines.
+  const slope=center(refs.map(r=>r.a.angle))
+  const weights=refs.map(({a,known})=>Math.max(.22,Math.min(1,a.aspect/14))*
+    (known?1.35:1)/(1+Math.pow((a.angle-slope)/15,2)))
+  const weighted=values=>values.reduce((sum,v,i)=>sum+v*weights[i],0)/weights.reduce((a,b)=>a+b,0)
+  const stable=values=>.6*center(values)+.4*weighted(values)
+  const avg=k=>stable(refs.map(r=>r.a[k]))
+  const angle=Math.round(avg('angle')),ratio=stable(refs.map(r=>r.ratio))
   const joins=clamp(113-270*avg('gaps')+10*Math.min(1,avg('continuity')/5),12,100)
   const rhythm=clamp(18+85*avg('beat')+22*(avg('spread')-1.5),18,88)
   const spacing=clamp(2+74*avg('gaps')+6*avg('space'),2,42)
@@ -183,7 +189,7 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
   const results=[]
   const score=h=>{
     const errors=refs.map(({a,sample,known})=>mismatch(a,synth(sample,h,'photo'),known))
-    return .65*center(errors)+.35*errors.reduce((a,b)=>a+b,0)/refs.length
+    return stable(errors)
   }
   for(const family of families){
     signal?.throwIfAborted()
@@ -213,13 +219,19 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
       }
     }
     refine()
+    for(const connection of ['flat','wave','arch']){
+      signal?.throwIfAborted()
+      tryHand({...result.hand,connection})
+      await tick()
+    }
     const text=refs.filter(r=>r.known).map(r=>r.sample).join('')
     const chars=[...new Set(text||'аоеинтр')].filter(c=>pen.library[c]&&/^[а-яёa-z]$/iu.test(c))
-      .sort((a,b)=>text.split(b).length-text.split(a).length).slice(0,i?3:12)
+      .sort((a,b)=>text.split(b).length-text.split(a).length).slice(0,i?5:16)
     for(const [j,c] of chars.entries()){
       signal?.throwIfAborted()
       const h=result.hand
       for(let k=0;k<pen.library[c].length;k++)if(k!==pen.baseForm(h.family,c)){
+        if(k%4===0){await tick();signal?.throwIfAborted()}
         tryHand({...h,forms:{...h.forms,[c]:[k]}})
       }
       onProgress(Math.round(36+21*(i+(j+1)/chars.length)))

@@ -1,42 +1,55 @@
 <script setup lang="ts">
-import {computed,ref,onBeforeUnmount} from 'vue'
+import {computed,ref,onBeforeUnmount,shallowRef} from 'vue'
 import {engine} from './engine'
 import {photoLines,matchPhoto} from './photo.js'
 import type {Hand} from '../data/model'
 
 const emit=defineEmits<{choose:[hand:Hand]}>()
 const rows=ref<{canvas:HTMLCanvasElement;src:string;checked:boolean;text:string}[]>([])
+const fitting=ref(false),firstOnly=ref(false)
+const baseline=shallowRef<Hand>()
 const selected=computed(()=>rows.value.filter(r=>r.checked))
 const progress=ref(-1),error=ref(''),hands=ref<Hand[]>([])
 const phrase=ref('Утро в городе. Пишу пару строк, чтобы сравнить буквы и расстояния между словами.')
-const results=computed(()=>hands.value.map(hand=>{
+const results=computed(()=>(firstOnly.value&&baseline.value?[baseline.value]:hands.value).map(hand=>{
   const {page}=engine.render(phrase.value.trim()||'Пример почерка',hand,{wrap:true,width:780} as Parameters<typeof engine.render>[2])
   return {hand,svg:page.outerHTML}
 }))
 let controller=new AbortController()
 onBeforeUnmount(()=>controller.abort())
 async function load(event:Event){
-  const input=event.target as HTMLInputElement,file=input.files?.[0]
-  if(!file)return
+  const input=event.target as HTMLInputElement,files=Array.from(input.files??[])
+  if(!files.length)return
   input.value=''
   controller.abort();controller=new AbortController()
   const {signal}=controller
-  rows.value=[];hands.value=[];error.value='';progress.value=-1
+  hands.value=[];error.value='';fitting.value=true
   try{
-    const bitmap=await createImageBitmap(file)
-    try{
-      if(signal.aborted)return
-      rows.value=photoLines(bitmap).map((canvas,i)=>({canvas,checked:i<3,text:'',src:canvas.toDataURL()}))
-      if(!rows.value.length)error.value='Не удалось отделить строки. Обрежьте снимок до нескольких строк.'
-    }finally{bitmap.close()}
+    for(const file of files){
+      const bitmap=await createImageBitmap(file)
+      try{
+        if(signal.aborted)return
+        const lines=photoLines(bitmap)
+        const count=selected.value.length
+        const take=Math.min(6-count,files.length===1?3:Math.ceil(6/files.length))
+        rows.value.push(...lines.map((canvas,i)=>({canvas,checked:i<take,text:'',src:canvas.toDataURL()})))
+        if(!lines.length)error.value='Не удалось отделить строки. Обрежьте снимок до нескольких строк.'
+      }finally{bitmap.close()}
+    }
   }catch(e){if(!signal.aborted)error.value=e instanceof Error?e.message:'Не удалось открыть фото'}
+  finally{fitting.value=false}
 }
 async function fit(){
   controller.abort();controller=new AbortController()
   const {signal}=controller
-  progress.value=0;error.value=''
+  progress.value=0;error.value='';firstOnly.value=false;baseline.value=undefined
   try{
-    const result=await matchPhoto(selected.value,signal,(p:number)=>{progress.value=p})
+    const lines=selected.value.slice()
+    if(lines.length>1){
+      const first=await matchPhoto(lines.slice(0,1),signal,(p:number)=>{progress.value=Math.round(p*.25)})
+      baseline.value=first.hands[0] as Hand
+    }
+    const result=await matchPhoto(lines,signal,(p:number)=>{progress.value=lines.length>1?25+Math.round(p*.75):p})
     hands.value=result.hands as Hand[]
   }catch(e){if(!signal.aborted)error.value=e instanceof Error?e.message:'Попробуйте другие строки'}
   finally{if(!signal.aborted)progress.value=-1}
@@ -46,21 +59,28 @@ async function fit(){
   <section class="photo">
     <template v-if="!hands.length">
       <p>Выберите снимок нескольких ровных строк на светлой бумаге. Подбор работает на устройстве. Фотография не сохраняется.</p>
-      <label class="pick">{{rows.length?'Сменить фото':'Выбрать фото'}}<input type="file" accept="image/png,image/jpeg,image/webp" @change="load"></label>
+      <div class="inline" v-if="progress<0"><label class="pick">{{rows.length?'Добавить фото':'Выбрать фото'}}<input type="file" multiple :disabled="fitting" accept="image/png,image/jpeg,image/webp" @change="load"></label>
+        <button v-if="rows.length" class="link-btn" :disabled="fitting" @click="rows=[];error=''">Очистить образцы</button>
+      </div>
       <template v-if="rows.length">
-        <p>Отметьте до трёх строк. Если вписать текст под образцом, движок точнее подберёт отдельные буквы.</p>
+        <p>Отметьте до шести строк одного человека, можно с разных фотографий. Если вписать текст под образцом, движок точнее подберёт отдельные буквы.</p>
         <fieldset :disabled="progress>=0">
           <div v-for="(row,i) in rows" :key="i">
-            <label><input type="checkbox" v-model="row.checked" :aria-label="'Строка '+(i+1)" :disabled="!row.checked&&selected.length>=3"><img :src="row.src" alt=""></label>
+            <label><input type="checkbox" v-model="row.checked" :aria-label="'Строка '+(i+1)" :disabled="!row.checked&&selected.length>=6"><img :src="row.src" alt=""></label>
             <input v-if="row.checked" v-model="row.text" maxlength="78" :aria-label="'Текст строки '+(i+1)" placeholder="Текст строки, если знаете">
           </div>
         </fieldset>
-        <button class="primary" :disabled="!selected.length||progress>=0" @click="fit">{{progress<0?'Подобрать варианты':'Сравниваем · '+progress+'%'}}</button>
+        <button class="primary" :disabled="!selected.length||progress>=0||fitting" @click="fit">{{progress<0?'Подобрать варианты':'Сравниваем · '+progress+'%'}}</button>
+        <button v-if="progress>=0" class="quiet" @click="controller.abort()">Остановить</button>
       </template>
       <p v-if="error" role="alert">{{error}}</p>
     </template>
     <template v-else>
-      <img v-for="row in selected" :key="row.src" :src="row.src" alt="Образец">
+      <div v-if="baseline" class="inline">
+        <button class="quiet" :aria-pressed="!firstOnly" @click="firstOnly=false">Все строки · {{selected.length}}</button>
+        <button class="quiet" :aria-pressed="firstOnly" @click="firstOnly=true">Только первая строка</button>
+      </div>
+      <img v-for="(row,i) in (firstOnly?selected.slice(0,1):selected)" :key="i" :src="row.src" alt="Образец">
       <input v-model="phrase" maxlength="150" aria-label="Проверить на своём тексте">
       <button class="result" v-for="({hand,svg},i) in results" :key="i" @click="emit('choose',hand)">
         <b>{{i+1}} · {{engine.families[hand.family!].name}}</b><span>Выбрать и настроить →</span>
@@ -72,6 +92,7 @@ async function fit(){
 </template>
 <style scoped>
 .photo{display:grid;gap:12px;justify-items:start;max-width:760px;margin:auto}
+.inline [aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .photo>*{min-width:0;max-width:100%}
 .pick,.result{padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}
 .pick:focus-within,.result:hover{border-color:var(--accent);background:var(--tint)}

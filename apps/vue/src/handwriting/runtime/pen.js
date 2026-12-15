@@ -69,6 +69,29 @@
     const sources=[styles.tall[c]??0,styles.mixed[c]??1,styles.swift[c]??0];
     library[c]=[...forms,...sources.map((index,k)=>cut(forms[index]??forms[0],k))];
   }
+  // Extra pen paths come last: saved glyph IDs must continue to refer to the same stroke.
+  const running=(w,d,...marks)=>({w,entry:[0,-4,.8,-.6],exit:[w,-5,.8,-.6],strokes:['M0 -4 '+d,...marks]});
+  const alternates={
+    'аa':running(20,'C4 -8 9 -22 16 -18 C9 -23 0 -8 5 -2 Q11 4 16 -17 Q10 8 20 -5'),
+    'еe':running(17,'Q6 -10 10 -12 C21 -20 8 -24 5 -11 C2 0 9 4 17 -5'),
+    'оo':running(20,'Q6 -9 11 -17 C20 -22 21 -5 11 -1 C0 3 3 -21 13 -19 Q20 -18 16 -11 Q13 -4 20 -5'),
+    'сc':running(17,'Q4 -9 9 -16 C14 -23 21 -17 13 -13 C19 -27 3 -17 5 -5 Q7 5 17 -5'),
+    'иu':running(23,'Q5 -8 9 -19 C8 -15 0 4 10 -1 Q17 -5 20 -19 L16 -4 Q16 3 23 -5'),
+    'тm':running(33,'L9 -19 L4 0 Q13 -23 17 -18 L13 -1 Q23 -24 26 -17 C27 -12 19 8 33 -5'),
+    'пn':running(23,'Q7 -13 9 -21 L4 0 C9 -8 21 -31 18 -12 Q12 7 23 -5'),
+    'рp':running(21,'Q6 -10 10 -18 L2 15 C4 3 10 -23 16 -18 C23 -13 15 5 8 -2 Q12 2 21 -5'),
+    'л':running(22,'C4 -2 5 3 7 -3 Q11 -12 16 -20 L15 -4 Q14 3 22 -5'),
+    'д':running(22,'Q12 -26 17 -16 Q11 -24 5 -10 Q2 3 12 -3 L19 -18 C17 -3 13 19 5 15 C-2 11 12 3 22 -5'),
+    'в':running(20,'C8 -10 20 -36 12 -32 C4 -28 -1 8 13 -2 C21 -9 15 -21 6 -11 Q8 3 20 -5'),
+    'м':running(29,'L6 -4 L14 -20 L13 -3 L25 -19 C23 -11 17 6 29 -5'),
+    'н':running(24,'L9 -19 L4 -1 Q7 -12 12 -10 Q18 -7 21 -19 L17 -3 Q17 2 24 -5'),
+    'ш':running(32,'L9 -19 Q-2 14 13 -5 L18 -19 Q8 13 23 -5 L28 -19 Q20 8 32 -5'),
+    'r':running(18,'L9 -19 L4 -1 C6 -7 17 -27 17 -15 Q10 -14 18 -5'),
+    'l':running(15,'C6 -9 18 -34 12 -32 C7 -31 -2 14 15 -5'),
+    'i':running(14,'Q4 -7 9 -18 Q2 7 14 -5','M10 -25l1 -2'),
+    's':running(17,'Q8 -12 12 -20 C8 -14 18 -1 7 -1 Q1 -3 7 -6 Q11 1 17 -5'),
+  };
+  for(const [letters,glyph] of Object.entries(alternates))for(const c of letters)library[c].push(glyph);
   const families = {
     round:{name:'Связный округлый',slant:8,spacing:15,joins:95,roughness:18,size:100},
     angular:{name:'Угловатый',slant:14,spacing:20,joins:60,roughness:30,size:95},
@@ -237,7 +260,11 @@
     const high='обвobrvw'.includes(left);
     const low='лмяaimun'.includes(right);
     const kind=roll<.24?(high?2:low?1:3):Math.floor((roll-.24)*transitions.length/.76);
-    const [out,into,bow,returnBow]=transitions[kind];
+    const preference=profile.connection;
+    const preferred=preference==='wave'?[2,-2,.52,-.55]:preference==='arch'?[-3,-2,-.55,-.38]:
+      preference==='flat'?[0,0,.05,-.06]:null;
+    const use=preferred&&random(seed,index,pair^0xb854)<.73;
+    const [out,into,bow,returnBow]=use?preferred:transitions[kind];
     const amplitude=Math.sqrt(strength)*(.78+.42*pick);
     // Borrow a little of each terminal to give the curve space. The advance
     // and line breaks stay fixed. Do not retract either end on a plain join.
@@ -277,7 +304,7 @@
       if(!curve.some(line=>edges.some(edge=>crosses(line,edge))))return `M${a} ${b}C${m.join(' ')} ${n.join(' ')} ${c} ${d}`;
     }
   }
-  function paint(layout,profile,interactive,segment) {
+  function paint(layout,profile,interactive,segment,accent) {
     const {chars,shapes,lineHeight,top}=layout;
     const end=segment?.end ?? chars.length;
     const flow = svg('g', {fill:'none',stroke:'#253e7b','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round'});
@@ -301,18 +328,19 @@
       const start = g.entry && style.anchor(g.entry,x,baseline);
       let edges;
       const currentEdges=()=>edges??=style.edges(g,x,baseline);
+      const color=accent?.(i)?{stroke:'#a5314b'}:{};
       let connected=false;
       if (previous && start && shape.incoming) {
         const d=pairCurve(previous,start,shape.incoming,()=>previousEdges().concat(currentEdges()));
         if(d) {
-          flow.append(svg('path',{'data-pen-join':i,d}));
+          flow.append(svg('path',{'data-pen-join':i,d,...color}));
           connected=true;
         }
       }
       if(!connected && deferred.length)finishRun();
       previousEdges=currentEdges;
       const transform=`matrix(${style.sx} 0 ${style.shear} ${style.sy} ${x} ${baseline+style.dy})`;
-      const group = svg('g', {transform});
+      const group = svg('g', {transform,...color});
       if (shape.pending) {
         const label=svg('text',{x:0,y:0,fill:'#8b92a0',stroke:'none','font-size':24,'font-family':'sans-serif'});
         label.textContent=char;
@@ -320,7 +348,7 @@
       } else {
         let marks;
         if(g.exit && g.strokes.length>1) {
-          marks=svg('g',{transform});
+          marks=svg('g',{transform,...color});
           if(interactive && shape.key)marks.dataset.letter=shape.key;
           deferred.push(marks);
         }
@@ -352,7 +380,7 @@
     const layout=layoutText(text,profile), {chars,shapes,space}=layout;
     const hyphenWidth=12*(profile.size??100)/100;
     return {chars,absent:[...layout.absent],take:(first,limit)=>takeLine(chars,shapes,first,limit,space,hyphenWidth),
-      paint:(segment,interactive)=>paint(layout,profile,interactive,segment)};
+      paint:(segment,interactive,accent)=>paint(layout,profile,interactive,segment,accent)};
   }
   function render(text, profile, options = {}) {
     const layout=layoutText(text,profile,options);

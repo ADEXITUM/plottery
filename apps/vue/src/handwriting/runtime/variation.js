@@ -52,10 +52,13 @@
       const start=at(k);
       return start+(at(k+1)-start)*t*t*(3-2*t);
     }
-    const tempo=drift(4,31);
+    // Slow changes along a passage share the same source indices across page breaks.
+    const sustained=profile.connection&&profile.connection!=='balanced';
+    const pace=sustained?drift(52,81):0;
+    const tempo=drift(4,31)+.32*pace;
     const sx=scale*width*(1+rhythm*(.12*tempo+.07*noise(7)));
-    const sy=scale*(1+rhythm*(.1*drift(5,32)+.045*noise(4)));
-    const lean=(profile.slant??5)+rhythm*(6*drift(4,33)+2*noise(8));
+    const sy=scale*(1+rhythm*(.1*drift(5,32)+.045*noise(4)+.04*pace));
+    const lean=(profile.slant??5)+rhythm*(6*drift(4,33)+2*noise(8)+2.4*pace);
     const dy=scale*rhythm*(2.7*drift(6,34)+.55*noise(3));
     const spacing=(profile.spacing??20)/5;
     const gap=scale*Math.min(1,width/.8)*Math.max(Math.min(spacing,.8),spacing+rhythm*(2*tempo+1.2*noise(2)));

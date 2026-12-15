@@ -70,6 +70,7 @@ function chooseBasis(hand:Hand){
     if(c in draft.value.forms)updated.forms[c]=draft.value.forms[c]
     else delete updated.forms[c]
   }
+  if(draft.value.connection!==previous.connection)updated.connection=draft.value.connection
   if(draft.value.seed!==previous.seed)updated.seed=draft.value.seed
   updated.locked=draft.value.locked
   base.value=hand
@@ -167,6 +168,12 @@ onMounted(()=>modal.value?.showModal())
             <label v-for="axis in axes" :key="axis.key">
               <span>{{axis.name}}</span><output>{{axisValue(draft,axis)}}{{axis.unit}}</output>
               <input type="range" :aria-label="axis.name" :min="axis.min" :max="axis.max" :value="axisValue(draft,axis)" @input="setAxis(axis.key,$event)">
+            </label>
+            <label>Форма соединений
+              <select aria-label="Форма соединений" :value="draft.connection??'balanced'" @change="draft.connection=($event.target as HTMLSelectElement).value as Hand['connection']">
+                <option value="balanced">Смешанные</option><option value="flat">Прямые</option>
+                <option value="wave">Волной</option><option value="arch">Дугой</option>
+              </select>
             </label>
             <button class="link-btn" @click="resetAxes">Сбросить параметры</button>
           </div>
