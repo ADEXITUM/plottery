@@ -51,3 +51,21 @@ The studio SHALL send only the selected visible text or topic on explicit reques
 #### Scenario: Failure
 - **WHEN** the provider fails or truncates output
 - **THEN** the source remains intact and the studio makes no automatic retry
+
+### Requirement: Editable selection transforms
+The studio SHALL turn a selected nested list into an editable diagram locally, preserve order and hierarchy, preview the result before changing the document and support one-step undo.
+
+#### Scenario: Selection
+- **WHEN** a user selects a list and previews its tree
+- **THEN** the original remains intact until explicit application
+
+### Requirement: Optional local generation
+The studio SHALL show model storage and progress, support cancellation, and keep local generation separate from explicit server requests.
+
+#### Scenario: Shared components
+- **WHEN** a user removes a model
+- **THEN** any other installed model retains its required components
+
+#### Scenario: Failure
+- **WHEN** processing fails or is cancelled
+- **THEN** the selection remains intact and there is no automatic external fallback

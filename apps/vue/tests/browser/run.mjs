@@ -14,7 +14,7 @@ async function check(name){
   if(code!==0)throw Error(name+' failed')
 }
 try{
-  for(const name of ['first-session','web-print','web-data','offline','fragments','studio','web-series','web-usb'])await check(name)
+  for(const name of ['first-session','web-print','web-data','offline','fragments','transforms','studio','web-series','web-usb'])await check(name)
 }finally{
   await server.close()
 }

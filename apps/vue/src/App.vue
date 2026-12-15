@@ -36,6 +36,7 @@ import {usePrintSession} from './plotter/print-session'
 import {plotter} from './plotter/controller'
 import DocumentImport from './editor/document/DocumentImport.vue'
 import LectureImport from './editor/LectureImport.vue'
+import TransformSelection from './editor/TransformSelection.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
 
@@ -113,6 +114,33 @@ function align(value:Alignment) {
 }
 function startWriting() {blockId.value='';partId.value='';selected.value='';hasCaret.value=true;pasteHint.value=''}
 const lectureDialog=ref<InstanceType<typeof LectureImport>>()
+const fragment=ref<{start:number;end:number;source:string;work?:string}>()
+function openTransform(){
+  const {start,end}=range.value
+  fragment.value={start,end,source:doc.text.slice(start,end),work:doc.id}
+}
+function applyTransform({text,blocks}:Lecture,append:boolean){
+  if(!fragment.value||printLocked.value)return
+  const {start,end,source,work}=fragment.value
+  fragment.value=undefined
+  if(doc.id!==work||doc.text.slice(start,end)!==source){
+    pasteHint.value='Выделение изменилось. Выберите текст заново.'
+    return
+  }
+  const before=doc.text.slice(0,append?end:start),after=doc.text.slice(end)
+  const offset=before.split('\n').filter(p=>p.trim()).length
+  const prefix=(append||blocks.length)&&before&&!before.endsWith('\n')?'\n':''
+  const suffix=(append||blocks.length)&&after&&!after.startsWith('\n')&&(!prefix||text)?'\n':''
+  const insertion=before+prefix+text+suffix
+  changeText(insertion+after,'insertReplacementText',false)
+  separateEdit()
+  for(const block of blocks)doc.blocks.push({...block,after:offset+(block.after??0)})
+  nextTick(()=>{
+    preview.value?.focusWriting()
+    preview.value?.setWritingRange(insertion.length,insertion.length)
+    if(blocks.length)pasteHint.value='Схема готова. Изменить её можно во «Вставках».'
+  })
+}
 function insertLecture({text,blocks,sources}:Lecture){
   if(!preview.value||printLocked.value)return
   const {start,end}=range.value
@@ -473,6 +501,7 @@ async function download(all=false) {
         <button class="glyph-action" @mousedown.prevent @click="clipboardPaste">Вставить текст</button>
         <DocumentImport :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
         <LectureImport ref="lectureDialog" @insert="insertLecture"/>
+        <button v-if="range.start!==range.end&&doc.text.slice(range.start,range.end).trim()" class="glyph-action" @mousedown.prevent @click="openTransform">Преобразовать</button>
         <button v-if="hasCaret&&caretLetter&&!blockId" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
         <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>
         <span v-if="pasteHint" class="meta" role="status">{{pasteHint}}</span>
@@ -605,6 +634,7 @@ async function download(all=false) {
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
 <StudioGuide v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="styleSource='add'" @edit="chooseHandwriting"/>
 <ProfilePanel v-if="profileOpen&&store.ready" @close="profileOpen=false" @tour="profileOpen=false;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>
