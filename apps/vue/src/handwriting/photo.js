@@ -323,3 +323,24 @@ export function photoLines(image){
     return canvas
   })
 }
+
+
+// Scale model-drawn paths to the sample's line density. Never select library
+// shapes or change the pen path here. Poorly segmented photos keep native scale.
+export function drawingWidth(canvas,hand,chars){
+  if(chars.length<8)return 100
+  try{
+    const pitches=[]
+    for(const line of photoLines(canvas).slice(0,6)){
+      try{
+        const sample=features(line,'photo')
+        if(sample.aspect>=8&&sample.pitch>0)pitches.push(sample.pitch)
+      }catch{/* A speck or a cropped line. */}
+    }
+    if(!pitches.length)return 100
+    const rendered=synth(chars,hand,'photo')
+    const ratio=center(pitches)/rendered.pitch
+    if(Number.isFinite(ratio)&&ratio>0)return clamp(ratio*100,48,120)
+  }catch{/* A photo can be useful to the model even when row detection fails. */}
+  return 100
+}

@@ -75,7 +75,7 @@ export interface Hand {
   forms: Record<string, number[] | null>; locked: string[]; family?: string
   review?: {status: string; preference?: string; refinements?: number}
 }
-export interface Notebook {text: string; letters: Record<string, [number,number][][]>}
+export interface Notebook {connected?:string[];text: string; letters: Record<string, [number,number][][]>}
 export interface Records {
   document: LetterDocument
   handwriting: {hand: Hand; notebook: Notebook; libraryOnly?:string[]; savedId?:string; passages: Record<'ru'|'en',number>}

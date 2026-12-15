@@ -8,6 +8,7 @@ import {axes,axisValue,wrapSample} from './fit'
 import {handwritingSample} from './samples'
 import HandComparison from './HandComparison.vue'
 import HandAlphabet from './HandAlphabet.vue'
+import DrawHand from './DrawHand.vue'
 import PhotoFit from './PhotoFit.vue'
 import HandReview from './HandReview.vue'
 
@@ -17,7 +18,8 @@ const props=defineProps<{
 }>()
 const emit=defineEmits<{close:[];apply:[handwriting:Records['handwriting']]}>()
 const store=useStudio()
-const photo=ref(false)
+const mode=ref<'examples'|'photo'|'draw'>('examples')
+const drawingBusy=ref(false)
 const modal=ref<HTMLDialogElement>(),body=ref<HTMLElement>()
 const original=snapshot(props.target?.handwriting??store.state.handwriting)
 const initial=savedRenderHand(original)
@@ -25,9 +27,10 @@ const comparison=ref<InstanceType<typeof HandComparison>>()
 const base=ref<Hand>({...original.hand})
 const draft=ref<Hand>({...base.value})
 const libraryOnly=ref([...original.libraryOnly??[]])
+const connected=ref([...(original.notebook.connected??[])])
 const edits=ref<Notebook['letters']>({})
 const lines=computed(()=>({...original.notebook.letters,...edits.value}))
-const drawings=computed(()=>window.PocherkStrokes.compile(lines.value))
+const drawings=computed(()=>window.PocherkStrokes.compile(lines.value,connected.value))
 const newHand=computed(()=>{
   const personalForms={...drawings.value}
   for(const c of libraryOnly.value)delete personalForms[c]
@@ -49,7 +52,7 @@ const record=computed(()=>{
   const hand={...draft.value}
   if(JSON.stringify(hand)!==JSON.stringify(original.hand)||Object.keys(edits.value).length||
     libraryOnly.value.join()!==(original.libraryOnly??[]).join())delete hand.review
-  return {...original,hand,notebook:{...original.notebook,letters:lines.value},libraryOnly:libraryOnly.value}
+  return {...original,hand,notebook:{...original.notebook,letters:lines.value,...(connected.value.length?{connected:connected.value}:{})},libraryOnly:libraryOnly.value}
 })
 const match=computed(()=>store.matchingHand(record.value))
 const duplicate=computed(()=>!copying.value&&!updating.value&&match.value)
@@ -75,6 +78,16 @@ function chooseBasis(hand:Hand){
   updated.locked=draft.value.locked
   base.value=hand
   draft.value=updated
+}
+function useDrawing(hand:Hand,letters:Notebook['letters']){
+  const chars=Object.keys(letters)
+  edits.value={...edits.value,...letters}
+  connected.value=[...new Set([...connected.value,...chars])]
+  libraryOnly.value=libraryOnly.value.filter(c=>!chars.includes(c))
+  base.value=hand
+  draft.value={...hand}
+  letter.value=chars[0]
+  void go(1)
 }
 function setAxis(key:typeof axes[number]['key'],event:Event){
   const value=(event.target as HTMLInputElement).valueAsNumber
@@ -146,19 +159,22 @@ onMounted(()=>modal.value?.showModal())
     </header>
     <ol class="stage-track" aria-label="Шаги подбора">
       <li v-for="(stage,i) in steps" :key="stage">
-        <button :aria-current="i===step?'step':undefined" :class="{past:i<step}" :disabled="busy||i>reached" @click="go(i)">
+        <button :aria-current="i===step?'step':undefined" :class="{past:i<step}" :disabled="busy||drawingBusy||i>reached" @click="go(i)">
           <span aria-hidden="true">{{i<step?'✓':i+1}}</span>{{stage}}
         </button>
       </li>
     </ol>
     <div ref="body" class="picker-body" tabindex="-1" :aria-label="steps[step]">
       <div v-if="step===0" class="photo-tabs">
-        <button class="quiet" :aria-pressed="!photo" @click="photo=false">По примерам</button>
-        <button class="quiet" :aria-pressed="photo" @click="photo=true">По фото · эксперимент</button>
+        <button class="quiet" :disabled="drawingBusy" :aria-pressed="mode==='examples'" @click="mode='examples'">По примерам</button>
+        <button class="quiet" :disabled="drawingBusy" :aria-pressed="mode==='photo'" @click="mode='photo'">По фото · локально</button>
+        <button class="quiet" :aria-pressed="mode==='draw'" @click="mode='draw'">По фото · ИИ</button>
       </div>
-      <PhotoFit v-if="step===0&&photo" @choose="hand=>{chooseBasis(hand);go(1)}"/>
-      <HandComparison ref="comparison" v-show="step===0&&!photo" :text="source" :selection="!!selection.trim()" :hand="base" :personal="initial.personalForms" @change="chooseBasis"/>
+      <DrawHand v-show="step===0&&mode==='draw'" :added="Object.keys(edits).filter(c=>connected.includes(c)).length" :current="newHand" @busy="drawingBusy=$event" @choose="useDrawing"/>
+      <PhotoFit v-if="step===0&&mode==='photo'" @choose="hand=>{chooseBasis(hand);go(1)}"/>
+      <HandComparison ref="comparison" v-show="step===0&&mode==='examples'" :text="source" :selection="!!selection.trim()" :hand="base" :personal="initial.personalForms" @change="chooseBasis"/>
       <template v-if="step===1">
+        <p v-if="connected.length" class="meta">Личные штрихи сохранятся при смене стиля. Во вкладке «Буквы» их можно исправить или заменить.</p>
         <div class="family-pick" role="group" aria-label="Семейство почерка">
           <button v-for="(family,id) in engine.families" :key="id" :aria-pressed="(draft.family??'round')===id"
             @click="draft=engine.withFamily(draft,id)">{{family.name}}</button>
@@ -209,7 +225,7 @@ onMounted(()=>modal.value?.showModal())
       </template>
       <div class="picker-actions">
         <button type="button" class="quiet" :disabled="busy" @click="step?go(step-1):close()">{{step||welcome?'Назад':'Отмена'}}</button>
-        <button v-if="step<3" v-show="step!==0||!photo" :class="step===0&&comparison?.round?'quiet':'primary'" @click="go(step+1)">{{['Перейти к параметрам','Настроить буквы','Посмотреть результат'][step]}}</button>
+        <button v-if="step<3" v-show="step!==0||mode==='examples'" :class="step===0&&comparison?.round?'quiet':'primary'" @click="go(step+1)">{{['Перейти к параметрам','Настроить буквы','Посмотреть результат'][step]}}</button>
         <button v-else class="primary" :disabled="busy||save&&!duplicate&&!name.trim()" @click="apply">{{saveLabel}}</button>
       </div>
     </footer>
@@ -218,6 +234,7 @@ onMounted(()=>modal.value?.showModal())
 
 <style scoped>
 .photo-tabs{display:flex;justify-content:center;gap:6px;margin:0 0 12px;flex-wrap:wrap}
+@media(max-width:570px){.photo-tabs{display:grid;grid-template-columns:1fr 1.15fr 1fr;gap:4px}.photo-tabs .quiet{padding:7px 3px;font-size:.78rem;white-space:normal}}
 .photo-tabs [aria-pressed=true]{background:var(--tint);color:var(--accent)}
 .style-picker{width:min(914px,calc(100% - 28px));max-height:calc(100dvh - 28px);margin:auto;padding:0;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text);overflow:hidden;--gutter:clamp(16px,3vw,28px)}
 .style-picker[open]{display:flex;flex-direction:column}

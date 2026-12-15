@@ -46,6 +46,14 @@ test('old, unversioned and current profiles all render the accepted geometry',()
   }
 })
 
+
+test('Only explicitly enabled personal strokes join and gaps never join across words',()=>{
+  const letters={а:[[[2,-4],[7,-18],[12,-4]]]}
+  const draw=connected=>flow('аа аа',{personalForms:window.PocherkStrokes.compile(letters,connected),rhythm:0,slant:0,roughness:0})
+  assert.equal(connectors(draw()).length,0)
+  assert.equal(connectors(draw(['а'])).length,2)
+  assert.deepEqual(draw(['а']),draw(['а']))
+})
 test('one selected form changes shape without switching glyph or modifying saved nodes',()=>{
   const profile={forms:{о:[2]},rhythm:0}
   const text='о'.repeat(24)

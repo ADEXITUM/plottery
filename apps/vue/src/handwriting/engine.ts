@@ -30,14 +30,14 @@ declare global {
     PocherkSymbolExamples:Record<string,string>
     PocherkProfile:{read(defaults?:Partial<Hand>):Hand}
     PocherkVariation:{random(seed:number,index:number,channel:number):number;subpaths(path:string):string[]}
-    PocherkStrokes:{compile(letters:Notebook['letters']):Record<string,Glyph>;path(line:Notebook['letters'][string][number]):string}
+    PocherkStrokes:{compile(letters:Notebook['letters'],connected?:string[]):Record<string,Glyph>;path(line:Notebook['letters'][string][number]):string}
   }
 }
 export const engine = window.PocherkPen
 
 // Rebuild a saved hand without borrowing strokes from the open document.
 export function savedRenderHand({hand,notebook,libraryOnly}:Records['handwriting']):RenderHand {
-  const personalForms=window.PocherkStrokes.compile(notebook.letters)
+  const personalForms=window.PocherkStrokes.compile(notebook.letters,notebook.connected)
   for(const char of libraryOnly??[])delete personalForms[char]
   return {...hand,personalForms}
 }

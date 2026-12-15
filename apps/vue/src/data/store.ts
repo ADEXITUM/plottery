@@ -18,7 +18,7 @@ function sameValue(left:unknown,right:unknown):boolean {
     &&keys.every(key=>Object.hasOwn(b,key)&&sameValue(a[key],b[key]))
 }
 
-export function personalForms(handwriting:Records['handwriting'],drawings=window.PocherkStrokes.compile(handwriting.notebook.letters)){
+export function personalForms(handwriting:Records['handwriting'],drawings=window.PocherkStrokes.compile(handwriting.notebook.letters,handwriting.notebook.connected)){
   const forms={...drawings}
   for(const char of handwriting.libraryOnly??[])delete forms[char]
   return forms
@@ -26,7 +26,7 @@ export function personalForms(handwriting:Records['handwriting'],drawings=window
 
 export const useStudio = defineStore('studio',()=>{
   const state=reactive(blankState())
-  const drawings=computed(()=>window.PocherkStrokes.compile(state.handwriting.notebook.letters))
+  const drawings=computed(()=>window.PocherkStrokes.compile(state.handwriting.notebook.letters,state.handwriting.notebook.connected))
   const activeDrawings=computed(()=>personalForms(state.handwriting,drawings.value))
   const saveError=ref(''), documentSaveError=ref(''), ready=ref(false), documentSaving=ref(false)
   const library:{[K in keyof Library]:Library[K][]}=shallowReactive({hands:[],documents:[],prints:[]})
