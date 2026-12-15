@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plottery · Подбор по двум строкам</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f6fa;color:#172643;font:15px/1.48 system-ui,sans-serif}
+main{width:min(960px,96%);margin:20px auto;padding:0 10px}
+header,nav,.row,footer{display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:clamp(21px,3vw,28px);margin:4px 0 0;letter-spacing:-.025em}
+p{margin:7px 0 14px;color:#4a5c78}
+small{font-weight:650;letter-spacing:.07em;color:#335cad}
+button,select{font:inherit;cursor:pointer;color:#254a95;background:white;border:1px solid #ced8e8;border-radius:10px;font-weight:600;padding:9px 14px}
+button:disabled{opacity:.45;cursor:default}
+button:enabled:hover,select:hover,button[aria-pressed=true]{border-color:#305fd1;background:#edf3ff}
+button.next,button[aria-pressed=true]{color:white;background:#2f5ac0}
+button.next:hover,button[aria-pressed=true]:hover{background:#234996}
+.card{background:#fff;border:1px solid #dce3ee;border-radius:16px;padding:15px 20px;margin:12px 0}
+#reference{width:100%;height:92px;object-fit:contain;display:block}
+.row{flex-wrap:nowrap;border-top:1px solid #e7ecf5;gap:10px}
+.row b{background:#f2f6ff;border-radius:10px;min-width:34px;padding:6px;text-align:center;color:#36569b}
+.row img{margin:0 auto;display:block;height:auto;transform:translateY(-9%);max-height:145px;object-fit:contain}
+#sheet{overflow-x:auto}
+#sheet.big .rows{min-width:1360px}
+#sheet.big #reference{height:132px}
+#phrase{font-size:14px;text-align:center;color:#506489;margin:7px 0 0}
+.bar{height:5px;background:#dce5f3;border-radius:5px;margin:16px 0}
+#fill{height:100%;background:#3d6be6;border-radius:5px}
+.choices{display:flex;flex-wrap:wrap;gap:8px;margin:9px 0 16px}
+.choices button{flex:auto;font-size:14px}
+footer{margin-top:16px;font-size:14px;color:#516381}
+nav{justify-content:flex-end}
+details{font-size:14px;margin:16px 0}
+summary{cursor:pointer;color:#2f56a0}
+#summary{white-space:pre-line;color:#193f86}
+@media(max-width:580px){main{margin:10px auto}.card{padding:10px}header,nav,footer{gap:6px}button,select{padding:8px 10px}.row{min-height:60px}.row img{min-height:42px}#sheet.big .rows{min-width:960px}#reference{height:74px}.choices{gap:6px}.choices button{padding:9px 8px}}
+</style>
+<main>
+<header><div><small>PLOTTERY · ПРОБА ПОЧЕРКА</small><h1>Какой почерк ближе?</h1></div>
+<nav><button id="prev" aria-label="Назад">←</button><select id="where" aria-label="Автор"></select><button class="next" id="next" aria-label="Дальше">→</button></nav></header>
+<p>Сверху почерк автора, ниже два варианта той же строки. Для подбора использовали две другие строки. Оцени сходство и читаемость отдельно.</p>
+<div class="bar"><div id="fill"></div></div>
+<div class="card">
+<header><strong>Оригинал</strong><button id="zoom" aria-pressed="false">Увеличить</button></header>
+<div id="sheet"><div class="rows">
+<img id="reference" alt="Контрольная строка">
+<div class="row"><b>А</b><img id="left" alt="Вариант А"></div>
+<div class="row"><b>Б</b><img id="right" alt="Вариант Б"></div>
+<div class="row" id="manual" style="display:none"><b>В</b><img id="third" alt="Подбор с ручной расшифровкой"></div>
+</div></div>
+<details><summary>Показать текст строки</summary><p id="phrase"></p></details>
+</div>
+<div class="card">
+<strong>Что больше похоже на оригинал?</strong><div class="choices" id="style"></div>
+<strong>Какой вариант легче прочитать?</strong><div class="choices" id="read"></div>
+<div class="row" style="padding-top:14px"><span id="count" aria-live="polite"></span><button class="next" id="advance">Следующий →</button></div>
+</div>
+<footer><span id="status">Оценки сохраняются в этом браузере.</span><button id="download">Скачать оценки</button></footer>
+<details id="reveal"><summary>Раскрыть методы и текущий счёт</summary><p id="summary"></p><p>В — локальный движок с ручной расшифровкой двух строк. Это дополнительный ориентир. Расшифровки приблизительные. Во всех вариантах используются одни и те же формы букв студии.</p></details>
+</main>
+<script type="module">
+const el=id=>document.getElementById(id)
+const cases=await fetch('/cases').then(r=>r.json())
+const key='plottery-flash-reader-1'
+const data=JSON.parse(localStorage.getItem(key)||'null')??{version:1,current:0,rows:cases.map(({author})=>({author,first:crypto.getRandomValues(new Uint8Array(1))[0]%2,style:'',read:''}))}
+const here=()=>data.rows[data.current]
+const complete=r=>r.style&&r.read
+const labels=['Локально','С расшифровкой Flash']
+function persist(){
+  try{localStorage.setItem(key,JSON.stringify(data))}
+  catch{el('status').textContent='Браузер не сохранил оценки. Скачай их перед закрытием.'}
+}
+function votes(){
+  const n=data.rows.filter(complete).length
+  el('count').textContent='Оценено '+n+' из '+cases.length
+  el('fill').style.width=n/cases.length*100+'%'
+  el('advance').textContent=n===cases.length?'Показать итог':'Следующий →'
+  const tally=[]
+  for(const category of ['style','read']){
+    for(const button of el(category).children)button.setAttribute('aria-pressed',String(button.textContent===here()[category]))
+    const wins=[0,0]
+    for(const row of data.rows){
+      const answer=row[category]
+      if(answer==='А'||answer==='Б')wins[answer==='А'?row.first:1-row.first]++
+    }
+    tally.push((category==='style'?'Сходство':'Читаемость')+' · локально '+wins[0]+' · с Flash '+wins[1])
+  }
+  el('summary').textContent='А — '+labels[here().first]+' · Б — '+labels[1-here().first]+'\n'+tally.join('\n')+'\nВ счёте только голоса за конкретный вариант.'
+  data.rows.forEach((r,i)=>el('where').options[i].textContent=(complete(r)?'✓ ':'')+'Автор '+(i+1)+' / '+cases.length)
+  persist()
+}
+function show(i){
+  if(i<0||i>=cases.length)return
+  data.current=i
+  const row=cases[i],order=here().first
+  el('advance').title='Можно пропустить пару'
+  el('reveal').open=false
+  el('manual').style.display='none'
+  el('phrase').parentElement.open=false
+  el('prev').disabled=i===0;el('next').disabled=i===cases.length-1
+  el('where').value=String(i)
+  el('reference').src=row.original
+  el('phrase').textContent=row.text
+  const scale=Math.max(...row.samples.map(s=>s.w))
+  for(const [index,id] of ['left','right','third'].entries()){
+    const sample=row.samples[[order,1-order,2][index]]
+    el(id).src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(sample.svg.replace('><g','><style>path{vector-effect:non-scaling-stroke;stroke-width:1.45}</style><g'))
+    el(id).style.width='calc((100% - 45px) * '+sample.w/scale+')'
+  }
+  el('sheet').scrollLeft=0
+  votes()
+}
+for(const category of ['style','read']){
+  for(const answer of ['А','Б',category==='style'?'Оба похожи':'Оба читаются',category==='style'?'Оба мимо':'Оба неразборчивы','Неясно']){
+    const button=document.createElement('button')
+    button.textContent=answer
+    button.onclick=()=>{here()[category]=here()[category]===answer?'':answer;votes()}
+    el(category).append(button)
+  }
+}
+cases.forEach((row,i)=>el('where').add(new Option('',i)))
+el('where').onchange=()=>show(Number(el('where').value))
+el('reveal').ontoggle=()=>{el('manual').style.display=el('reveal').open?'flex':'none';if(el('reveal').open){here().revealed=true;persist()}}
+el('prev').onclick=()=>show(data.current-1)
+el('next').onclick=()=>show(data.current+1)
+el('advance').onclick=()=>{
+  for(let i=1;i<=cases.length;i++){
+    const next=(data.current+i)%cases.length
+    if(!complete(data.rows[next])){show(next);window.scrollTo(0,0);return}
+  }
+  el('reveal').open=true;el('reveal').scrollIntoView()
+}
+el('zoom').onclick=()=>{
+  const big=el('sheet').classList.toggle('big')
+  el('zoom').setAttribute('aria-pressed',String(big))
+  el('zoom').textContent=big?'Обычный размер':'Увеличить'
+}
+el('download').onclick=()=>{
+  const a=document.createElement('a')
+  a.download='hand5-flash-vs-local.json'
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)
+}
+show(data.current)
+</script>
+</html>
