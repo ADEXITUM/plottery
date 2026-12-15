@@ -3,6 +3,9 @@ import assert from 'node:assert/strict'
 import {traceImage,initialThreshold} from '../src/editor/image/trace.ts'
 import {cropBetween,preparePhoto,silhouette} from '../src/editor/image/photo.ts'
 import {tracePhoto} from '../src/editor/image/process.ts'
+import {suggestTraces} from '../src/editor/image/suggest.ts'
+import {validRecipe} from '../src/data/image-recipe.ts'
+import {imageScale} from '../src/rendering/figure-size.ts'
 import {traceLabels,crossesBox} from '../src/editor/image/labels.ts'
 import {estimateSeconds,approximate,duration} from '../src/plotter/timing.ts'
 import {routeImageStrokes,joinNearby,groupStrokes} from '../src/rendering/image-strokes.ts'
@@ -13,12 +16,95 @@ function image(width,height,ink) {
 }
 const trace=(input,clean=true)=>traceImage(input,{threshold:initialThreshold(input.gray),clean}).drawing
 
+const source=image=>({image,space:{maxW:160,maxH:220},region:{kind:'all'},labels:[],excluded:[],labelLevel:0,speed:'fast'})
+const recommended=input=>suggestTraces(input).find(c=>c.recommended)
+
+test('the suggested diagram uses the available paper width and the chosen speed',()=>{
+  const input=source(image(700,80,(x,y)=>x>5&&x<695&&y===35))
+  const choices=suggestTraces(input)
+  assert.equal(choices.length,4)
+  const {preset,preview:{drawing},seconds}=choices.find(c=>c.recommended)
+  assert.equal(preset,'ink')
+  assert.equal(imageScale(drawing,input.space)*drawing.width,156)
+  assert.equal(seconds,estimateSeconds(drawing.strokes,'fast',156/drawing.width))
+  assert.ok(recommended({...input,speed:'standard'}).seconds>seconds)
+  assert.ok(recommended({...input,space:{...input.space,width:70}}).seconds<seconds)
+  assert.ok(choices.every(c=>c.preset==='groups'||c.preview.bridges.length===0))
+})
+
+test('small components favour keeping dots over a faster trace until cropped or excluded',()=>{
+  const input=source(image(100,70,(x,y)=>y===50||([10,20,30,40].includes(x)&&(y===7||y>=11&&y<=20))))
+  const best=recommended(input),diagram=suggestTraces(input).find(c=>c.preset==='ink')
+  assert.equal(best.preset,'labels')
+  assert.equal(best.preview.drawing.strokes.length,9)
+  assert.ok(best.seconds>diagram.seconds)
+  const rect={x:0,y:0,width:100,height:30}
+  assert.equal(recommended({...input,excluded:[rect]}).preset,'ink')
+  assert.equal(recommended({...input,region:{kind:'crop',rect:{...rect,y:32}}}).preset,'ink')
+  const labels=[{...rect,image:image(100,30,(x,y)=>x===20&&y<=10)}]
+  for(const {preview} of suggestTraces({...input,labels})){
+    assert.ok(preview.drawing.strokes.some(line=>line.every(([x,y])=>x+preview.offset[0]===20&&y+preview.offset[1]<=10)))
+  }
+})
+
+test('tonal backgrounds favour photo edges, one failed pass does not erase others',()=>{
+  const dark=image(200,50,(_,y)=>y!==15)
+  const lightLine=recommended(source(dark))
+  assert.equal(lightLine.invert,true)
+  assert.equal(lightLine.preview.drawing.strokes.length,1)
+  assert.equal(dark.gray[0],30)
+  const photo=image(120,60,()=>false)
+  photo.gray=photo.gray.map((_,i)=>Math.round(55+i%120+(i%120>80?60:0)))
+  assert.equal(recommended(source(photo)).preset,'edges')
+  const dots=suggestTraces(source(image(50,40,(x,y)=>x===22&&y===20)))
+  assert.equal(dots[0].preset,'labels')
+  assert.throws(()=>suggestTraces(source(image(40,50,()=>false))),/Штрихов не видно/)
+})
+
 test('a wide horizontal mark reaching the edge gives one centre line',()=>{
   const drawing=trace(image(50,20,(x,y)=>x<=45&&y>=7&&y<=11))
   assert.equal(drawing.strokes.length,1)
   assert.equal(drawing.strokes[0].length,2)
   assert.equal(drawing.height,2)
   assert.ok(drawing.width>39)
+})
+
+test('time order includes 40% dense groups and uses the same lines as the manual route',()=>{
+  const input=source(image(250,110,(x,y)=>x>10&&x<180&&y%7===0))
+  for(const speed of ['fast','standard']){
+    const list=suggestTraces({...input,speed})
+    assert.deepEqual(list.map(c=>c.seconds),list.map(c=>c.seconds).sort((a,b)=>a-b))
+    const grouped=list.find(c=>c.preset==='groups')
+    assert.equal(grouped.threshold,145)
+    assert.ok(grouped.preview.bridges.length)
+    assert.deepEqual(grouped.preview,tracePhoto({...input,mode:'edges',strategy:'groups',gap:0,fast:true,
+      invert:false,options:{threshold:145,simplifyDense:true,clean:true,smooth:true}}))
+  }
+})
+
+test('protected solid dots survive cleaning, grouping and clipping, exclusions still win',()=>{
+  const dot={x:20,y:10,width:2,height:2}
+  const input=source(image(90,40,(x,y)=>x>=20&&x<22&&y>=10&&y<12||y===15||y===18))
+  const request={...input,region:{kind:'crop',rect:{x:10,y:5,width:68,height:30}},
+    mode:'ink',strategy:'groups',gap:0,fast:true,invert:false,options:{threshold:140,clean:true,simplifyDense:true},
+    labels:[{...dot,image:image(6,6,()=>true)}]}
+  const hasDot=r=>r.drawing.strokes.some(l=>l.some(([x,y])=>x+r.offset[0]===20&&y+r.offset[1]===10))
+  assert.ok(hasDot(tracePhoto(request)))
+  assert.ok(!hasDot(tracePhoto({...request,excluded:[dot]})))
+  assert.throws(()=>traceImage(input.image,{threshold:140,clean:true,simplifyDense:true,
+    labelLines:Array.from({length:1201},()=>[[0,0],[1,1]])}),/рамках подписей/)
+})
+
+test('saved selections require compatible dimensions, valid IDs and in-bounds coordinates',()=>{
+  const f={id:1,x:10,y:14,width:12,height:10,kind:'label'}
+  const r={version:1,width:40,height:40,tool:'all',mode:'edges',preset:'groups',strategy:'groups',
+    selection:{points:[],closed:false,frames:[f]},threshold:145,details:40,gap:0,labelLevel:0,
+    clean:true,shade:false,invert:false,fast:true,detail:false,smooth:true}
+  assert.ok(validRecipe(r,40,40))
+  assert.ok(!validRecipe(r,39,40))
+  for(const change of [{version:2},{details:-1},{tool:'crop'},{preset:'fake'},
+    {selection:{...r.selection,frames:[f,f]}},{selection:{...r.selection,frames:[{...f,x:35}]}}])
+    assert.ok(!validRecipe({...r,...change},40,40))
 })
 test('a ring stays closed and a junction keeps its three branches',()=>{
   const ring=trace(image(41,41,(x,y)=>Math.abs(Math.hypot(x-20,y-20)-13)<2))

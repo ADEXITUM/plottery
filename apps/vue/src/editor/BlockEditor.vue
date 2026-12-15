@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch} from 'vue'
 import {paragraphs} from '../data/paragraphs'
-import type {DocumentBlock,Drawing} from '../data/model'
+import type {DocumentBlock,Drawing,TracedDrawing} from '../data/model'
 import SketchEditor from './sketch/SketchEditor.vue'
 import ImageImport from './image/ImageImport.vue'
 import {createDiagram} from '../rendering/diagram'
@@ -28,12 +28,14 @@ function layer(up:boolean) {
 const names={fraction:'Дробь',graph:'График',diagram:'Схема',sketch:'Рисунок'} as const
 const sketch=ref<string|null>(null),importId=ref<string|null>(null)
 const importFile=shallowRef<File>()
+const reopen=shallowRef<TracedDrawing>()
+const imageSpace=computed(()=>props.pages.imageSpace(importId.value??'',props.insertAfter))
 watch(()=>props.imagePaste,file=>{
   if(file){openImport('',file);emit('imageReceived')}
 },{immediate:true})
 const editing=computed(()=>blocks.value.find(b=>b.kind==='sketch' && b.id===(sketch.value??importId.value)))
 function openImport(id:string,file?:File) {importFile.value=file;importId.value=id}
-function closeImport() {importFile.value=undefined;importId.value=null}
+function closeImport() {importFile.value=undefined;reopen.value=undefined;importId.value=null}
 function applySketch(drawing:Drawing) {
   const existing=editing.value
   if(existing?.kind==='sketch') existing.drawing=drawing
@@ -93,6 +95,8 @@ function place(block:DocumentBlock,value:string) {
       <template v-else-if="active.kind==='sketch'">
         <button class="quiet edit-sketch" @click="sketch=active.id">Редактировать рисунок</button>
           <button class="link-btn" @click="openImport(active.id)">Заменить из файла</button>
+          <button v-if="'strokes' in active.drawing&&active.drawing.originalId" class="link-btn"
+            @click="reopen=active.drawing;openImport(active.id)">Изменить обводку</button>
       </template>
       <div v-else-if="active.kind==='fraction'" class="fraction-inputs"><label class="field">Числитель<input v-model="active.numerator" maxlength="64"></label><label class="field">Знаменатель<input v-model="active.denominator" maxlength="64"></label></div>
       <template v-else><label class="field">Координаты x; y<textarea v-model="active.points" rows="4" spellcheck="false"></textarea></label><p class="meta">По одной точке на строку, в порядке соединения.</p></template>
@@ -106,5 +110,5 @@ function place(block:DocumentBlock,value:string) {
     </div>
   </section>
   <SketchEditor v-if="sketch!==null" :drawing="editing?.kind==='sketch'?editing.drawing:undefined" @close="sketch=null" @apply="applySketch"/>
-  <ImageImport v-if="importId!==null" :initial-file="importFile" @close="closeImport" @apply="applySketch"/>
+  <ImageImport v-if="importId!==null" :space="imageSpace" :initial-file="importFile" :initial-drawing="reopen" @close="closeImport" @apply="applySketch"/>
 </template>

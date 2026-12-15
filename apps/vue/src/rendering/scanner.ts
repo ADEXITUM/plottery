@@ -8,6 +8,52 @@ function surface(width:number,height:number) {
 const gray=(value:number)=>'rgb('+Array(3).fill(Math.round(value)).join(',')+')'
 export const pixels=(mm:number)=>Math.round(mm/25.4*300)
 
+// One pressure curve per line, shared by letter strokes, returns and joins.
+export function inkPressure(seed:number) {
+  return (line:SVGGElement,first:number)=>{
+    const random=window.PocherkVariation.random
+    const width=Number(line.getAttribute('stroke-width'))||1.7
+    const phase=random(seed,first,83)*Math.PI*2
+    const count=line.children.length
+    for(let i=0;i<count;i++){
+      const run=i/7, k=Math.floor(run), t=run-k
+      const wave=(1-t)*random(seed^first,k,84)+t*random(seed^first,k+1,84)
+      const pressure=Math.min(1,Math.max(0,.16+.7*wave+.14*Math.sin(phase+i*.61)+
+        .16*(random(seed^first,i,85)-.5)-.12*(i/Math.max(1,count))**3))
+      const child=line.children[i]
+      child.setAttribute('stroke-width',(width*(.74+.57*pressure)).toFixed(3))
+      child.setAttribute('stroke-opacity',(.72+.28*pressure).toFixed(3))
+    }
+  }
+}
+
+function texture(ctx:CanvasRenderingContext2D,width:number,height:number,amount:number,random:(channel:number,index:number)=>number){
+  // Coarse pulp clouds and fine, non-repeating fibres at fixed physical scales.
+  for(const [scale,alpha,channel] of [[112,13,71],[19,9,72],[5,11,73]]){
+    const field=surface(Math.ceil(width/scale),Math.ceil(height/scale))
+    const paint=field.getContext('2d')!,noise=paint.createImageData(field.width,field.height)
+    for(let i=0;i<noise.data.length;i+=4)noise.data[i+3]=Math.round(random(channel,i/4)**2*amount*alpha)
+    paint.putImageData(noise,0,0)
+    ctx.drawImage(field,0,0,width,height)
+    field.width=0
+  }
+  ctx.save()
+  ctx.lineWidth=.84;ctx.lineCap='round'
+  const count=Math.round(width*height/245)
+  for(let i=0;i<count;i++){
+    if(i%512===0){
+      ctx.beginPath()
+      ctx.strokeStyle='rgba(0,0,0,'+amount*(.045+.08*random(78,i))+')'
+    }
+    const x=width*random(74,i),y=height*random(75,i)
+    const angle=Math.PI*random(76,i),length=2+10*random(77,i)**2
+    const dx=length*Math.cos(angle),dy=length*Math.sin(angle)
+    ctx.moveTo(x,y);ctx.quadraticCurveTo(x+dx*.5-dy*.16,y+dy*.5+dx*.16,x+dx,y+dy)
+    if(i%512===511||i===count-1)ctx.stroke()
+  }
+  ctx.restore()
+}
+
 export async function scanPage(blob:Blob,w:number,h:number,seed:number,strength:number) {
   const image=new Image(), url=URL.createObjectURL(blob)
   const width=pixels(w), height=pixels(h), amount=Math.max(0,Math.min(1,strength/100))
@@ -25,6 +71,7 @@ export async function scanPage(blob:Blob,w:number,h:number,seed:number,strength:
       ctx.drawImage(image,x,0,sw,height,x,dy,sw,height*(1-depth*1.6*curl))
     }
     ctx.globalCompositeOperation='source-atop'
+    texture(ctx,width,height,amount,random)
     const shade=ctx.createLinearGradient(left?0:width,0,left?width:0,0)
     for(const [stop,alpha] of [[0,.65],[.022,.33],[.08,.11],[.31,.01],[.8,.035],[1,.12]]) {
       shade.addColorStop(stop,'rgba(0,0,0,'+alpha*amount+')')
@@ -59,7 +106,7 @@ export async function scanPage(blob:Blob,w:number,h:number,seed:number,strength:
     ctx.fillStyle=fold;ctx.fillRect(0,foldY-foldDepth,width,2*foldDepth);ctx.restore()
     const tile=surface(157,169), grain=tile.getContext('2d')!
     const grains=grain.createImageData(tile.width,tile.height)
-    for(let i=0;i<grains.data.length;i+=4) grains.data[i+3]=Math.floor(random(59,i/4)*18*amount)
+    for(let i=0;i<grains.data.length;i+=4) grains.data[i+3]=Math.floor(random(59,i/4)*13*amount)
     grain.putImageData(grains,0,0); ctx.fillStyle=ctx.createPattern(tile,'repeat')!;ctx.fillRect(0,0,width,height)
     const result=surface(width,height), bed=result.getContext('2d',{alpha:false,willReadFrequently:true})!
     bed.fillStyle=gray(50+random(8)*140); bed.fillRect(0,0,width,height)

@@ -5,7 +5,6 @@ import type {Records,SavedHand} from '../data/model'
 import {placePopover} from '../components/floating'
 import {engine} from './engine'
 
-defineProps<{sample:boolean}>()
 const emit=defineEmits<{apply:[handwriting:Records['handwriting']];add:[];settings:[]}>()
 const store=useStudio(),id=useId()
 const panel=ref<HTMLElement>(),trigger=ref<HTMLButtonElement>()
@@ -59,12 +58,12 @@ onBeforeUnmount(()=>{
       <span>{{name}}</span>
       <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </button>
-    <div v-if="sample" class="hand-example" aria-hidden="true" v-html="current"/>
+    <div class="hand-example" aria-hidden="true" v-html="current"/>
     <div ref="panel" :id="id" popover="auto" class="hand-list" role="group" aria-label="Мои почерки" @toggle="toggle">
       <div class="hand-preview" aria-hidden="true" v-html="preview"/>
       <div v-if="saved.length" class="choices" @mouseleave="hovering=undefined">
         <button v-for="item in saved" :key="item.id" :aria-pressed="item.id===store.activeSavedHand?.id"
-          @pointerenter="hovering=item" @focus="hovering=item" @blur="hovering=undefined" @click="close();emit('apply',item.handwriting)">
+          @pointerenter="hovering=item" @focus="hovering=item" @blur="hovering=undefined" @click="close();emit('apply',{...item.handwriting,savedId:item.id})">
           <span>{{item.name}}<small v-if="item.author">{{item.author}}</small></span>
           <span v-if="item.id===store.activeSavedHand?.id" aria-hidden="true">✓</span>
         </button>

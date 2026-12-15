@@ -12,12 +12,13 @@ import './runtime/strokes.js'
 import type {Hand,Glyph,Notebook,Records} from '../data/model'
 export type RenderHand=Hand & {personalForms?:Record<string,Glyph>}
 
-export interface Pages { count:number; absent:string[]; text(index:number):string; flow(index:number,interactive?:boolean):SVGGElement }
+export interface Pages { count:number; absent:string[]; text(index:number):string; flow(index:number,interactive?:boolean,styleLine?:(line:SVGGElement,first:number)=>void):SVGGElement }
 export interface PenLine {first:number;end:number;next:number;stops:number[];hyphen?:number}
 interface Engine {
   writer(text:string,hand:RenderHand):{chars:string[];absent:string[];take(first:number,width:number):PenLine;paint(line:PenLine,interactive:boolean):SVGGElement}
-  render(text:string,hand:RenderHand,options?:{force?:Record<string,number>}):{page:SVGSVGElement;absent:Set<string>}
-  library:Record<string,unknown[]>
+  render(text:string,hand:RenderHand,options?:{force?:Record<string,number>;interactive?:boolean}):{page:SVGSVGElement;absent:Set<string>}
+  download(text:string,hand:RenderHand):void
+  library:Record<string,Glyph[]>
   families:Record<string,{name:string}>
   withFamily(profile:RenderHand,family:string):RenderHand
   baseForm(family:string|undefined,char:string):number
@@ -25,9 +26,10 @@ interface Engine {
 declare global {
   interface Window {
     PocherkPen:Engine
+    PocherkSymbolExamples:Record<string,string>
     PocherkProfile:{read(defaults?:Partial<Hand>):Hand}
-    PocherkVariation:{random(seed:number,index:number,channel:number):number}
-    PocherkStrokes:{compile(letters:Notebook['letters']):Record<string,Glyph>}
+    PocherkVariation:{random(seed:number,index:number,channel:number):number;subpaths(path:string):string[]}
+    PocherkStrokes:{compile(letters:Notebook['letters']):Record<string,Glyph>;path(line:Notebook['letters'][string][number]):string}
   }
 }
 export const engine = window.PocherkPen

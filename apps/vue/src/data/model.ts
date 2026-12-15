@@ -1,4 +1,5 @@
 import type {ExcalidrawElement} from '@excalidraw/excalidraw/element/types'
+import type {ImageRecipe} from './image-recipe'
 
 export type Theme = 'apricot' | 'tide'
 export type Mode = 'write' | 'scan' | 'plot'
@@ -32,7 +33,7 @@ export type SketchMark = {transform:string} & (
 )
 export type SketchContent = {elements:readonly ExcalidrawElement[]; width:number; height:number; marks:SketchMark[]}
 export type PenPoint = [number,number]
-export type TracedDrawing = {source:'image';originalId?:string;width:number;height:number;strokes:PenPoint[][]}
+export type TracedDrawing = {source:'image';originalId?:string;recipe?:ImageRecipe;width:number;height:number;strokes:PenPoint[][]}
 export type Drawing = SketchContent | TracedDrawing
 export type SketchBlock = Placement & {kind:'sketch'; drawing:Drawing}
 export type DocumentBlock = MathBlock | DiagramBlock | SketchBlock
@@ -50,7 +51,7 @@ export interface LetterDocument {
   cellGrid?:CellGrid
   notebookProfileId?:string
   ruledStep?:number
-  ruling: Ruling; ink: 'blue' | 'dark' | 'marker'; strength: number; scanSeed: number
+  ruling: Ruling; ink: 'blue' | 'dark' | 'marker'; strength: number; scanSeed: number; scanInk?:boolean
   blocks: DocumentBlock[]
   alignments?:Alignment[]
   margins?:PaperMargins
@@ -60,6 +61,7 @@ export interface LetterDocument {
 export type NotebookPaper=Pick<LetterDocument,'orientation'|'notebookSize'|'notebookLayout'|'frame'|'ruling'|'cellGrid'|'ruledStep'|'spread'|'margins'|'bedPlacement'|'redMarginMm'|'printOffsets'>
 export interface NotebookProfile {id:string;name:string;paper:NotebookPaper}
 export interface Hand {
+  width?:number; rhythm?:number; flourish?:number
   slant: number; joins: number; roughness: number; spacing: number; size: number; seed: number
   forms: Record<string, number[] | null>; locked: string[]; family?: string
   review?: {status: string; preference?: string; refinements?: number}
@@ -67,7 +69,7 @@ export interface Hand {
 export interface Notebook {text: string; letters: Record<string, [number,number][][]>}
 export interface Records {
   document: LetterDocument
-  handwriting: {hand: Hand; notebook: Notebook; libraryOnly?:string[]; passages: Record<'ru'|'en',number>}
+  handwriting: {hand: Hand; notebook: Notebook; libraryOnly?:string[]; savedId?:string; passages: Record<'ru'|'en',number>}
   user: {name: string; theme: Theme; onboarded: boolean; bed?:BedProfile; notebooks?:NotebookProfile[]}
 }
 export interface SavedHand {
@@ -83,6 +85,16 @@ export interface Library {
   hands:SavedHand
   documents:DocumentCopy
   prints:PrintCopy
+}
+// Only normalize detached, editable records. Keep print snapshots intact.
+export function migrateHandwriting(value:Records['handwriting']){
+  if(value?.hand)Reflect.deleteProperty(value.hand,'joinVersion')
+}
+export function migrateLibraryEntries(entries:readonly (SavedHand|DocumentCopy)[]){
+  for(const entry of entries){
+    if('handwriting' in entry)migrateHandwriting(entry.handwriting)
+    else migrateHandwriting(entry.records.handwriting)
+  }
 }
 export const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 export const defaultText = 'Маша, привет!\n\nСегодня мы вышли к реке раньше обычного. На том берегу ещё лежал туман, а у моста уже было солнце.\n\nЯ взял с собой тетрадь в клетку. Вечером покажу тебе рисунок.\n\nДо встречи!\nМиша'

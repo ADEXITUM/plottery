@@ -245,6 +245,8 @@ export function traceImage(image:GrayImage,{threshold,clean,shade=false,simplify
     let kept=0
     vertices=0
     for(const item of candidates) {
+      if(item.protected&&(kept===maxStrokes||vertices+item.line.length>maxVertices))
+        throw Error('В рамках подписей слишком много линий. Уменьшите рамки или уберите лишний фон.')
       if(kept===maxStrokes)break
       if(vertices+item.line.length>maxVertices)continue
       candidates[kept++]=item;vertices+=item.line.length

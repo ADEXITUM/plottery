@@ -1,11 +1,13 @@
 import {traceImage,type GrayImage,type TraceOptions} from './trace.ts'
 import {preparePhoto,silhouette,type ImageMode,type ImageRegion,type CropRect} from './photo.ts'
 import type {PenPoint} from '../../data/model'
+import {imageScale,type FigureSpace} from '../../rendering/figure-size.ts'
 import {traceLabels,crossesBox,type LabelRegion} from './labels.ts'
 import {groupStrokes,joinNearby,routeImageStrokes,strokeLength} from '../../rendering/image-strokes.ts'
 
 export type RouteMode='nearby'|'groups'|'single'
 export interface TraceRequest {
+  space?:FigureSpace
   image:GrayImage
   options:TraceOptions
   region:ImageRegion
@@ -49,7 +51,7 @@ export function tracePhoto(request:TraceRequest){
   }
   const hatches=result.hatchCount?drawing.strokes.slice(-result.hatchCount):[]
   const outlines=routeImageStrokes(drawing.strokes.slice(0,drawing.strokes.length-result.hatchCount))
-  const nominalScale=Math.min(.36,115/drawing.width,68/drawing.height)
+  const nominalScale=request.space?imageScale(drawing,request.space):Math.min(.36,115/drawing.width,68/drawing.height)
   const kept=request.fast?outlines.filter(line=>protect(line)||strokeLength(line)*nominalScale>=.8):outlines
   const printable=kept.length?kept:outlines
   if(printable.length<outlines.length)result.omitted=(result.omitted??0)+outlines.length-printable.length

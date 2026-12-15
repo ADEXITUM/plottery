@@ -7,6 +7,7 @@ import {ascender,lineMetrics} from './margins'
 import {mathDrawing} from './math-blocks'
 import {diagramDrawing} from './diagram'
 import {sketchDrawing} from './sketch'
+import {figureSpace,fitFigure,type FigureSpace} from './figure-size'
 import {element,type BlockDrawing} from './block-drawing'
 
 const clamp=(v:number,min:number,max:number)=>Math.max(min,Math.min(max,v))
@@ -14,6 +15,7 @@ type Figure=ObjectBox & {block:DocumentBlock;drawing:BlockDrawing;zoom:number}
 export interface WritingLine {page:number;index:number;paragraph:number;y:number;rise:number;fall:number;offsets:number[];xs:number[]}
 export interface PlacementSite {after:number|null;row:number}
 export interface DocumentPages extends Pages {
+  imageSpace:(id:string,after:number|null)=>FigureSpace
   firstMissing?:{start:number;end:number}
   paper:(index:number)=>PagePaper
   issues:string[];pageOf:(id:string)=>number;blockRow:(page:number,id:string)=>number|undefined
@@ -40,14 +42,13 @@ function sourceOffsets(raw:string,chars:string[]) {
 }
 
 function prepare(block:DocumentBlock,hand:RenderHand,w:number,h:number,margins:PaperMargins):Figure {
-  const floating=block.mode && block.mode!=='flow', maxW=floating?w-4:w-margins.left-margins.right, maxH=floating?h-4:h-margins.top-margins.bottom
+  const floating=!!block.mode && block.mode!=='flow'
+  const {maxW,maxH}=figureSpace(w,h,margins,floating)
   const drawing=block.kind==='diagram'?diagramDrawing(block,hand,120):
     block.kind==='sketch'?sketchDrawing(block.drawing,hand,maxW):mathDrawing(block,hand,maxW)
-  const aspect=drawing.width/drawing.height
-  const width=clamp(block.width??(block.height===undefined?drawing.width:clamp(block.height,4,maxH)*aspect),8,maxW)
-  const height=clamp(block.height??width/aspect,4,maxH)
+  const {width,height,zoom}=fitFigure(drawing,{maxW,maxH,width:block.width,height:block.height})
   const p=block.position
-  return {block,drawing,width,height,zoom:Math.min(width/drawing.width,height/drawing.height),
+  return {block,drawing,width,height,zoom,
     page:floating?Math.max(0,Math.trunc(p?.page??0)):0,x:floating?clamp(p?.x??margins.left,2,w-width-2):margins.left,y:floating?clamp(p?.y??margins.top+ascender,2,h-height-2):0}
 }
 function paintFigure(f:Figure,interactive:boolean) {
@@ -178,6 +179,12 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
   sheet(page).sites.push({after:null,row:Math.min((layout.bottom-layout.baseline)/pitch,(top-layout.baseline)/pitch+.6)})
   const missing=pen.absent.length?pen.chars.indexOf(pen.absent[0]):-1
   return {
+    imageSpace(id,after){
+      const figure=boxes.get(id),block=figure?.block
+      const index=figure?.page??sheets.findIndex(s=>s.sites.some(site=>site.after===after))
+      const {w,h,margins}=measurements[Math.max(0,index)%2]
+      return {...figureSpace(w,h,margins,!!block?.mode&&block.mode!=='flow'),width:block?.width,height:block?.height}
+    },
     firstMissing:missing<0?undefined:{start:offsets[missing],end:offsets[missing+1]},
     count:sheets.length,absent:pen.absent,issues,writing,pageLines:i=>sheets[i].lines,paper:i=>paperAt?.(i)??doc,
     box:id=>{const f=boxes.get(id);return f&&{x:f.x,y:f.y,page:f.page,width:f.width,height:f.height}},pageOf:id=>boxes.get(id)?.page??-1,
@@ -185,7 +192,7 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
     sites:i=>sheets[i].sites,
     text:i=>sheets[i].runs.map(run=>'line' in run?doc.text.slice(offsets[run.segment.first],offsets[run.segment.next]):'\n'+run.drawing.description+'\n').join('')+
       sheets[i].figures.map(f=>'\n'+f.drawing.description).join(''),
-    flow(i,interactive=false) {
+    flow(i,interactive=false,styleLine) {
       const {scale,bottom,margins}=measurements[i%2],grid=pageGrid(paperAt?.(i)??doc)
       const flow=element('g',{fill:'none','stroke-linecap':'round','stroke-linejoin':'round'})
       const current=sheets[i]
@@ -198,6 +205,7 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
           if(grid && (above<3*grid.height||below<2*grid.height))
             run.scaleY??=edgeRowScale(g,scale,above,below)
           const sy=run.scaleY??scale
+          styleLine?.(g,run.segment.first)
           g.setAttribute('transform','translate('+(run.line.xs[0]-14*scale)+' '+(run.line.y-54*sy)+') scale('+scale+' '+sy+')')
           flow.append(g)
         } else flow.append(paintFigure(run,interactive))

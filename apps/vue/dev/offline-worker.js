@@ -26,20 +26,65 @@ async function install(){
   }
 }
 
-// Do not skip waiting. A live tab may still need its version of Go or a lazy chunk.
-self.addEventListener('install',event=>event.waitUntil(install()))
-self.addEventListener('activate',event=>event.waitUntil((async()=>{
-  const keys=await caches.keys()
-  await Promise.all(keys.filter(k=>k.startsWith(prefix)&&k!==current).map(k=>caches.delete(k)))
+// A new navigation gets the newest complete bundle. Existing windows continue
+// reading their own bundle, including lazy imports, until they navigate.
+const registry='plottery-clients:'+scope
+const record=new URL('__versions__',scope).href
+let routes
+async function readRoutes(){
+  const stored=await (await caches.open(registry)).match(record)
+  return stored?stored.json():{clients:{}}
+}
+async function activate(){
+  const previous=await readRoutes()
+  const names=(await caches.keys()).filter(name=>name.startsWith(prefix)&&name!==current)
+  // Releases predating the registry left one active cache.
+  const prior=previous.active??names.at(-1)
+  const clients=await self.clients.matchAll({type:'all',includeUncontrolled:true})
+  const pins={}
+  for(const client of clients){
+    if(!client.url.startsWith(scope))continue
+    const name=previous.clients[client.id]??prior
+    if(name&&names.includes(name))pins[client.id]=name
+  }
+  const state={active:current,clients:pins}
+  await (await caches.open(registry)).put(record,Response.json(state))
+  routes=Promise.resolve(state)
   await self.clients.claim()
-})()))
+  const retained=new Set(Object.values(pins))
+  await Promise.all(names.filter(name=>!retained.has(name)).map(name=>caches.delete(name)))
+}
+async function bundle(id){
+  const state=await (routes??=readRoutes())
+  return state.clients[id]??current
+}
+self.addEventListener('install',event=>event.waitUntil(install().then(()=>self.skipWaiting())))
+self.addEventListener('activate',event=>event.waitUntil(activate()))
+self.addEventListener('message',event=>{
+  if(event.data!=='plottery-version'||!event.source)return
+  event.waitUntil(bundle(event.source.id).then(name=>{
+    event.source.postMessage({kind:'plottery-version',update:name!==current})
+  }))
+})
 self.addEventListener('fetch',event=>{
   const request=event.request
-  if(request.method!=='GET')return
+  if(request.method!=='GET'||!request.url.startsWith(scope))return
   const url=new URL(request.url)
   url.search=''
   const asset=url.href===scope?index:url.href
-  if(!assets.has(asset))return
-  event.respondWith(caches.open(current).then(async cache=>
-    await cache.match(asset)??fetch(request)))
+  event.respondWith((async()=>{
+    const name=request.mode==='navigate'?current:await bundle(event.clientId)
+    const hit=await caches.match(asset,{cacheName:name})
+    if(hit)return hit
+    // Dedicated workers can have their own client ID. A content-hashed WASM
+    // or module belonging to their parent can still live in a retained cache.
+    if(!assets.has(asset)&&asset.startsWith(scope+'assets/')){
+      const state=await routes
+      for(const old of new Set(Object.values(state?.clients??{}))){
+        const response=await caches.match(asset,{cacheName:old})
+        if(response)return response
+      }
+    }
+    return fetch(request)
+  })())
 })

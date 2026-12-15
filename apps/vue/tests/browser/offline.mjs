@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
+import {createHash} from 'node:crypto'
 import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {extname} from 'node:path'
 const {chromium}=createRequire(import.meta.url)('playwright-core')
 const root=new URL('../../dist/',import.meta.url)
 let revision=0
+const index=await readFile(new URL('index.html',root),'utf8')
+const license=await readFile(new URL('assets/go-license.txt',root),'utf8')
+const html=n=>index.replace('<html ','<html data-release="'+n+'" ')
+const sha=value=>createHash('sha256').update(value).digest('hex')
 const host=createServer(async(req,res)=>{
   try{
     const file=new URL(req.url==='/'?'index.html':req.url.slice(1),root)
@@ -13,7 +18,12 @@ const host=createServer(async(req,res)=>{
     const mime={'.js':'text/javascript','.html':'text/html','.wasm':'application/wasm','.css':'text/css','.woff2':'font/woff2'}
     const data=await readFile(file)
     res.setHeader('Content-Type',mime[extname(file.pathname)]??'application/octet-stream')
-    res.end(req.url==='/sw.js'&&revision?data.toString().replace(/const version="[^"]+"/,'const version="update"'):data)
+    if(revision&&req.url==='/sw.js'){
+      res.end(data.toString().replace(/const version="[^"]+"/,'const version="release'+revision+'"')
+        .replace(sha(index),sha(html(revision))).replace(sha(license),sha('license-'+revision)))
+    }else if(revision&&req.url==='/index.html')res.end(html(revision))
+    else if(revision&&req.url==='/assets/go-license.txt')res.end(revision===3?'incomplete':'license-'+revision)
+    else res.end(data)
   }catch{res.writeHead(404).end()}
 })
 await new Promise(resolve=>host.listen(0,'127.0.0.1',resolve))
@@ -54,7 +64,15 @@ try{
   await context.setOffline(false)
   revision++
   await page.evaluate(async()=>{await (await navigator.serviceWorker.ready).update()})
-  await page.waitForFunction(async()=>!!(await navigator.serviceWorker.ready).waiting)
+  await page.locator('.studio-update').waitFor({state:'attached'})
+  assert.equal(await page.locator('.studio-update button').count(),0)
+  const loadAsset=p=>p.evaluate(()=>fetch('./assets/go-license.txt').then(r=>r.text()))
+  assert.equal(await loadAsset(page),license)
+  const next=await context.newPage()
+  await next.goto(origin)
+  assert.equal(await next.locator('html').getAttribute('data-release'),'1')
+  assert.equal(await loadAsset(next),'license-1')
+  await next.close()
   await page.getByText('На паузе · ручка поднята').waitFor()
   await context.setOffline(true)
   await click('Продолжить')
@@ -62,8 +80,47 @@ try{
   await page.getByRole('button',{name:'Открыть копию'}).waitFor()
   await reopen()
   assert.equal(await page.locator('#phrase').inputValue(),'Заметка ОК')
-  await page.waitForFunction(async()=>(await caches.keys()).some(k=>k.endsWith(':update')))
-  console.log('Offline restart, editing, WASM SIM, waiting update during pause and offline restart after activation passed')
+  assert.equal(await page.locator('html').getAttribute('data-release'),'1')
+  await context.setOffline(false)
+  revision++
+  await click('Мои документы')
+  await page.getByText('Хранилище и перенос').click()
+  await click('Проверить обновления')
+  await page.getByRole('button',{name:'Обновить студию'}).waitFor()
+  await click('К редактору')
+  await page.locator('#phrase').focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText(' перед обновлением')
+  await page.evaluate(()=>{
+    const put=IDBObjectStore.prototype.put
+    IDBObjectStore.prototype.put=function(...args){
+      if(this.name==='documents')throw Error('quota')
+      return put.apply(this,args)
+    }
+    window.restoreWrites=()=>{IDBObjectStore.prototype.put=put}
+  })
+  await click('Обновить студию')
+  await page.locator('.studio-update').getByText(/Не удалось сохранить/).waitFor()
+  await page.evaluate(()=>window.restoreWrites())
+  assert.equal(await loadAsset(page),'license-1')
+  await context.setOffline(true)
+  await Promise.all([page.waitForEvent('load'),click('Обновить студию')])
+  await page.locator('#phrase').waitFor({state:'attached'})
+  assert.equal(await page.locator('#phrase').inputValue(),'Заметка ОК перед обновлением')
+  assert.equal(await page.locator('html').getAttribute('data-release'),'2')
+  assert.equal(await loadAsset(page),'license-2')
+  assert.equal(await page.locator('.studio-update').count(),0)
+  await context.setOffline(false)
+  revision++
+  await click('Мои документы')
+  await page.getByText('Хранилище и перенос').click()
+  await click('Проверить обновления')
+  await page.getByText('Обновление не загрузилось. Сохранена предыдущая версия.').waitFor()
+  await context.setOffline(true)
+  await page.reload()
+  assert.equal(await page.locator('html').getAttribute('data-release'),'2')
+  assert.equal(await loadAsset(page),'license-2')
+  console.log('Offline restart, live updates, pinned resources during paused SIM, storage failure and offline upgrade passed')
 }catch(e){
   console.error((await page.locator('body').innerText()).slice(-500))
   throw e

@@ -34,6 +34,7 @@ try{
     records.user.onboarded=true
     records.user.notebooks=[{id:'test',name:'Моя тетрадь',paper:{orientation:'portrait',ruling:'grid'}}]
     records.handwriting.hand.seed=123
+    records.handwriting.hand.joinVersion=1
     records.document.text='Старый слот'
     for(const [kind,id] of Object.entries({document:'current-letter',user:'local-user',handwriting:'personal-hand'})){
       const updatedAt=kind==='document'?'2020-01-01T00:00:00Z':'2022-01-01T00:00:00Z'
@@ -41,6 +42,7 @@ try{
     }
     records.document.text='Работа из библиотеки'
     records.handwriting.hand.seed=456
+    records.handwriting.hand.joinVersion=2
     entry.updatedAt='2021-01-01T00:00:00Z'
     const old=indexedDB.open('plottery-library',1)
     old.onupgradeneeded=()=>{
@@ -65,7 +67,10 @@ try{
     const slots=await readDB(page,'drafts')
     assert.equal(slots.find(r=>r.id==='personal-hand').value.hand.seed,123)
     assert.equal(slots.find(r=>r.id==='local-user').value.name,'Личный профиль')
-    assert.equal((await readDB(page,'documents')).length,1)
+    const documents=await readDB(page,'documents')
+    assert.equal(documents.length,1)
+    assert.equal(documents[0].records.handwriting.hand.joinVersion,undefined)
+    assert.equal(documents[0].records.handwriting.hand.seed,123)
   }
   console.log('Interrupted v1 upgrade, retry, independent timestamps and legacy backup passed')
   await page.evaluate(()=>{
@@ -83,6 +88,8 @@ try{
     if(!await page.getByRole('button',{name:'Контуры по фото или рисунку'}).isVisible())await click('Вставки')
     await click('Контуры по фото или рисунку')
     await page.getByLabel('Выбрать файл рисунка').setInputFiles({name:'lines.png',mimeType:'image/png',buffer:Buffer.from(png,'base64')})
+    await page.locator('.modes button[aria-description]').first().waitFor()
+    await click(i?'Плотные группы · 40%':'С подписями')
     await click('На лист')
     await page.locator('.photo-dialog').waitFor({state:'hidden'})
   }
@@ -100,12 +107,20 @@ try{
       const read=tx.objectStore('documents').getAll()
       read.onsuccess=()=>{
         const [doc]=read.result
+        doc.records.handwriting.hand.joinVersion=1
+        doc.records.handwriting.hand.forms.я=[1]
+        doc.records.handwriting.notebook.letters.я=[[[1,0],[3,-1]]]
         tx.objectStore('hands').add({id:'saved',updatedAt:doc.updatedAt,name:'Автор',author:'Я',handwriting:doc.records.handwriting})
         tx.objectStore('prints').add({...doc,id:'printed',page:1,pages:1,digest:'a'.repeat(64),simulated:true,speed:'fast'})
       }
       tx.oncomplete=()=>{db.result.close();resolve()}
     }
   }))
+  await page.reload()
+  await page.getByRole('button',{name:/^Выбрать почерк ·/}).click()
+  await page.locator('.hand-list .choices button').first().click()
+  await click('Мои документы')
+  await page.getByText('Хранилище и перенос').click()
   const [download]=await Promise.all([page.waitForEvent('download'),click('Скачать библиотеку')])
   const bytes=await readFile(await download.path())
   const load=(p,data)=>p.locator('.local-library input[type=file]').setInputFiles({name:'copy.plottery-library',mimeType:'application/octet-stream',buffer:data})
@@ -148,21 +163,54 @@ try{
   const docs=await readDB(other,'documents')
   assert.ok(docs.some(d=>d.records.document.text==='Сохранить меня'))
   assert.ok(docs.some(d=>d.records.document.blocks.length===2))
+  const images=docs.find(d=>d.records.document.blocks.length===2).records.document.blocks.map(b=>b.drawing)
+  assert.equal(images[0].originalId,images[1].originalId)
+  assert.deepEqual(images.map(i=>i.recipe.preset),['labels','groups'])
+  assert.deepEqual((await readDB(other,'originals'))[0].recipe,images[1].recipe)
+  await press('Вставки')
+  await press('Контуры по фото или рисунку')
+  await press('Из библиотеки')
+  await other.locator('.original-list button').click()
+  await other.getByRole('img',{name:'Предпросмотр штрихов'}).waitFor()
+  assert.equal(await other.locator('.modes button[aria-pressed=true]').getAttribute('aria-label'),'Плотные группы · 40%')
+  await press('Закрыть импорт')
+  await press('Текст')
   for(const key of ['prints','hands','originals'])assert.equal((await readDB(other,key)).length,1)
   const slots=await readDB(other,'drafts')
+  const migrated=slots.find(x=>x.id==='personal-hand').value
+  assert.equal(migrated.hand.joinVersion,undefined)
+  assert.deepEqual(migrated.hand.forms.я,[1])
+  assert.deepEqual(migrated.notebook.letters.я,[[[1,0],[3,-1]]])
+  assert.equal((await readDB(other,'hands'))[0].handwriting.hand.joinVersion,undefined)
+  const [printed]=await readDB(other,'prints')
+  assert.equal(printed.records.handwriting.hand.joinVersion,1)
+  assert.equal(printed.digest,'a'.repeat(64))
   assert.equal(slots.find(x=>x.id==='local-user').value.name,'Личный профиль')
   assert.equal(slots.find(x=>x.id==='personal-hand').value.hand.seed,123)
   await other.locator('#phrase').focus()
   await other.keyboard.press('Control+End')
   await other.keyboard.insertText(' изменено')
   await library()
+  await other.evaluate(()=>new Promise(resolve=>{
+    const db=indexedDB.open('plottery-library')
+    db.onsuccess=()=>{
+      const tx=db.result.transaction('hands','readwrite')
+      const store=tx.objectStore('hands'),read=store.get('saved')
+      read.onsuccess=()=>store.put({...read.result,name:'Локальный почерк'})
+      tx.oncomplete=()=>{db.result.close();resolve()}
+    }
+  }))
   await load(other,bytes)
-  await other.getByText(/Конфликтов — 1/).waitFor()
+  await other.getByText(/Конфликтов — 2/).waitFor()
   await Promise.all([other.waitForEvent('load'),press('Восстановить библиотеку')])
   await other.locator('#phrase').waitFor({state:'attached'})
   const copies=await readDB(other,'documents')
   assert.equal(copies.length,before+2)
   assert.ok(copies.some(d=>d.records.document.text.endsWith('изменено')))
+  const imported=(await readDB(other,'hands')).find(item=>item.name==='Автор')
+  assert.notEqual(imported.id,'saved')
+  assert.equal((await readDB(other,'drafts')).find(x=>x.id==='personal-hand').value.savedId,imported.id)
+  assert.equal(copies.find(d=>d.records.document.text==='Работа из библиотеки').records.handwriting.savedId,imported.id)
   console.log('Archive integrity, preview, rollback, profile transfer and collision handling passed')
   assert.deepEqual(errors,[])
 }catch(e){

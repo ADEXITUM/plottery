@@ -7,7 +7,7 @@
   function read(empty = {}) {
     const profile = {...defaults, forms:{}, locked:[]};
     try {
-      const saved = JSON.parse((window.frameElement?.plotteryStorage ?? localStorage).getItem(key));
+      const saved = JSON.parse(localStorage.getItem(key));
       if (!saved || typeof saved !== 'object') return {...profile, ...empty};
       for (const name of dimensions) {
         const value = saved[name], [low,high] = ranges[name];
@@ -16,6 +16,11 @@
       const {families,library} = window.PocherkPen;
       if (Object.hasOwn(families,saved.family)) profile.family = saved.family;
       profile.locked = dimensions.filter(k=>Array.isArray(saved.locked) ? saved.locked.includes(k) : profile[k]!==defaults[k]);
+      for (const [name,[low,high]] of Object.entries({width:[80,120],rhythm:[0,100],flourish:[0,100]})) {
+        if (!Number.isFinite(saved[name]) || saved[name]<low || saved[name]>high) continue;
+        profile[name]=saved[name];
+        if (Array.isArray(saved.locked) && saved.locked.includes(name)) profile.locked.push(name);
+      }
       if (saved.review && ['confirmed','draft'].includes(saved.review.status)) profile.review = saved.review;
       if (Number.isInteger(saved.seed) && saved.seed>=0 && saved.seed<=4294967295) profile.seed = saved.seed;
       for (const [c,options] of Object.entries(library)) {

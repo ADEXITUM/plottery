@@ -1,7 +1,7 @@
 ﻿<script setup lang="ts">
 import {computed,nextTick,onMounted,ref,watch} from 'vue'
 import {useStudio} from '../data/store'
-import {engine} from '../handwriting/engine'
+import {engine,savedRenderHand} from '../handwriting/engine'
 import Icon from '../components/Icon.vue'
 import DocumentSample from './DocumentSample.vue'
 import LocalLibrary from './LocalLibrary.vue'
@@ -10,10 +10,9 @@ import type {DocumentCopy,Library,PrintCopy} from '../data/model'
 
 export type LibraryView=keyof Library
 const props=defineProps<{initial:LibraryView;readOnly?:boolean}>()
-const emit=defineEmits<{close:[];opened:[page:number];created:[];handwriting:[];workshop:[mode:'alphabet'|'notebook']}>()
+const emit=defineEmits<{close:[];opened:[page:number];created:[];handwriting:[];edit:[target?:Library['hands']]}>()
 const store=useStudio()
 const heading=ref<HTMLElement>(),view=ref(props.initial),query=ref(''),busy=ref(false),message=ref(''),error=ref(''),removeId=ref('')
-const name=ref(''),author=ref(store.state.user.name),showName=ref(false)
 const date=new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'medium'})
 const title=(item:DocumentCopy)=>item.records.document.title.trim()||'Без названия'
 const handLabel=(key?:string)=>engine.families[key??'round']?.name??'Пользовательский'
@@ -27,10 +26,10 @@ const hands=computed(()=>order(store.library.hands).filter(item=>matches(item.na
 const documents=computed(()=>order(store.library.documents).filter(item=>matches(title(item)+' '+item.records.document.text)))
 const prints=computed(()=>order(store.library.prints).filter(item=>matches(title(item))))
 const empty=computed(()=>!{hands:hands.value,documents:documents.value,prints:prints.value}[view.value].length)
-const emptyText={hands:'Сохраните текущий почерк под именем, чтобы вернуться к нему позже.',documents:'Создайте документ, и он появится здесь.',prints:'Здесь появятся страницы после завершения печати и парковки.'}
+const emptyText={hands:'Здесь появятся почерки, которые вы сохраните при подборе.',documents:'Создайте документ, и он появится здесь.',prints:'Здесь появятся страницы после завершения печати и парковки.'}
 const sample=computed(()=>{
   const hand={...store.state.handwriting.hand,personalForms:store.activeDrawings}
-  const {page}=engine.render('Маша, привет!\nСегодня мы вышли к реке.',hand)
+  const {page}=engine.render('Письмо издалека\nHello, June! 12.05',hand)
   page.setAttribute('aria-hidden','true')
   return page.outerHTML
 })
@@ -49,21 +48,13 @@ async function run(work:()=>Promise<void>,failure:string) {
   try{await work()}catch{error.value=failure}
   finally{busy.value=false}
 }
-async function startSave(){
-  showName.value=true
-  await nextTick()
-  document.getElementById('library-hand-name')?.focus()
-}
-function saveHand(){
-  if(!name.value.trim())return
-  void run(async()=>{
-    await store.saveHand(name.value,author.value)
-    showName.value=false;name.value='';query.value='';message.value='Почерк сохранён.'
-  },'Не удалось сохранить почерк.')
+function thumbnail(item:Library['hands']){
+  const page=engine.render('Мой почерк · Abc 123',savedRenderHand(item.handwriting)).page
+  return page.outerHTML
 }
 function useHand(item:Library['hands']){
   if(props.readOnly)return
-  store.activateHand(item.handwriting);message.value=`Применён почерк «${item.name}».`
+  store.activateHand({...item.handwriting,savedId:item.id});message.value=`Применён почерк «${item.name}».`
 }
 function create(){
   void run(async()=>{await store.newDocument();emit('created')},'Не удалось создать документ.')
@@ -86,14 +77,14 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
 </script>
 
 <template>
-  <main class="collection" :aria-labelledby="view==='hands'?'hands-title':'documents-title'">
+  <main class="collection" :class="{'hand-library':view==='hands'}" :aria-labelledby="view==='hands'?'hands-title':'documents-title'">
     <div class="collection-heading">
       <header>
         <button class="text-back" :disabled="busy" @click="emit('close')"><Icon name="back"/>К редактору</button>
         <h1 v-if="view==='hands'" id="hands-title" ref="heading" tabindex="-1">Мой почерк</h1>
         <h1 v-else id="documents-title" ref="heading" tabindex="-1">Мои документы</h1>
       </header>
-      <button v-if="view==='hands'" class="primary" :disabled="readOnly" @click="emit('handwriting')">Подобрать почерк</button>
+      <button v-if="view==='hands'" class="primary" :disabled="readOnly" @click="emit('handwriting')">Подобрать новый почерк</button>
       <div v-else class="collection-actions">
         <DocumentFiles v-if="view==='documents'" backup-only/>
         <DocumentFiles :disabled="busy" @opened="emit('opened',0)"/>
@@ -104,13 +95,12 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
     <template v-if="view==='hands'">
       <section class="active-hand" aria-labelledby="active-hand-title">
         <div class="hand-summary">
-          <p class="meta">Текущий почерк</p>
+          <p class="meta">{{store.activeSavedHand?'В документе · сохранён':'В документе'}}</p>
           <h2 id="active-hand-title">{{handName}}</h2>
           <p v-if="store.activeSavedHand?.author" class="meta">{{store.activeSavedHand.author}}</p>
-          <p class="meta">Свои начертания · {{Object.keys(store.state.handwriting.hand.forms).filter(c=>store.state.handwriting.hand.forms[c]?.length).length}}<template v-if="Object.keys(store.state.handwriting.notebook.letters).length"> · Ручные штрихи: {{Object.keys(store.state.handwriting.notebook.letters).length}}</template></p>
+          <p class="meta">Наклон {{store.state.handwriting.hand.slant}}° · Связность {{store.state.handwriting.hand.joins}}%</p>
           <div class="collection-actions">
-            <button class="quiet" :disabled="busy||readOnly" @click="emit('workshop','alphabet')">Буквы и параметры</button>
-            <button class="quiet" :disabled="busy||readOnly" @click="emit('workshop','notebook')">Свои штрихи</button>
+            <button class="quiet" :disabled="busy||readOnly" @click="emit('edit',store.activeSavedHand)">Настроить почерк</button>
           </div>
         </div>
         <div class="hand-sheet" aria-hidden="true" v-html="sample"></div>
@@ -119,14 +109,8 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
         <h2>Сохранённые почерки</h2>
         <div class="collection-actions">
           <input v-if="store.library.hands.length" v-model="query" type="search" aria-label="Поиск по почеркам" placeholder="Поиск по почеркам">
-          <button class="quiet" :disabled="busy||showName" @click="startSave">Сохранить текущий</button>
         </div>
       </section>
-      <form v-if="showName" class="name-form" @submit.prevent="saveHand">
-        <label>Название<input id="library-hand-name" v-model="name" required maxlength="60" placeholder="Для конспектов"></label>
-        <label>Автор<input v-model="author" maxlength="60" placeholder="Имя, если нужно"></label>
-        <div class="collection-actions"><button class="quiet" type="button" :disabled="busy" @click="showName=false">Отмена</button><button class="primary" :disabled="busy||!name.trim()">Сохранить</button></div>
-      </form>
     </template>
     <template v-else>
       <LocalLibrary v-if="view==='documents'"/>
@@ -138,7 +122,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
         <input v-model="query" type="search" aria-label="Поиск по документам" placeholder="Поиск по документам">
       </div>
     </template>
-    <p v-if="view==='prints'&&!empty" class="meta">«Открыть копию» создаст отдельный документ и откроет нужную страницу. Печать запускается вручную.</p>
+    <p v-if="view==='prints'&&!empty" class="meta">«Открыть копию» создаст отдельный документ. В старых работах могли измениться переносы. Перед печатью проверьте страницу.</p>
     <p v-if="message" class="meta" role="status">{{message}}</p>
     <p v-if="error||store.documentSaveError||store.saveError" class="warning" role="alert">{{error||store.documentSaveError||store.saveError}}</p>
     <div v-if="empty" class="collection-empty">
@@ -154,12 +138,14 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
     </div>
 
     <Transition name="collection-change" mode="out-in">
-      <ul :key="view" class="collection-entries" :class="{tiles:view==='documents'}">
-        <li v-for="item in view==='hands'?hands:[]" :key="item.id" class="entry">
+      <ul :key="view" class="collection-entries" :class="{tiles:view==='documents','hand-cards':view==='hands'}">
+        <li v-for="item in view==='hands'?hands:[]" :key="item.id" class="hand-card" :class="{chosen:store.activeSavedHand?.id===item.id}">
+          <div class="hand-swatch" v-html="thumbnail(item)" aria-hidden="true"></div>
           <div class="entry-text"><strong>{{item.name}}</strong><small>{{[item.author,handLabel(item.handwriting.hand.family)].filter(Boolean).join(' · ')}}</small></div>
           <div class="collection-actions">
             <button class="quiet" :disabled="busy||readOnly||store.activeSavedHand?.id===item.id" @click="useHand(item)">{{store.activeSavedHand?.id===item.id?'Выбран':'Применить'}}</button>
-            <button v-if="removeId!==item.id" class="danger-btn" :disabled="busy" @click="removeId=item.id"><Icon name="trash"/>Удалить…</button>
+            <button class="quiet" :disabled="busy||readOnly" @click="emit('edit',item)">Изменить</button>
+            <button v-if="removeId!==item.id" class="danger-btn remove-hand" :aria-label="'Удалить почерк · '+item.name" :disabled="busy||readOnly" @click="removeId=item.id"><Icon name="trash"/></button>
             <template v-else><button class="quiet" :disabled="busy" @click="removeId=''">Отмена</button><button class="danger-btn" :disabled="busy" @click="remove(item.id)"><Icon name="trash"/>Удалить {{item.name}}</button></template>
           </div>
         </li>
@@ -193,20 +179,31 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
 .text-back:hover {color:var(--accent)}
 .text-back .icon {width:.9rem;height:.9rem}
 .active-hand {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:19px;align-items:center;border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:clamp(16px,4vw,28px);margin-bottom:26px}
-.hand-summary {display:grid;gap:7px}
+.collection.hand-library{max-width:880px}
+.hand-library .collection-tools h2{font-size:1.08rem}
+.hand-summary {display:grid;gap:7px;min-width:0;overflow-wrap:anywhere}
+.hand-library .collection-actions{max-width:100%}
+.hand-library .hand-cards{grid-template-columns:repeat(auto-fill,minmax(min(258px,100%),1fr));gap:16px}
+.hand-card{display:flex;flex-direction:column;gap:14px;border-radius:14px;padding:14px;min-width:0;background:var(--surface);border:1px solid var(--line)}
+.hand-card.chosen{border-color:var(--accent)}
+.hand-card .collection-actions{margin-top:auto;gap:6px}
+.hand-card .quiet{font-size:.84rem;padding-inline:10px}
+.hand-card .remove-hand{margin-left:auto;color:var(--muted);padding:7px}
+.hand-card .remove-hand:hover{color:var(--danger)}
+.hand-swatch,.hand-library .hand-sheet{min-width:0;background:repeating-linear-gradient(#fbfcff 0 23px,#e1e9fa 23px 24px);border-radius:9px}
+.hand-swatch :deep(svg){width:100%;height:84px;display:block;padding:0 10px}
+.hand-library .collection-empty{padding:22px 14px}
 .hand-summary h2 {font-size:1.4rem;overflow-wrap:anywhere}
 .hand-summary .collection-actions {margin-top:7px}
 .hand-sheet {border-radius:11px;padding:4px 10px;background:#fbfcfa;min-height:108px;display:grid;place-items:center}
 .hand-sheet :deep(svg) {display:block;width:100%;max-width:410px;height:auto}
 .collection-actions,.collection-tools,.document-tools,.collection-tabs,.entry {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .collection-tools,.document-tools,.entry {justify-content:space-between}
-.collection-tools,.document-tools,.name-form,.collection>p {margin-bottom:16px}
+.collection-tools,.document-tools,.collection>p {margin-bottom:16px}
 .document-tools {border-bottom:1px solid var(--line);padding-bottom:8px}
 .collection-tabs button {min-height:42px;padding:6px 11px;border-bottom:2px solid transparent;color:var(--muted);font-weight:600}
 .collection-tabs [aria-pressed=true] {border-color:var(--accent);color:var(--accent)}
 .collection input {padding:8px 12px;min-height:41px;max-width:100%}
-.name-form {display:flex;gap:10px;align-items:end;flex-wrap:wrap;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
-.name-form label {display:grid;gap:4px;flex:1 1 140px;font-size:.86rem}
 .collection-empty {display:grid;justify-items:center;gap:10px;color:var(--muted);padding:36px 18px;background:var(--surface);border:1px dashed var(--line);border-radius:14px;text-align:center}
 .collection-empty .icon {width:32px;height:32px;color:var(--accent)}
 .print-kind {padding:4px 9px;border-radius:6px;font-size:.82rem;color:var(--accent);background:var(--tint);font-weight:600}

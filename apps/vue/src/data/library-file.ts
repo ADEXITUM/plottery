@@ -1,14 +1,14 @@
 import {typeset} from '../rendering/pages'
 import {savedRenderHand} from '../handwriting/engine'
 import {validateRecords} from './document-file'
-import {type Library,type Records} from './model'
+import {migrateHandwriting,migrateLibraryEntries,type Library,type Records} from './model'
 import {collections,transaction,writeDrafts} from './repository'
 import {originalId,type Original} from './originals'
 
 type Entries={[K in keyof Library]:Library[K][]}
 interface Index extends Entries {
   current:Records
-  originals:{id:string;name:string;size:number;type:string}[]
+  originals:(Omit<Original,'blob'>&{size:number;type:string})[]
 }
 const magic='PLOTTERY-LIBRARY/1'
 const invalid=()=>Error('Архив повреждён или создан в другой версии Plottery.')
@@ -23,6 +23,8 @@ async function readLibrary(){
       request.onsuccess=()=>{entries[kind]=request.result}
     }
   })
+  migrateLibraryEntries(entries.hands)
+  migrateLibraryEntries(entries.documents)
   return entries
 }
 
@@ -30,7 +32,7 @@ async function readLibrary(){
 // base64 expansion or executable paths in the archive.
 export async function libraryFile(current:Records){
   const {originals,...entries}=await readLibrary()
-  const index:Index={current,...entries,originals:originals.map(({id,name,blob})=>({id,name,type:blob.type,size:blob.size}))}
+  const index:Index={current,...entries,originals:originals.map(({id,name,blob,recipe})=>({id,name,recipe,type:blob.type,size:blob.size}))}
   const body=new Blob([JSON.stringify(index)])
   const header=[magic,body.size,await originalId(body),''].join('\n')
   return new Blob([header,body,...originals.map(o=>o.blob)],{type:'application/octet-stream'})
@@ -48,6 +50,7 @@ async function decode(file:Blob){
     return value
   })
   index.current=validateRecords(index.current)
+  migrateHandwriting(index.current.handwriting)
   typeset(index.current.document,savedRenderHand(index.current.handwriting),index.current.user.bed)
   for(const kind of [...collections,'originals'] as const){
     if(!Array.isArray(index[kind]))throw invalid()
@@ -66,16 +69,18 @@ async function decode(file:Blob){
     if(typeof item.updatedAt!=='string'||!Number.isFinite(Date.parse(item.updatedAt))||typeof item.name!=='string'||typeof item.author!=='string')throw invalid()
     validateRecords({...index.current,handwriting:item.handwriting})
   }
+  migrateLibraryEntries(index.hands)
+  migrateLibraryEntries(index.documents)
   for(const item of index.prints){
     if(!Number.isSafeInteger(item.page)||!Number.isSafeInteger(item.pages)||item.page<1||item.page>item.pages||
       typeof item.simulated!=='boolean'||(item.incomplete!==undefined&&typeof item.incomplete!=='boolean')||!/^([0-9a-f]{64})$/.test(item.digest))throw invalid()
   }
   const originals:Original[]=[]
-  for(const {id,name,size,type} of index.originals){
+  for(const {id,name,size,type,recipe} of index.originals){
     if(typeof name!=='string'||typeof type!=='string'||!Number.isSafeInteger(size)||size<1||offset+size>file.size)throw invalid()
     const blob=file.slice(offset,offset+size,type)
     if(await originalId(blob)!==id)throw invalid()
-    originals.push({id,name,blob})
+    originals.push({id,name,blob,recipe})
     offset+=size
   }
   if(offset!==file.size)throw invalid()
@@ -105,6 +110,11 @@ export async function previewLibrary(file:Blob,local:Records){
   }
   remapPaper(index.current)
   const documents=new Map<string,string>()
+  const handIds=new Map<string,string>()
+  function remapHand(records:Records){
+    const id=records.handwriting.savedId
+    if(id&&handIds.has(id))records.handwriting.savedId=handIds.get(id)
+  }
   function merge<K extends keyof Library>(kind:K,entries:Library[K][]){
     const saved=new Map(existing[kind].map(entry=>[entry.id,entry]))
     for(const entry of entries){
@@ -115,9 +125,11 @@ export async function previewLibrary(file:Blob,local:Records){
         conflicts++
         const id=crypto.randomUUID()
         if(kind==='documents')documents.set(entry.id,id)
+        if(kind==='hands')handIds.set(entry.id,id)
         entry.id=id
       }
       if('records' in entry){
+        remapHand(entry.records)
         const doc=entry.records.document
         if(kind==='documents')doc.id=entry.id
         else if(doc.id)doc.id=documents.get(doc.id)??doc.id
@@ -125,7 +137,8 @@ export async function previewLibrary(file:Blob,local:Records){
       incoming[kind].push(entry)
     }
   }
-  merge('documents',index.documents);merge('hands',index.hands);merge('prints',index.prints)
+  merge('hands',index.hands);merge('documents',index.documents);merge('prints',index.prints)
+  remapHand(index.current)
   const doc=index.current.document
   if(doc.id)doc.id=documents.get(doc.id)??doc.id
   const ids=new Set(existing.originals.map(item=>item.id))

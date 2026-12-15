@@ -29,7 +29,7 @@ onBeforeUnmount(hide)
 
 <template>
   <template v-if="link">
-    <button type="button" class="guide" @click="popup?.showModal()">{{title}}</button>
+    <button type="button" class="guide" :aria-label="title" @click="popup?.showModal()">{{title}}</button>
     <dialog ref="popup" class="help" :aria-label="title" @cancel.stop>
       <div><strong>{{title}}</strong><button class="dismiss" aria-label="Закрыть подсказку" @click="popup?.close()">×</button></div>
       <slot/>

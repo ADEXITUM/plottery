@@ -116,10 +116,10 @@ async function run(width,{text,png}){
   }finally{await page.close()}
 }
 
-async function recovery(classic){
-  const page=await browser.newPage({viewport:{width:classic?390:1280,height:844}})
+async function recovery(oldProfile){
+  const page=await browser.newPage({viewport:{width:oldProfile?390:1280,height:844}})
   page.setDefaultTimeout(6000)
-  if(classic)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','0'))
+  if(oldProfile)await page.addInitScript(()=>localStorage.setItem('plottery.new-design','0'))
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   try{
     await page.goto(url.href)
@@ -144,7 +144,7 @@ async function recovery(classic){
         }
         return write.apply(this,args)
       }
-    },classic?'documents':'drafts')
+    },oldProfile?'documents':'drafts')
     await click('Открыть на листе')
     await page.locator('.studio-guide [role=alert]').waitFor()
     assert.equal(await input.inputValue(),source)
@@ -164,7 +164,7 @@ async function recovery(classic){
     await page.locator('.document-tile').first().waitFor()
     assert.equal(await page.locator('.document-tile').count(),2)
     assert.equal(await page.locator('.document-tile').filter({hasText:'Письмо у реки'}).count(),1)
-    console.log(classic?'Classic':'Studio','retry, missing glyph, reload and preserved sample passed')
+    console.log(oldProfile?'Previous layout preference':'Studio','retry, missing glyph, reload and preserved sample passed')
   }finally{await page.close()}
 }
 

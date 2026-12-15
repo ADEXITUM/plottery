@@ -62,5 +62,5 @@ export function usePrintSteps(tab:Ref<TableTab>,index:()=>number,turn:(n:number)
     }
   }
   onBeforeUnmount(()=>clearTimeout(releasePrint))
-  return {paperReady,printHeld,holdPrint,confirmPaper,nextPrintPage,selectedPrintStep,printStep,selectPrintStep}
+  return {deviceReady,paperReady,printHeld,holdPrint,confirmPaper,nextPrintPage,selectedPrintStep,printStep,selectPrintStep}
 }

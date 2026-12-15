@@ -42,39 +42,107 @@
     n = Math.imul(n ^ (n >>> 16),0x45d9f3b);
     return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
   }
-  function makeVariation(profile, index) {
+  // A short run shares a tempo and a baseline. Interpolate random knots by
+  // source index so painting a single line never depends on the last page.
+  function naturalVariation(profile,index,glyph,next,scale,width,amount,noise) {
+    const rhythm=Math.max(0,Math.min(100,profile.rhythm??55))/100;
+    function drift(period,channel) {
+      const pos=index/period,k=Math.floor(pos),t=pos-k;
+      const at=i=>random(profile.seed??0,i,channel)*2-1;
+      const start=at(k);
+      return start+(at(k+1)-start)*t*t*(3-2*t);
+    }
+    const tempo=drift(4,31);
+    const sx=scale*width*(1+rhythm*(.12*tempo+.07*noise(7)));
+    const sy=scale*(1+rhythm*(.1*drift(5,32)+.045*noise(4)));
+    const lean=(profile.slant??5)+rhythm*(6*drift(4,33)+2*noise(8));
+    const dy=scale*rhythm*(2.7*drift(6,34)+.55*noise(3));
+    const spacing=(profile.spacing??20)/5;
+    const gap=scale*Math.max(Math.min(spacing,.8),spacing+rhythm*(2*tempo+1.2*noise(2)));
+
+    // Deform a smooth field, never individual samples. Repeated points stay
+    // coincident, and the horizontal envelope pins the ends of a cursive form.
+    const w=glyph?.w??20;
+    const strength=amount*(2-amount);
+    const waist=2.4*strength*Math.min(1,w/18);
+    const phaseX=noise(10)*Math.PI,phaseY=noise(11)*Math.PI;
+    const lowEntry=next==='л'||next==='м'||next==='я';
+    const highEntry=next==='н'||next==='т'||next==='ш';
+    const tail=glyph?.exit ? strength*(lowEntry?3:highEntry?-2:0) : 0;
+    function bend(x,y) {
+      const u=Math.max(0,Math.min(1,x/w));
+      return [
+        x+waist*4*u*(1-u)*Math.sin(y*.22+phaseX),
+        y+strength*(1.9*Math.sin(x*.23+phaseY)+.85*Math.cos(y*.2+phaseX))+tail*u**4,
+      ];
+    }
+    return {sx,sy,lean,dy,gap,bend};
+  }
+  function makeVariation(profile, index, glyph, next) {
     const amount = (profile.roughness ?? 25) / 100;
     const seed = profile.seed ?? 0;
     const noise = channel => random(seed,index,channel)*2-1;
-    // At high roughness an occasional stroke wanders considerably farther.
-    const uneven = random(seed,index,6) < .11*amount**2;
-    const strength = amount * (uneven ? 2.1 : .75);
     const scale = (profile.size ?? 100)/100;
-    const sx = scale*(1 + strength*.15*noise(7));
-    const sy = scale*(1 + strength*.13*noise(4));
-    const lean = (profile.slant ?? 5) + strength*13*noise(8);
+    const width = Number.isFinite(profile.width)&&profile.width>=80&&profile.width<=120 ? profile.width/100 : 1;
+    const {sx,sy,lean,dy,gap,bend}=naturalVariation(profile,index,glyph,next,scale,width,amount,noise);
     const shear = -Math.tan(lean*Math.PI/180)*sy;
-    const dy = amount*2.5*Math.sin(index*.29 + (seed%37)) + strength*3.1*noise(3);
-    const gap = scale*Math.max(-1,(profile.spacing ?? 20)/5 + strength*4.8*noise(2));
-    const phaseX = noise(10)*Math.PI, phaseY = noise(11)*Math.PI;
-    const bend = (x,y) => [
-      x + strength*1.9*Math.sin(y/9+phaseX)*Math.cos(x/20+phaseY),
-      y + strength*1.6*Math.sin(x/8+phaseY)*Math.cos(y/19+phaseX),
-    ];
+    const point=([x,y])=>amount?bend(x,y).map(n=>Number(n.toFixed(2))):[x,y];
     function path(d) {
       if (!amount) return d;
-      return segments(d).map(({kind,points}) => kind+points.map(([x,y]) =>
-        bend(x,y).map(n=>Number(n.toFixed(2))).join(' ')
-      ).join(' ')).join(' ');
+      return segments(d).map(({kind,points}) => kind+points.map(p=>point(p).join(' ')).join(' ')).join(' ');
     }
-    function anchor([x,y,u,v], left, baseline) {
-      const [a,b] = bend(x,y);
-      const [c,d] = bend(x+u*.1,y+v*.1);
-      const vx = (c-a)*sx + (d-b)*shear, vy=(d-b)*sy;
-      const norm = Math.hypot(vx,vy) || 1;
+    function anchor(port, left, baseline) {
+      const [x,y]=port;
+      // The stored direction is approximate. Use the rendered stroke's
+      // endpoint and adjacent control, including SVG coordinate rounding.
+      const main=segments(glyph.strokes[0]),entry=port===glyph.entry;
+      const end=entry?main[0].points[0]:main.at(-1).points.at(-1);
+      const handle=entry?main[1]?.points[0]:main.at(-1).points.at(-2)??main.at(-2)?.points.at(-1);
+      if(!handle||end?.[0]!==x||end[1]!==y)return;
+      const [a,b]=point(end),[c,d]=point(handle);
+      const vx=(c-a)*sx+(d-b)*shear,vy=(d-b)*sy;
+      const norm=(entry?1:-1)*Math.hypot(vx,vy);
+      if(!norm)return;
       return [left+a*sx+b*shear,baseline+dy+b*sy,vx/norm,vy/norm];
     }
-    return {sx,sy,shear,dy,gap,path,anchor};
+    // Flatten the same bent control points used by path(), in page coordinates.
+    function edges(glyph,left,baseline) {
+      const lines=[];
+      for(const stroke of glyph.strokes) {
+        let p,first;
+        for(const {kind,points} of segments(stroke)) {
+          const pts=points.map(p=>{
+            const [a,b]=point(p);
+            return [left+a*sx+b*shear,baseline+dy+b*sy];
+          });
+          if(kind==='M'){p=first=pts[0];continue;}
+          if(kind==='Z')pts.push(first);
+          p=flatten(lines,p,...pts);
+        }
+      }
+      return lines;
+    }
+    return {sx,sy,shear,dy,gap,path,anchor,edges};
   }
-  window.PocherkVariation = {random, makeVariation};
+  function flatten(lines,p,...controls) {
+    const end=controls.at(-1),steps=controls.length===1?1:12;
+    let last=p;
+    for(let i=1;i<=steps;i++){
+      const t=i/steps,s=1-t;
+      const next=i===steps?end:[0,1].map(k=>controls.length===2
+        ? s*s*p[k]+2*s*t*controls[0][k]+t*t*end[k]
+        : s*s*s*p[k]+3*s*s*t*controls[0][k]+3*s*t*t*controls[1][k]+t*t*t*end[k]);
+      lines.push([last,next]);last=next;
+    }
+    return end;
+  }
+  function subpaths(path) {
+    const paths=[];
+    for(const {kind,points} of segments(path)){
+      if(kind==='M')paths.push('');
+      paths[paths.length-1]+=kind+points.flat().join(' ');
+    }
+    return paths;
+  }
+  window.PocherkVariation = {random, makeVariation, flatten, subpaths};
 })();

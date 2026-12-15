@@ -44,11 +44,11 @@
   function next(language) {
     const key='roscherk.passages.v1.'+language;
     let count=used[language] || 0;
-    try {count=Math.max(count,Number((window.frameElement?.plotteryStorage ?? localStorage).getItem(key)) || 0);} catch {}
+    try {count=Math.max(count,Number(localStorage.getItem(key)) || 0);} catch {}
     const choices=blocks[language], limit=choices.reduce((n,bank)=>n*bank.length,1);
     if (count>=limit) return null;
     used[language]=count+1;
-    try {(window.frameElement?.plotteryStorage ?? localStorage).setItem(key,String(count+1));} catch {}
+    try {localStorage.setItem(key,String(count+1));} catch {}
     // 37 is coprime with 81, so every combination occurs once.
     let index=(count*37)%limit;
     return choices.map(bank=>{

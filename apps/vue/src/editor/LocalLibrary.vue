@@ -3,7 +3,7 @@ import {ref,shallowRef} from 'vue'
 import {useStudio,snapshot} from '../data/store'
 import {libraryFile,previewLibrary} from '../data/library-file'
 import {plotter} from '../plotter/controller'
-import {offlineStatus} from '../offline'
+import {offlineStatus,checking,checkForUpdate,updateMessage,updateReady} from '../offline'
 import {originals,type Original} from '../data/originals'
 import {saveBlob} from '../rendering/exports'
 
@@ -69,6 +69,8 @@ async function download(image:Original){
   <details class="local-library" @toggle="inspect">
     <summary>Хранилище и перенос</summary>
     <p v-if="offlineStatus" role="status">{{offlineStatus}}</p>
+    <button v-if="offlineStatus&&!updateReady" type="button" class="quiet" :disabled="checking" @click="checkForUpdate(true)">{{checking?'Проверяем…':'Проверить обновления'}}</button>
+    <p v-if="updateMessage&&!updateReady" role="status">{{updateMessage}}</p>
     <p class="meta">{{usage}} Очистка данных сайта удалит локальные работы.</p>
     <p v-if="persistent" class="meta">Постоянное хранение разрешено.</p>
     <button v-else class="quiet" @click="persist">Запросить постоянное хранение</button>

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>Почерк по фото · Plottery</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:24px 18px 40px;max-width:1000px;background:#f4f5f0;color:#233933;font:16px/1.45 system-ui}
+nav,header,.row,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+nav,small,p,summary,footer{font-size:14px;color:#566e67}a{color:#12695c}h1{font-size:clamp(24px,4vw,34px);letter-spacing:-.04em;margin:16px 0 4px}p{margin:6px 0 14px}
+button,input,textarea{font:inherit;color:inherit;background:#fff;border:1px solid #ccd7ce;border-radius:10px;padding:9px 14px}
+button,summary{cursor:pointer}button:hover{border-color:#267764}button[aria-pressed=true],.primary{background:#146254;color:white;border-color:#146254}
+#tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:18px}#tabs button{padding:6px 10px;font-size:14px}#tabs .done:after{content:' ✓'}
+section{border-radius:18px;background:white;padding:18px 24px;border:1px solid #dfe5de;margin-bottom:12px}
+#view{display:grid;gap:6px;margin-top:14px}.sample{display:grid;grid-template-columns:145px minmax(0,1fr);align-items:center;border-top:1px solid #edf1ec;min-height:93px}
+.sample>span{font-size:14px;color:#566e67}.sample div{display:grid;place-items:center;overflow:auto;padding:5px 0}
+canvas,svg{display:block;width:100%;object-fit:contain;max-width:100%;height:auto;max-height:104px}svg{height:88px;width:100%}
+.choice{display:flex;flex-wrap:wrap;gap:5px}.choice button{font-size:14px;padding:7px 11px}
+#info{margin-top:12px}#info p{margin-bottom:0}textarea,input{min-width:0;width:100%;margin-top:8px}textarea{resize:vertical}footer{font-size:13px}#source{width:100%;font-size:14px;color:#65766e;text-align:center}
+#status{color:#915020}#result{margin:10px 0;font-size:14px;color:#146254}#reveal{font-size:14px}
+@media(max-width:650px){body{padding:14px 10px}section{padding:14px}.sample{grid-template-columns:1fr;padding-top:6px;min-height:0}svg{height:62px}#tabs{gap:4px}#tabs button{padding:5px 8px}.row{gap:8px}canvas{max-height:78px}}
+</style>
+<nav><strong>Plottery　/　HAND-5</strong><a href="/speech/">Речь в текст →</a></nav>
+<h1>Похож ли почерк?</h1>
+<p>Для каждого автора сравните два варианта с оригиналом. В одном из них движок подстроился под первую строку. Во втором остались обычные настройки. Порядок меняется.</p>
+<div id="tabs"></div>
+<section>
+<header><strong id="title"></strong><div class="choice" id="modes"></div></header>
+<div id="status" role="status"></div>
+<div id="view"></div><div id="source"></div>
+<details id="custom"><summary>Попробовать свою фразу</summary><input maxlength="64" aria-label="Своя фраза" value="Мышцы плеча сгибают руку."><div id="extra"></div></details>
+</section>
+<section>
+<div class="row"><strong>Что ближе к оригиналу?</strong><div id="vote" class="choice"></div></div>
+<div id="result" role="status"></div>
+<div class="row"><button id="reveal">Раскрыть варианты</button><button id="next" class="primary">Следующий автор →</button></div>
+<div id="info" hidden></div>
+<details><summary>Что стоит поправить?</summary><textarea id="note" rows="2" placeholder="Наклон, форма букв, интервалы, соединения…"></textarea></details>
+</section>
+<footer><span id="progress"></span><button id="download">Скачать оценки</button></footer>
+<p>Оценки остаются в этом браузере. Исходники из <a href="https://huggingface.co/datasets/AntiplagiatCompany/HWR200" target="_blank" rel="noreferrer">HWR200</a>. Границы и текст размечены вручную. Подбор работает на этом компьютере без распознавания текста. Масштаб строк подогнан для сравнения.</p>
+<script src="/pen.js"></script><script type="module" src="/compare.js"></script></html>

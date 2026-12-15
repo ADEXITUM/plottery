@@ -1,12 +1,11 @@
 import {computed,onMounted,onBeforeUnmount,ref,shallowRef,watch,type ShallowRef} from 'vue'
 import type {PenPoint} from '../../data/model'
+import type {Frame,ImageSelection as Selection} from '../../data/image-recipe'
 import {cropBetween,type CropRect,type ImageMode,type ImageRegion} from './photo'
 import type {GrayImage} from './trace'
 import {penPath} from '../../rendering/sketch'
 
 type Instrument='area'|'label'|'exclude'
-type Frame=CropRect & {id:number;kind:'label'|'exclude'}
-type Selection={crop?:CropRect;points:PenPoint[];closed:boolean;frames:Frame[]}
 type Snapshot={selection:Selection;tool:ImageRegion['kind'];mode:ImageMode}
 const empty=():Selection=>({points:[],closed:false,frames:[]})
 const clamp=(v:number,limit:number)=>Math.max(0,Math.min(v,limit))
@@ -58,8 +57,17 @@ export function useImageSelection(source:ShallowRef<{image:GrayImage}|undefined>
   let anchor:{id:number;point:PenPoint;pan?:number[]}|undefined
   function cancel(){anchor=undefined;draft.value=undefined}
   function edit(change:Partial<Selection>){
-    past.value=[...past.value.slice(-79),{selection:state.value,tool:tool.value,mode:mode.value}]
+    past.value=[...past.value.slice(-79),snapshot()]
     state.value={...state.value,...change}
+  }
+  function snapshot():Snapshot{
+    return {selection:state.value,tool:tool.value,mode:mode.value}
+  }
+  function restore(saved:Snapshot){
+    cancel();past.value=[]
+    state.value=saved.selection
+    serial=Math.max(0,...saved.selection.frames.map(f=>f.id))
+    setMode(saved.mode);setTool(saved.tool)
   }
   function undo(){
     cancel()
@@ -170,7 +178,7 @@ export function useImageSelection(source:ShallowRef<{image:GrayImage}|undefined>
     cancel();state.value=empty();past.value=[];serial=0;active.value=undefined
     mode.value='ink';setTool('all');zoom.value=1;left.value=top.value=0
   },{flush:'sync'})
-  return {tool,mode,region,instrument,points,closed,draft,frames,active,mask,zoom,view,
+  return {tool,mode,region,instrument,points,closed,draft,frames,active,mask,zoom,view,snapshot,restore,
     magnify,focus,wheel,setMode,setTool,selectInstrument,undo,shortcut,remove,edit,
     start,move,finish,cancel,canPan,canUndo:computed(()=>!!past.value.length)}
 }

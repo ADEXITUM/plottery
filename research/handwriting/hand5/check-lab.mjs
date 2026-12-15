@@ -1,0 +1,123 @@
+// Run with lab.mjs listening on 4320. The speech pass uses the synthetic reference only.
+import assert from 'node:assert/strict'
+import {createRequire} from 'node:module'
+import {fileURLToPath} from 'node:url'
+const {chromium}=createRequire(new URL('../../../apps/vue/package.json',import.meta.url))('playwright-core')
+const example=fileURLToPath(new URL('../../../local/speech-demo/example.wav',import.meta.url))
+const browser=await chromium.launch({channel:'chrome',args:['--use-fake-ui-for-media-stream','--use-fake-device-for-media-stream','--use-file-for-fake-audio-capture='+example]})
+const url='http://127.0.0.1:4320/'
+try{
+  const page=await browser.newPage()
+  const external=[],errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.context().route('**/*',route=>{
+    const path=route.request().url()
+    if(path.startsWith(url)||path.startsWith('blob:'))return route.continue()
+    external.push(path);return route.abort()
+  })
+  if(!process.argv.includes('--speech-only')){
+    await page.goto(url)
+    await page.waitForSelector('#view canvas')
+    const rows=await page.evaluate(async()=>{
+      const {samples,crop,base,features,fit,synth}=await import('/fit.js')
+      const results=[]
+      for(const [id,a,b] of samples){
+        const photo=new Image()
+        photo.src='/page/'+id;await photo.decode()
+        const {hand}=fit(crop(photo,a),a[4])
+        const target=features(crop(photo,b)).angle
+        const ordinary=synth(b[4],base).angle,selected=synth(b[4],hand).angle
+        results.push({id,target,ordinary,selected,originalError:Math.abs(target-ordinary),fitError:Math.abs(target-selected)})
+      }
+      return results
+    })
+    assert.equal(new Set(rows.map(x=>x.id)).size,12)
+    console.table(rows)
+    for(const key of ['originalError','fitError'])console.log(key,rows.reduce((sum,r)=>sum+r[key],0)/rows.length)
+    console.log('Closer',rows.filter(r=>r.fitError<r.originalError).length)
+    await page.click('#vote button')
+    await page.click('#reveal')
+    await page.click('#next')
+    await page.waitForSelector('#view canvas')
+    await page.reload()
+    await page.waitForSelector('#view canvas')
+    assert.match(await page.innerText('#progress'),/1 из 12/)
+    await page.setViewportSize({width:390,height:800})
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+  }
+  if(!process.argv.includes('--hands-only')){
+    await page.goto(url+'speech/')
+    await page.click('#example')
+    await page.waitForFunction(()=>document.querySelector('audio').duration>0)
+    for(let i=0;i<2;i++){
+      if(i)await page.context().setOffline(true)
+      await page.click('#start')
+      await page.waitForFunction(()=>document.querySelector('#cancel').hidden,null,{timeout:120000})
+      const text=await page.locator('textarea').inputValue()
+      assert.ok(text&&await page.locator('#times button').count()>0)
+      console.log(await page.innerText('#status'),text)
+      await page.locator('textarea').fill('')
+    }
+    await page.click('#start');await page.click('#cancel')
+    assert.match(await page.innerText('#status'),/Остановлено/)
+    await page.context().setOffline(false)
+    await page.reload()
+    await page.setViewportSize({width:390,height:844})
+    await page.click('#fromMic')
+    await page.click('#record')
+    await page.waitForFunction(()=>document.querySelector('#timer').textContent==='00:02')
+    await page.click('#pause')
+    assert.match(await page.innerText('#state'),/паузе/)
+    await page.click('#pause')
+    await page.waitForFunction(()=>document.querySelector('#timer').textContent==='00:04')
+    await page.click('#finish')
+    await page.waitForFunction(()=>Number.isFinite(document.querySelector('audio').duration)&&document.querySelector('audio').duration>3)
+    assert.ok(await page.isVisible('#saveAudio'))
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+    const recognize=async()=>{
+      await page.click('#start')
+      await page.waitForFunction(()=>document.querySelector('#cancel').hidden,null,{timeout:120000})
+      assert.match(await page.innerText('#status'),/Готово/)
+      assert.ok(await page.locator('textarea').inputValue())
+    }
+    await recognize()
+    await page.reload()
+    await page.evaluate(async()=>{
+      const {Output,OggOutputFormat,BufferTarget,AudioBufferSource}=await import('/speech/mediabunny.mjs')
+      const output=new Output({format:new OggOutputFormat(),target:new BufferTarget()})
+      const source=new AudioBufferSource({codec:'opus',bitrate:32000})
+      output.addAudioTrack(source)
+      await output.start()
+      const data=await (await fetch('./example.wav')).arrayBuffer()
+      const decoded=await new OfflineAudioContext(1,1,48000).decodeAudioData(data)
+      await source.add(decoded);source.close();await output.finalize()
+      const files=new DataTransfer()
+      files.items.add(new File([output.target.buffer],'voice.ogg'))
+      const input=document.querySelector('#file')
+      input.files=files.files;input.dispatchEvent(new Event('change'))
+    })
+    await recognize()
+    assert.match(await page.locator('textarea').inputValue(),/мышц/i)
+    // A 76.8 MB virtual WAV fixture exercises both former limits. Never materialize all its PCM at once.
+    const length=await page.evaluate(async()=>{
+      const {windows}=await import('/speech/decode.js')
+      const bytes=2400*16000*2,header=new DataView(new ArrayBuffer(44))
+      const tag=(i,s)=>[...s].forEach((c,j)=>header.setUint8(i+j,c.charCodeAt(0)))
+      tag(0,'RIFF');tag(8,'WAVEfmt ');tag(36,'data')
+      for(const [i,n] of [[4,bytes+36],[16,16],[24,16000],[28,32000],[40,bytes]])header.setUint32(i,n,true)
+      for(const [i,n] of [[20,1],[22,1],[32,2],[34,16]])header.setUint16(i,n,true)
+      const silence=new Blob([new Uint8Array(32000*10)])
+      const file=new File([header,...Array(240).fill(silence)],'long.wav')
+      let end=0
+      for await(const part of windows(file,new AbortController().signal)){
+        if(part.start!==end||part.pcm.length>27*16000)throw Error('Missing or oversized window')
+        end=part.end
+      }
+      return end
+    })
+    assert.equal(length,2400)
+    console.log('Fake microphone, Ogg Opus and 40-minute WAV passed')
+  }
+  assert.deepEqual(errors,[])
+  assert.deepEqual(external,[])
+}finally{await browser.close()}

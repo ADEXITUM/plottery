@@ -25,17 +25,22 @@ export function traceLabels(base:PreparedPhoto,boxes:LabelRegion[],invert:boolea
         (base.visible&&!base.visible[index]))gray[i]=255
       if(gray[i]<=cut)ink++
     }
-    if(!ink||ink>gray.length*.78)continue
-    const {drawing,offset}=traceImage({...image,gray},{clean:false,threshold:cut,simplifyDense:true,detail:true})
-    for(const line of drawing.strokes){
-      labelLines.push(line.map(([u,v]):PenPoint=>[
-        x+(u+offset[0]+.5)*sx-.5,y+(v+offset[1]+.5)*sy-.5,
-      ]))
+    // A tight box around a solid dot has no local contrast. Keep the
+    // underlying pixels protected when a separate pass is not possible.
+    const separate=ink>0&&ink<=gray.length*.78
+    if(separate){
+      const {drawing,offset,omitted}=traceImage({...image,gray},{clean:false,threshold:cut,simplifyDense:true,detail:true})
+      if(omitted)throw Error('В рамке подписи слишком много линий. Выделите буквы точнее.')
+      for(const line of drawing.strokes){
+        labelLines.push(line.map(([u,v]):PenPoint=>[
+          x+(u+offset[0]+.5)*sx-.5,y+(v+offset[1]+.5)*sy-.5,
+        ]))
+      }
     }
     for(let row=Math.max(0,y);row<Math.min(y+height,base.height);row++){
       const start=row*base.width+Math.max(0,x),end=row*base.width+Math.min(x+width,base.width)
       preserve.fill(1,start,end)
-      base.gray.fill(255,start,end)
+      if(separate)base.gray.fill(255,start,end)
     }
   }
   return {preserve,labelLines}

@@ -1,7 +1,7 @@
 import { type Pages, type RenderHand } from '../handwriting/engine'
 import {compose} from './document-layout'
 import type { LetterDocument, Mode, Theme } from '../data/model'
-import { pixels,scanPage } from './scanner'
+import { pixels,scanPage,inkPressure } from './scanner'
 import {ascender,lineMetrics,paperMargins} from './margins'
 import {frameInsets,notebookRedField,pageGrid,rulingStep,size,writingPitch} from '../data/notebook-paper'
 export {notebookSize,rulingStep,size,writingPitch} from '../data/notebook-paper'
@@ -66,7 +66,7 @@ export function makePage(pages:Pages,index:number,doc:PagePaper,mode:Mode,theme:
         'stroke-width':.6,'stroke-dasharray':'2 1.5','pointer-events':'none','data-text-margins':''}))
     }
   }
-  const flow=pages.flow(index,preview&&mode==='write')
+  const flow=pages.flow(index,preview&&mode==='write',raster&&doc.scanInk===true?inkPressure(doc.scanSeed):undefined)
   flow.setAttribute('stroke',mode==='scan'?'#323232':mode==='plot'||doc.ink==='dark'?'#26343d':'#24569a')
   if(mode==='write' && doc.ink==='marker') {
     const {left,right}=paperMargins(doc,w,h)

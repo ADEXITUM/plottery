@@ -30,9 +30,5 @@
     }
     return glyphs;
   }
-  function forProfile(profile) {
-    const forms=window.frameElement?.plotteryStorage?.drawingsFor?.(profile.forms);
-    return forms ? {...profile,personalForms:forms} : profile;
-  }
-  window.PocherkStrokes={valid,path,glyph,compile,forProfile};
+  window.PocherkStrokes={valid,path,glyph,compile};
 })();

@@ -1,13 +1,10 @@
 $face: Inter, "Segoe UI", sans-serif;
 :root {
   font:16px/1.48 $face; color-scheme:light;
-  --bg:#fafbf9; --surface:#fff; --tint:#fff1e7; --text:#292d2b; --muted:#626b65; --line:#dce2db;
-  --accent:#954a31; --start:#f18252; --end:#d24d70; --board:#f2f4ef; --dot:#cbd5c9; --btn:#2d3731; --btn-text:#fff;
   color:var(--text);background:var(--bg)
 }
 :root[data-theme=tide] {
-  color-scheme:dark; --bg:#10212d; --surface:#1b303d; --tint:#203e49; --text:#edf6f6; --muted:#a6bec7; --line:#38515c;
-  --accent:#9adfdc; --start:#56dfca; --end:#92aaff; --board:#1b313e; --dot:#35525e; --btn:#b6e9e3; --btn-text:#102b33;
+  color-scheme:dark;
 }
 * {box-sizing:border-box}
 body {margin:0}
@@ -264,16 +261,13 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .mobile-jump {display:none;color:var(--accent);text-underline-offset:3px;font-size:.88rem}
 @media(min-width:781px) {.preview,.workspace aside {position:sticky;top:8px}}
 @media(max-width:580px) {
-  .profile-modal.wide {padding:10px}
-  .profile-modal.wide iframe {height:74dvh}
   .pager+.sheet-description {order:1;flex-basis:100%}
 }
 .range-label {font-size:.94rem}.range-label output {font-variant-numeric:tabular-nums}.panel input[type=range] {width:100%;margin:9px 0 0;accent-color:var(--accent)}.range-ends {display:flex;justify-content:space-between}
 .check {margin:14px 0}.check {display:flex;align-items:center;gap:8px}.check input {accent-color:var(--accent)}
 .export-actions {padding-top:16px;margin:12px 0;border-top:1px solid var(--line)}.warning {color:var(--accent)}
 .profile-modal {background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;width:min(430px,94vw);padding:22px;max-height:93dvh;overflow:auto}
-.profile-modal.wide {width:min(1080px,96vw)}.profile-modal::backdrop {background:#10252e73}
-.profile-modal iframe {display:block;width:100%;height:min(69dvh,740px);border:1px solid var(--line);border-radius:10px;margin-top:12px;background:white}
+.profile-modal::backdrop {background:#10252e73}
 @media(max-width:780px) {
   .mobile-jump {display:inline-block}.back-to-sheet {margin-top:16px}
   .workspace aside {order:-1}

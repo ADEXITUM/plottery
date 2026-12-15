@@ -131,7 +131,7 @@ const placementSteps=computed(()=>{
 const placementKey=computed(()=>JSON.stringify([props.index,placement.value,paperRect.value,pageDoc.value.spread,
   props.doc.notebookLayout,profile.value.edge,profile.value.depth]))
 const sameJob=ref(false)
-const {paperReady,printHeld,holdPrint,confirmPaper,nextPrintPage,selectedPrintStep,printStep,selectPrintStep}=
+const {deviceReady,paperReady,printHeld,holdPrint,confirmPaper,nextPrintPage,selectedPrintStep,printStep,selectPrintStep}=
   usePrintSteps(tab,()=>props.index,n=>emit('turn',n),placementKey,sameJob)
 const hasOffset=computed(()=>{
   if(!pageSide.value)return false
@@ -463,7 +463,10 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
   </div>
   <ol v-if="printWizard&&tab==='manual'" class="print-steps" aria-label="Этапы печати">
     <li v-for="step in printSteps" :key="step.id">
-      <button type="button" :aria-current="step.id===printStep?'step':undefined" :disabled="plotterBusy" @click="selectPrintStep(step.id)">{{step.label}}</button>
+      <button type="button" :aria-current="step.id===printStep?'step':undefined"
+        :class="{past:step.id!==printStep&&(step.id==='device'?deviceReady:step.id==='paper'&&paperReady)}"
+        :disabled="plotterBusy||step.id!==printStep&&(step.id==='paper'&&!deviceReady||step.id==='print'&&(!deviceReady||!paperReady))"
+        @click="selectPrintStep(step.id)">{{step.label}}</button>
     </li>
   </ol>
   <PrintStatus v-if="tab!=='manual'&&(plotterBusy||plotter?.turnPage)" compact @resume="tab='manual'"/>

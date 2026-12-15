@@ -2,14 +2,15 @@ import type {RenderHand} from '../handwriting/engine'
 import type {Drawing,PenPoint} from '../data/model'
 import {element,path,word,label,type BlockDrawing} from './block-drawing'
 import {routeImageStrokes} from './image-strokes'
+import {sketchSize} from './figure-size'
 
 export const penPath=(points:PenPoint[])=>'M'+points.map(p=>p.join(' ')).join('L')
 export function sketchDrawing(drawing:Drawing,hand:RenderHand,width:number):BlockDrawing {
-  const scale=Math.min((width-4)/drawing.width,68/drawing.height,.36)
+  const {scale,width:w,height}=sketchSize(drawing,width)
   const marks='marks' in drawing?drawing.marks:[]
   const labels=new Map(marks.flatMap(m=>m.kind==='label'?[[m,word(m.text,hand)] as const]:[]))
   const missing=new Set([...labels.values()].flatMap(run=>[...run.absent]))
-  return {width:drawing.width*scale+2,height:Math.max(4,drawing.height*scale)+2,description:'Рисунок',
+  return {width:w,height,description:'Рисунок',
     error:missing.size?'В подписи рисунка нет начертания для '+[...missing].join(' ')+'.':undefined,
     draw(){
       const group=element('g',{'data-sketch':''}), art=element('g',{transform:'translate(1 1) scale('+scale+')'})

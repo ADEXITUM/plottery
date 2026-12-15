@@ -49,6 +49,17 @@
       let split=end;
       while(split>first && wordPart(chars[split-1]) &&
             (stops[split-first]+hyphenWidth>limit || /\p{M}/u.test(chars[split]))) split--;
+      if(split>first && wordPart(chars[split-1])) {
+        // Keep at least two letters on both sides when space permits.
+        // A very narrow first word must still make progress.
+        let at=split;
+        if(!wordPart(chars[at+1]))at--;
+        while(at>first && /\p{M}/u.test(chars[at]))at--;
+        if(at-first>=2) {
+          if(wordPart(chars[at-1]) && !wordPart(chars[at-2]))at--;
+          split=at;
+        }
+      }
       if(split>first) {
         end=split;
         stops.length=end-first+1;
@@ -80,7 +91,6 @@
       const entry = personal ? null : lookup(char);
       const recorded = profile.personalForms?.[char];
       const useRecorded = recorded && options.force?.[entry?.key ?? char] === undefined;
-      const style = makeVariation(profile,index);
       let glyph;
       if (personal && personal[char]) {
         glyph=personal[char];
@@ -95,8 +105,16 @@
         absent.add(char);
         glyph = { w:18, strokes:['M1 -18h13v18H1z M3 -2l9 -14'] };
       }
-      return {glyph,style,key:useRecorded ? char : entry?.key ?? (personal ? char : undefined),pending:personal && !personal[char],advance:glyph.w*style.sx+style.gap};
+      return {glyph,key:useRecorded ? char : entry?.key ?? (personal ? char : undefined),pending:personal && !personal[char]};
     });
+    // Anticipate the next entry only if its chosen form accepts a join.
+    // The same seeded decision is used in paint, before the geometry check.
+    for(const [i,shape] of shapes.entries())if(shape) {
+      const next=shapes[i+1]?.glyph.entry && random(seed,i+1,5)<profile.joins/100;
+      const style=makeVariation(profile,i,shape.glyph,next?chars[i+1]:undefined);
+      shape.style=style;
+      shape.advance=shape.glyph.w*style.sx+style.gap;
+    }
     const lineStarts=[],hyphens=[];
     const space=(12+(profile.spacing??20)/12)*scale;
     let first=0,widest=left;
@@ -115,15 +133,54 @@
     } while(true);
     return {chars,shapes,lineStarts,lineHeight,top,width,widest,right,absent,hyphens};
   }
+  const side=([x,y],[u,v],[a,b])=>(u-x)*(b-y)-(v-y)*(a-x);
+  function crosses([a,b],[c,d]) {
+    for(let k=0;k<2;k++)if(Math.max(a[k],b[k])<Math.min(c[k],d[k])||Math.max(c[k],d[k])<Math.min(a[k],b[k]))return false;
+    return side(a,b,c)*side(a,b,d)<=0 && side(c,d,a)*side(c,d,b)<=0;
+  }
+  function pairCurve([a,b,u,v],[c,d,s,t],pick,neighbors,flourish,balance) {
+    const dx=c-a,dy=d-b,length=Math.hypot(dx,dy);
+    if(dx<.4||length>=20||Math.abs(dy)>12)return;
+    const edges=neighbors().filter(([p,q])=>Math.max(p[0],q[0])>=a&&Math.min(p[0],q[0])<=c);
+    // Vary the reach of both handles and where the change of direction
+    // happens. Cap their sum in X so even a steep transition cannot loop.
+    const reach=.31+flourish*(.1+.66*pick);
+    const skew=flourish*(balance-.5)*1.5;
+    const out=reach*(1+skew),into=reach*(1-skew);
+    const cap=Math.min(1,.94*dx/(length*Math.max(.01,out*u+into*s)),.97/Math.max(out,into));
+    const variants=[[out*cap,into*cap],[.25,.25],[0,0]];
+    for(const [out,into] of variants){
+      const p=[a,b],q=[c,d];
+      const m=out?[a+length*out*u,b+length*out*v]:[a+dx/3,b+dy/3];
+      const n=into?[c-length*into*s,d-length*into*t]:[c-dx/3,d-dy/3];
+      if(m[0]<a||n[0]>c||n[0]<m[0])continue;
+      const curve=[];
+      window.PocherkVariation.flatten(curve,p,m,n,q);
+      // Endpoints coincide with the adjoining strokes. Exclude only that contact.
+      for(const k of [0,1]){
+        p[k]+=(curve[0][1][k]-p[k])*.01;
+        q[k]+=(curve.at(-1)[0][k]-q[k])*.01;
+      }
+      if(!curve.some(line=>edges.some(edge=>crosses(line,edge))))return `M${a} ${b}C${m.join(' ')} ${n.join(' ')} ${c} ${d}`;
+    }
+  }
   function paint(layout,profile,interactive,segment) {
     const {chars,shapes,lineHeight,top}=layout;
     const end=segment?.end ?? chars.length;
     const seed=profile.seed ?? 0, {random}=window.PocherkVariation;
     const flow = svg('g', {fill:'none',stroke:'#253e7b','stroke-width':1.7,'stroke-linecap':'round','stroke-linejoin':'round'});
-    let previous=null, previousLine=-1;
+    const flourish=Math.max(0,Math.min(100,profile.flourish??55))/100;
+    // Finish a connected run before returning for accents and crossbars.
+    // sheet-job can then concatenate the main paths on both sides of a join.
+    const deferred=[];
+    function finishRun() {
+      for(const mark of deferred)flow.append(mark);
+      deferred.length=0;
+    }
+    let previous=null, previousLine=-1,previousEdges;
     for(let i=segment?.first ?? 0; i<end; i++) {
       const shape=shapes[i];
-      if(!shape) { previous=null; continue; }
+      if(!shape) { previous=null; finishRun(); continue; }
       const {glyph:g,style}=shape, char=chars[i];
       const x=segment?14+segment.stops[i-segment.first]:shape.x;
       const line=segment?0:shape.line;
@@ -131,21 +188,37 @@
       if(line!==previousLine) previous=null;
       previousLine=line;
       const start = g.entry && style.anchor(g.entry,x,baseline);
+      let edges;
+      const currentEdges=()=>edges??=style.edges(g,x,baseline);
+      let connected=false;
       if (previous && start && random(seed,i,5) < profile.joins / 100) {
-        const [a,b,u,v] = previous, [c,d,s,t] = start;
-        const length = Math.hypot(c-a,d-b);
-        if (length < 20 && c >= a - 1) {
-          const h = length / 3;
-          flow.append(svg('path', { 'data-pen-join':'', d:`M${a} ${b}C${a+h*u} ${b+h*v} ${c-h*s} ${d-h*t} ${c} ${d}` }));
+        const pair=Math.imul(chars[i-1].codePointAt(0),31)^char.codePointAt(0);
+        const d=pairCurve(previous,start,random(seed,i,pair),()=>previousEdges().concat(currentEdges()),
+          flourish,random(seed,i,pair^0x25d1));
+        if(d) {
+          flow.append(svg('path',{'data-pen-join':'',d}));
+          connected=true;
         }
       }
-      const group = svg('g', {transform:`matrix(${style.sx} 0 ${style.shear} ${style.sy} ${x} ${baseline+style.dy})`});
+      if(!connected && deferred.length)finishRun();
+      previousEdges=currentEdges;
+      const transform=`matrix(${style.sx} 0 ${style.shear} ${style.sy} ${x} ${baseline+style.dy})`;
+      const group = svg('g', {transform});
       if (shape.pending) {
         const label=svg('text',{x:0,y:0,fill:'#8b92a0',stroke:'none','font-size':24,'font-family':'sans-serif'});
         label.textContent=char;
         group.append(label);
       } else {
-        for (const d of g.strokes) group.append(svg('path', {d:style.path(d)}));
+        let marks;
+        if(g.exit && g.strokes.length>1) {
+          marks=svg('g',{transform});
+          if(interactive && shape.key)marks.dataset.letter=shape.key;
+          deferred.push(marks);
+        }
+        for (const [j,d] of g.strokes.entries()) {
+          const target=j>0 && marks ? marks : group;
+          target.append(svg('path', {d:style.path(d)}));
+        }
       }
       if (interactive && shape.key) {
         group.dataset.letter = shape.key;
@@ -156,6 +229,7 @@
       flow.append(group);
       previous = g.exit && style.anchor(g.exit,x,baseline);
     }
+    finishRun();
     const marks=segment?(segment.hyphen?[{line:0,endX:14+segment.stops.at(-1),width:segment.hyphen}]:[]):layout.hyphens;
     for(const {line,endX,width} of marks) {
       const y=top+line*lineHeight-width*.7;

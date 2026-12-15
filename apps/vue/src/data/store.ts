@@ -1,6 +1,6 @@
 import { computed, nextTick, reactive, ref, shallowReactive, watch } from 'vue'
 import { defineStore } from 'pinia'
-import { blankState, type Library, type Records } from './model'
+import { blankState, migrateHandwriting, migrateLibraryEntries, type Library, type Records } from './model'
 import { ids, localRepository, type Repository } from './repository'
 
 export function snapshot<T>(value:T):T {return JSON.parse(JSON.stringify(value))}
@@ -30,16 +30,15 @@ export const useStudio = defineStore('studio',()=>{
   const activeDrawings=computed(()=>personalForms(state.handwriting,drawings.value))
   const saveError=ref(''), documentSaveError=ref(''), ready=ref(false), documentSaving=ref(false)
   const library:{[K in keyof Library]:Library[K][]}=shallowReactive({hands:[],documents:[],prints:[]})
-  const activeSavedHand=computed(()=>{
-    const {hand,notebook,libraryOnly}=state.handwriting
-    const strokes=JSON.stringify(notebook),settings=JSON.stringify(hand),excluded=(libraryOnly??[]).join()
+  function matchingHand({hand,notebook,libraryOnly,savedId}:Records['handwriting']) {
     return library.hands.reduce<Library['hands']|undefined>((active,item)=>{
       const saved=item.handwriting
-      if((active&&active.updatedAt>item.updatedAt)||JSON.stringify(saved.hand)!==settings||
-        (saved.libraryOnly??[]).join()!==excluded||JSON.stringify(saved.notebook)!==strokes)return active
+      if((active&&(active.id===savedId||item.id!==savedId&&active.updatedAt>item.updatedAt))||!sameValue(saved.hand,hand)||
+        !sameValue(saved.libraryOnly??[],libraryOnly??[])||!sameValue(saved.notebook,notebook))return active
       return item
     },undefined)
-  })
+  }
+  const activeSavedHand=computed(()=>matchingHand(state.handwriting))
   let repository:Repository=localRepository
   let tail=Promise.resolve()
   let saveTimer:ReturnType<typeof setTimeout>|undefined
@@ -58,6 +57,7 @@ export const useStudio = defineStore('studio',()=>{
         const loaded=await repository.load(kind,ids[kind])
         if(kind==='document')delete state.document.handwritingPercent
         Object.assign(state[kind],loaded.value)
+        if(kind==='handwriting')migrateHandwriting(state.handwriting)
         if(loaded.updatedAt)modified[kind]=Date.parse(loaded.updatedAt)
       }
       catch { saveError.value='Не удалось прочитать сохранение. Доступна работа в текущем сеансе.' }
@@ -111,7 +111,9 @@ export const useStudio = defineStore('studio',()=>{
   async function loadLibrary() {
     await Promise.all((['hands','documents','prints'] as const).map(async kind=>{
       try{
-        Object.assign(library,{[kind]:await repository.list(kind)})
+        const entries=await repository.list(kind)
+        if(kind!=='prints')migrateLibraryEntries(entries)
+        Object.assign(library,{[kind]:entries})
         if(kind==='documents')documentsLoaded=true
       }catch{saveError.value='Не удалось прочитать библиотеку.'}
     }))
@@ -131,8 +133,10 @@ export const useStudio = defineStore('studio',()=>{
     await repository.remove(kind,id)
     Object.assign(library,{[kind]:library[kind].filter(item=>item.id!==id)})
   }
-  async function saveHand(name:string,author:string,handwriting:Records['handwriting']=state.handwriting) {
-    await saveEntry('hands',{id:crypto.randomUUID(),name:name.trim(),author:author.trim(),updatedAt:new Date().toISOString(),handwriting})
+  async function saveHand(name:string,author:string,value:Records['handwriting'],id:string=crypto.randomUUID()) {
+    const {savedId:_,...handwriting}=value
+    await saveEntry('hands',{id,name:name.trim(),author:author.trim(),updatedAt:new Date().toISOString(),handwriting})
+    return id
   }
   function activateHand(handwriting:Records['handwriting']) {
     replaceRecord(state.handwriting,snapshot(handwriting))
@@ -193,7 +197,9 @@ export const useStudio = defineStore('studio',()=>{
   function workingRecords(records:Records,fromLibrary:boolean) {
     const notebooks=new Map(state.user.notebooks?.map(p=>[p.id,p]))
     for(const p of records.user.notebooks??[])if(!fromLibrary||!notebooks.has(p.id))notebooks.set(p.id,p)
-    return snapshot({...records,user:{...state.user,bed:fromLibrary?state.user.bed:records.user.bed??state.user.bed,notebooks:[...notebooks.values()]}})
+    const copy=snapshot({...records,user:{...state.user,bed:fromLibrary?state.user.bed:records.user.bed??state.user.bed,notebooks:[...notebooks.values()]}})
+    migrateHandwriting(copy.handwriting)
+    return copy
   }
   async function openDocument(records:Records,fromLibrary=false) {
     const next=workingRecords(records,fromLibrary)
@@ -212,5 +218,5 @@ export const useStudio = defineStore('studio',()=>{
     const document={...blankState().document,id:crypto.randomUUID(),title:'',text:content?.text??'',blocks:content?.blocks??[]}
     await replaceWorking(snapshot({...state,document}))
   }
-  return {state,drawings,activeDrawings,activeSavedHand,library,saveError,documentSaveError,documentSaving,ready,start,openDocument,openSavedDocument,newDocument,saveHand,activateHand,restoreWork,syncDocument,saveEntry,removeEntry}
+  return {state,drawings,activeDrawings,activeSavedHand,matchingHand,library,saveError,documentSaveError,documentSaving,ready,start,openDocument,openSavedDocument,newDocument,saveHand,activateHand,restoreWork,syncDocument,saveEntry,removeEntry}
 })
