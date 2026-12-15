@@ -1,3 +1,4 @@
+import type {instructions} from './transform-prompt.mjs'
 const endpoint='./api/lecture'
 export const maxBytes=96000
 export const tooLarge=(text:string)=>new TextEncoder().encode(text).length>maxBytes
@@ -8,7 +9,7 @@ export async function available(signal:AbortSignal){
     return r.ok&&(await r.json()).available===true
   }catch{return false}
 }
-export async function ask(text:string,task:'generate'|'summary',signal:AbortSignal,send=fetch){
+export async function ask(text:string,task:'generate'|'summary'|keyof typeof instructions,signal:AbortSignal,send=fetch){
   if(!text.trim()||tooLarge(text))throw Error('Проверьте размер текста.')
   const response=await send(endpoint,{method:'POST',signal,credentials:'omit',redirect:'error',cache:'no-store',referrerPolicy:'no-referrer',
     headers:{'Content-Type':'application/json'},body:JSON.stringify({task,text})}).catch(()=>null)

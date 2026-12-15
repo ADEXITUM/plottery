@@ -41,6 +41,12 @@ test('server owns the credential, prompt, route and budget',async t=>{
   assert.match(messages[0].content,/только для явного отношения/)
   assert.deepEqual(messages[1],{role:'user',content:'Лекция'})
   assert.notEqual(messages[0].content,JSON.parse(calls[1].options.body).messages[0].content)
+  for(const task of ['tree','flow','brief','outline','compare']){
+    await api.ask('Выделение',task)
+    const [system,user]=JSON.parse(calls.at(-1).options.body).messages
+    assert.ok(!system.content.includes(lecturePrompt()))
+    assert.deepEqual(user,{role:'user',content:'Выделение'})
+  }
 })
 test('no credential, wrong origin, oversized payload and untrusted model overrides stay local',async t=>{
   const input={task:'summary',text:'данные'}
