@@ -1,6 +1,18 @@
-import {samples,base,crop,fit} from './fit.js'
+import {samples,base,crop,fit,mixedFit} from './fit.js'
 const $=id=>document.getElementById(id)
-const key='hand5.fit.v1'
+const second=location.hash==='#v2'
+const key=second?'hand5.fit.v2':'hand5.fit.v1'
+window.addEventListener('hashchange',()=>location.reload())
+if(second){
+  document.querySelector('h1').textContent='Похож ли почерк? Вторая проба'
+  $('version').href='#v1'
+  $('version').textContent='Первая проба'
+  $('custom').querySelector('summary').textContent='Проверить на абзаце или написать своё'
+  const input=$('custom').querySelector('input')
+  input.maxLength=200
+  input.value='То, что мы видим в тетради, не всегда заметно в одном слове. Сегодня мы снова будем писать от руки. Много тонких линий, много повторов.'
+  $('extra').className='paragraph'
+}
 let notes={}
 try{notes=JSON.parse(localStorage.getItem(key)||'{}')}catch{}
 let current=0,mode=1,photo,profile,ready=false,request=0,shown=false
@@ -29,11 +41,12 @@ function pair(where,text){
   if(!text.trim())return
   for(let i=0;i<2;i++){
     const which=entry().first===(i===0)
-    const {page,absent}=window.PocherkPen.render(text,which?profile.hand:base)
+    const wrap=second&&where==='extra'
+    const {page,absent}=window.PocherkPen.render(text,which?profile.hand:base,wrap?{wrap,width:600}:{})
     if(absent.size){$(where).textContent='Нет букв для '+[...absent].join(' ');return}
     sample(where,letter(i)+(shown?(which?' · Подбор':' · Обычный'):''),page)
     const box=page.lastElementChild.getBBox()
-    page.setAttribute('viewBox',[box.x-5,box.y-5,box.width+10,box.height+10].join(' '))
+    page.setAttribute('viewBox',[box.x-5,box.y-5,Math.max(wrap?550:0,box.width+10),box.height+10].join(' '))
   }
 }
 function update(){
@@ -44,14 +57,20 @@ function update(){
   $('title').textContent='Автор '+String(author).padStart(2,'0')
   $('reveal').textContent=shown?'Скрыть настройки':'Раскрыть варианты'
   $('info').hidden=!shown
-  $('info').textContent='Подбор '+letter(e.first?0:1)+' · '+window.PocherkPen.families[h.family].name+' · наклон '+h.slant+'°'+(h.slant!==angle?' (оценка '+angle+'° за пределами движка)':'')+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
+  const tilt=second?'наклон образца '+angle+'° · настройка пера '+h.slant+'°':
+    'наклон '+h.slant+'°'+(h.slant!==angle?' (оценка '+angle+'° за пределами движка)':'')
+  $('info').textContent='Подбор '+letter(e.first?0:1)+' · '+window.PocherkPen.families[h.family].name+' · '+tilt+' · ширина '+h.width+'% · интервалы '+h.spacing+' · связность '+h.joins+'% · ритм '+h.rhythm+'% · неровность '+h.roughness+'% · размах '+h.flourish+'%'
+  if(second){
+    const forms=Object.keys({...h.forms,...h.personalForms})
+    $('info').textContent+=forms.length?' · изменены буквы '+forms.join(' '):' · базовые формы букв'
+  }
   $('source').textContent=line[4]+(mode?'  ·  Эту строку движок не видел при подборе.':'  ·  По этой строке подобраны параметры.')
   pair('view',line[4])
   const original=crop(photo,line)
   original.setAttribute('aria-label','Исходный фрагмент')
   sample('view','Оригинал',original)
   $('view').prepend($('view').lastElementChild)
-  pair('extra',document.querySelector('#custom input').value)
+  if($('custom').open)pair('extra',document.querySelector('#custom input').value)
   $('note').value=e.note||''
   const done=samples.filter(([a])=>notes[a]?.[1]!=null)
   Array.from($('tabs').children).forEach((b,j)=>b.classList.toggle('done',notes[samples[j][0]]?.[1]!=null))
@@ -65,6 +84,8 @@ function update(){
 async function select(index){
   const serial=++request
   current=index;ready=false;shown=false;mode=1
+  active('tabs',current);active('vote',-1);active('modes',mode)
+  $('result').textContent='';$('title').textContent='Автор '+String(id()).padStart(2,'0')
   const image=new Image()
   image.src='/page/'+id()
   $('status').textContent='Подбираем параметры…'
@@ -75,7 +96,7 @@ async function select(index){
     if(request!==serial)return
     photo=image
     const line=samples[index][1]
-    profile=fit(crop(photo,line),line[4])
+    profile=(second?mixedFit:fit)(crop(photo,line),line[4])
     ready=true;$('status').textContent='';$('note').disabled=false;update()
   }catch{if(request===serial)$('status').textContent='Не удалось открыть образец. Проверьте локальные файлы HWR200.'}
 }
@@ -85,6 +106,7 @@ buttons('vote',votes,i=>{if(ready){entry()[mode]=entry()[mode]===i?undefined:i;u
 $('next').onclick=()=>select((current+1)%samples.length)
 $('note').oninput=()=>{entry().note=$('note').value;save()}
 $('reveal').onclick=()=>{shown=!shown;update()}
+$('custom').ontoggle=()=>{if(ready&&$('custom').open)pair('extra',document.querySelector('#custom input').value)}
 document.querySelector('#custom input').oninput=()=>{if(ready)pair('extra',document.querySelector('#custom input').value)}
 $('download').onclick=()=>{
   const report=samples.filter(([n])=>notes[n]).map(([author])=>{
@@ -93,8 +115,7 @@ $('download').onclick=()=>{
   })
   const a=document.createElement('a')
   a.href=URL.createObjectURL(new Blob([JSON.stringify(report,null,2)],{type:'application/json'}))
-  a.download='hand5-reviews.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
+  a.download=second?'hand5-reviews-v2.json':'hand5-reviews.json'
+  a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)
 }
 select(0)
-  active('tabs',current);active('vote',-1);active('modes',mode)
-  $('result').textContent='';$('title').textContent='Автор '+String(id()).padStart(2,'0')

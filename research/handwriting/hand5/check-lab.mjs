@@ -19,7 +19,7 @@ try{
     await page.goto(url)
     await page.waitForSelector('#view canvas')
     const rows=await page.evaluate(async()=>{
-      const {samples,crop,base,features,fit,synth}=await import('/fit.js')
+      const {samples,crop,base,features,fit,mixedFit,synth}=await import('/fit.js')
       const results=[]
       for(const [id,a,b] of samples){
         const photo=new Image()
@@ -27,14 +27,18 @@ try{
         const {hand}=fit(crop(photo,a),a[4])
         const target=features(crop(photo,b)).angle
         const ordinary=synth(b[4],base).angle,selected=synth(b[4],hand).angle
-        results.push({id,target,ordinary,selected,originalError:Math.abs(target-ordinary),fitError:Math.abs(target-selected)})
+        const mixed=mixedFit(crop(photo,a),a[4]).hand
+        const second=synth(b[4],mixed).angle
+        const changes=Object.keys({...mixed.forms,...mixed.personalForms})
+        if(changes.some(c=>!a[4].includes(c)))throw Error('Подбор изменил букву вне первой строки')
+        results.push({id,target,ordinary,selected,second,originalError:Math.abs(target-ordinary),fitError:Math.abs(target-selected),secondError:Math.abs(target-second)})
       }
       return results
     })
     assert.equal(new Set(rows.map(x=>x.id)).size,12)
     console.table(rows)
-    for(const key of ['originalError','fitError'])console.log(key,rows.reduce((sum,r)=>sum+r[key],0)/rows.length)
-    console.log('Closer',rows.filter(r=>r.fitError<r.originalError).length)
+    for(const key of ['originalError','fitError','secondError'])console.log(key,rows.reduce((sum,r)=>sum+r[key],0)/rows.length)
+    assert.ok(rows.every(r=>Number.isFinite(r.secondError)))
     await page.click('#vote button')
     await page.click('#reveal')
     await page.click('#next')
@@ -44,6 +48,23 @@ try{
     assert.match(await page.innerText('#progress'),/1 из 12/)
     await page.setViewportSize({width:390,height:800})
     assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth))
+    const old=await page.evaluate(()=>localStorage.getItem('hand5.fit.v1'))
+    await page.click('#version')
+    await page.waitForSelector('h1:has-text("Вторая проба")')
+    await page.waitForSelector('#view canvas')
+    assert.match(await page.innerText('#progress'),/0 из 12/)
+    await page.click('#custom summary')
+    await page.waitForSelector('#extra svg')
+    assert.ok(await page.evaluate(()=>document.body.scrollWidth<=innerWidth&&
+      [...document.querySelectorAll('#extra svg')].filter(s=>s.viewBox.baseVal.height>100).length===2))
+    await page.click('#vote button')
+    await page.reload()
+    await page.waitForSelector('#view canvas')
+    assert.match(await page.innerText('#progress'),/1 из 12/)
+    assert.equal(await page.evaluate(()=>localStorage.getItem('hand5.fit.v1')),old)
+    const download=page.waitForEvent('download')
+    await page.click('#download')
+    assert.equal((await download).suggestedFilename(),'hand5-reviews-v2.json')
   }
   if(!process.argv.includes('--hands-only')){
     await page.goto(url+'speech/')

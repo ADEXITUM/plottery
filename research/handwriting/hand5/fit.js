@@ -28,7 +28,7 @@ function quantile(hist,q){
   return hist.length-1
 }
 // Compare real and synthetic ink at the same resolution. Suppress long horizontal rules.
-export function features(canvas){
+export function features(canvas,detail=false){
   const h=84,w=Math.round(h*canvas.width/canvas.height)
   const c=document.createElement('canvas');c.width=w;c.height=h
   const ctx=c.getContext('2d')
@@ -66,9 +66,39 @@ export function features(canvas){
     else if(cols[i]<.23*body)bridges++
   }
   const spread=(quantile(rows,.97)-quantile(rows,.03))/body
-  return {angle,aspect:(right-left)/body,gaps:gaps/(right-left+1),bridges:bridges/(right-left+1),spread,body,lo,hi}
+  const result={angle,aspect:(right-left)/body,gaps:gaps/(right-left+1),bridges:bridges/(right-left+1),spread,body,lo,hi}
+  if(detail){
+    // Reward continuous runs within the body of letters. A projection alone
+    // can align unrelated strokes across words or across adjacent lines.
+    const mask=new Uint8Array(w*h)
+    for(let i=0;i<xs.length;i++)mask[ys[i]*w+xs[i]]=1
+    const step=Math.max(2,Math.round(body*.25))
+    let longest=0
+    for(let a=-30;a<=44;a+=2){
+      const slope=Math.tan(a*Math.PI/180)
+      const d1=step*w-Math.round(step*slope),d2=2*step*w-Math.round(2*step*slope),d3=3*step*w-Math.round(3*step*slope)
+      let count=0
+      for(let i=0;i<xs.length;i++){
+        if(ys[i]<lo-step||ys[i]>hi-2*step||xs[i]<3*step||xs[i]>=w-3*step)continue
+        const j=ys[i]*w+xs[i]
+        if(mask[j+d1]&&mask[j+d2])count+=mask[j+d3]?3:1
+      }
+      const score=count*Math.cos(a*Math.PI/180)**.5
+      if(score>longest){longest=score;result.runAngle=a}
+    }
+    result.angle=clamp(((result.runAngle??angle)+angle)/2,-30,44)
+    // A relative ink map preserves ascenders and descenders along the line.
+    const bands=new Float32Array(72*6)
+    for(let i=0;i<xs.length;i++){
+      const x=clamp((xs[i]-left)*71/(right-left),0,71)
+      const y=clamp(1+3*(ys[i]-lo)/body,0,5)
+      bands[x*6+y]+=72/xs.length
+    }
+    result.bands=bands
+  }
+  return result
 }
-export function synth(text,hand){
+export function synth(text,hand,detail=false){
   const {page}=pen.render(text,hand)
   const canvas=document.createElement('canvas')
   canvas.width=Math.ceil(page.viewBox.baseVal.width);canvas.height=77
@@ -80,7 +110,7 @@ export function synth(text,hand){
     else ctx.resetTransform()
     ctx.stroke(new Path2D(path.getAttribute('d')))
   }
-  return features(canvas)
+  return features(canvas,detail)
 }
 export function fit(canvas,text){
   const ref=features(canvas)
@@ -103,4 +133,86 @@ export function fit(canvas,text){
     }
   }
   return {hand:best,angle:ref.angle}
+}
+
+// Experimental forms exist in this page only. Use different entry / exit
+// heights so the pen safely recomputes neighbour intersections and lifts.
+function joined(w,from,to,curve,...marks){
+  return {w,entry:[0,from,1,-.5],exit:[w,to,1,-.5],strokes:['M0 '+from+' '+curve,...marks]}
+}
+const extra={
+  т:joined(26,-6,-3,'Q3 -10 6 -19 L4 -2 C9 -24 16 -25 13 -12 L11 -1 C14 -16 25 -29 21 -12 Q16 5 26 -3','M6 -24 Q15 -26 24 -24'),
+  н:joined(23,-3,-8,'Q5 -11 6 -20 L3 0 Q4 -11 10 -10 Q18 -8 18 -19 L15 -4 Q14 5 23 -8'),
+  д:joined(23,-7,-3,'C5 -22 21 -25 16 -13 C12 1 1 5 3 -7 Q5 -19 18 -19 L15 6 C13 20 1 11 9 6 Q16 1 23 -3'),
+  в:joined(20,-3,-7,'C4 -9 17 -35 10 -31 C6 -29 4 -5 6 -2 C12 6 22 -16 13 -14 Q5 -14 7 -4 Q10 4 20 -7'),
+  м:joined(29,-3,-7,'Q4 -1 8 -19 L12 -1 L24 -20 L22 -4 Q22 3 29 -7'),
+  о:joined(19,-7,-11,'C5 -22 20 -24 15 -9 C11 3 0 4 3 -7 Q6 -17 13 -18 Q11 -9 19 -11'),
+  п:joined(21,-5,-3,'Q5 -14 6 -20 L4 -1 Q8 -20 15 -19 C23 -18 9 6 21 -3'),
+  и:joined(22,-8,-4,'L6 -19 Q0 1 6 -1 Q12 -3 18 -19 L15 -6 Q13 3 22 -4')
+}
+function distance(a,b){
+  // Banded dynamic time warping allows a letter to be wider in one sample.
+  let prev=new Float64Array(73).fill(Infinity),next=prev.slice()
+  prev[0]=0
+  for(let i=1;i<=72;i++){
+    next.fill(Infinity)
+    for(let j=Math.max(1,i-6);j<=Math.min(72,i+6);j++){
+      let cost=0
+      for(let k=0;k<6;k++)cost+=Math.abs(a[6*(i-1)+k]-b[6*(j-1)+k])
+      next[j]=cost+Math.min(prev[j-1],prev[j]+.18,next[j-1]+.18)
+    }
+    const temp=prev;prev=next;next=temp
+  }
+  return prev[72]/72
+}
+export function mixedFit(canvas,text){
+  const ref=features(canvas,true)
+  const joins=clamp(115-245*ref.gaps,30,99)
+  const rhythm=clamp(42+60*(ref.spread-1.62),30,82)
+  let hand=base,best=Infinity
+  function evaluate(candidate){
+    const m=synth(text,candidate,true)
+    const score=distance(ref.bands,m.bands)+.03*Math.abs(m.angle-ref.angle)+
+      1.6*Math.abs(Math.log(m.aspect/ref.aspect))+1.4*Math.abs(m.gaps-ref.gaps)+
+      .45*Math.abs(m.spread-ref.spread)+.55*Math.abs(m.bridges-ref.bridges)
+    if(score<best){hand=candidate;best=score}
+    return m
+  }
+  evaluate(base)
+  // The native shapes already lean. Measure their rendered lean before
+  // applying shear; the studio slider limits do not apply to these trials.
+  for(const family of ['round','angular','print']){
+    const h={...base,family,rhythm,joins,roughness:clamp(.66*rhythm,18,52),flourish:78}
+    const native=synth(text,{...h,slant:0},true).angle
+    const tilt=Math.atan(Math.tan(ref.angle*Math.PI/180)-Math.tan(native*Math.PI/180))*180/Math.PI
+    for(const shift of [-6,0,6]){
+      const slant=clamp(tilt+shift,-36,30)
+      const initial=synth(text,{...h,slant})
+      for(const spacing of [6,16,28]){
+        const width=clamp(100*ref.aspect/initial.aspect-(spacing-15)*.8,80,120)
+        evaluate({...h,slant,width,spacing})
+      }
+    }
+  }
+  const letters=[...new Set(text)].filter(c=>pen.library[c]?.length>1)
+  for(const c of letters){
+    const current=hand
+    for(const [i] of pen.library[c].entries()){
+      if(i===pen.baseForm(current.family,c))continue
+      evaluate({...current,forms:{...current.forms,[c]:[i]}})
+    }
+    if(extra[c])evaluate({...current,personalForms:{...current.personalForms,[c]:extra[c]}})
+  }
+  // Estimate a transferable slant on a fixed phrase as well. Otherwise
+  // changing a single letter can dominate the angle of a short line.
+  const selected=hand
+  let error=Infinity
+  for(const shift of [0,-4,4,-8,8,-12,12]){
+    const variant={...selected,slant:clamp(selected.slant+shift,-36,30)}
+    const typical=synth('линии и петли пера',variant,true).angle
+    const observed=synth(text,variant,true).angle
+    const cost=Math.abs(typical-ref.angle)+.45*Math.abs(observed-ref.angle)+.12*Math.abs(shift)
+    if(cost<error){hand=variant;error=cost}
+  }
+  return {hand,angle:ref.angle}
 }
