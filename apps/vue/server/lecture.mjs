@@ -1,6 +1,5 @@
 // Local operator-funded pilot. Never import this module into the browser.
 import {instruction,instructions} from '../src/editor/transform-prompt.mjs'
-import {validSheet,validAlphabet,drawing,readDrawing} from './hand-drawing.mjs'
 import {relayLecture} from './lecture-stream.mjs'
 const endpoint='https://openrouter.ai/api/v1/chat/completions'
 const rates={prompt:.15,completion:.30,request:0}
@@ -34,31 +33,28 @@ export function lectureAPI(format,{key=process.env.PLOTTERY_OPENROUTER_KEY?.trim
       let bytes=0
       for await(const chunk of req){
         bytes+=chunk.length
-        if(bytes>1150000)return reply(413)
+        if(bytes>200000)return reply(413)
         chunks.push(chunk)
       }
       input=JSON.parse(Buffer.concat(chunks).toString())
     }catch{return reply(400)}
-    const visual=input?.task==='draw-hand'
-    if(visual){
-      if(!validSheet(input.image)||!validAlphabet(input.chars)||Object.keys(input).length!==3)return reply(400)
-    }else if(typeof input?.text!=='string'||!input.text.trim()||typeof input.task!=='string'||
+    if(typeof input?.text!=='string'||!input.text.trim()||typeof input.task!=='string'||
       !Object.hasOwn(tasks,input.task)||Object.keys(input).length!==2)return reply(400)
-    if(!visual&&Buffer.byteLength(input.text)>96000)return reply(413)
+    if(Buffer.byteLength(input.text)>96000)return reply(413)
     const time=now()
     while(calls.length&&calls[0]<=time-3600000)calls.shift()
     if(busy||calls.length>=10)return reply(429)
     calls.push(time)
     busy=true
     const controller=new AbortController()
-    const timer=setTimeout(()=>controller.abort(),visual?175000:85000)
+    const timer=setTimeout(()=>controller.abort(),85000)
     res.once('close',()=>controller.abort())
     try{
-      const stream=!visual&&req.headers.accept==='application/x-ndjson'
+      const stream=req.headers.accept==='application/x-ndjson'
       const response=await send(endpoint,{
         method:'POST',signal:controller.signal,redirect:'error',headers:{
           'Content-Type':'application/json',Authorization:'Bearer '+key
-        },body:JSON.stringify(visual?drawing(input.image,input.chars):{
+        },body:JSON.stringify({
           stream,model:'deepseek/deepseek-v4-flash',max_tokens:2400,reasoning:{enabled:false},
           provider:{max_price:rates,sort:'price',data_collection:'deny',allow_fallbacks:false},
           messages:[{role:'system',content:Object.hasOwn(instructions,input.task)?tasks[input.task]:[tasks[input.task],format,
@@ -73,7 +69,6 @@ export function lectureAPI(format,{key=process.env.PLOTTERY_OPENROUTER_KEY?.trim
       if(choice?.finish_reason==='length')return reply(422)
       if(choice?.finish_reason!=='stop'||typeof content!=='string'||!content.trim())return reply(502)
       const charge=Number.isFinite(cost)?cost:undefined
-      if(visual)return reply(200,{fit:readDrawing(content,input.chars),cost:charge})
       reply(200,{text:content.trim(),cost:charge})
     }catch{reply(502)}
     finally{clearTimeout(timer);busy=false}

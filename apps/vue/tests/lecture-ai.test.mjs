@@ -71,32 +71,11 @@ test('Streaming reports partial text, preserves split UTF-8 and rejects incomple
   await assert.rejects(run(),/прервалась/)
 })
 
-test('Direct handwriting generation accepts only an image and a limited alphabet, never model overrides',async t=>{
-  let requests=0
-  const api=await app(t,{key:'demo',send:async(url,init)=>{
-    const body=JSON.parse(init.body)
-    assert.equal(body.model,'openai/gpt-5.5')
-    assert.equal(body.messages[1].content[1].image_url.url,image)
-    assert.ok(body.messages[1].content[0].text.endsWith(chars))
-    assert.equal(body.provider.data_collection,'deny')
-    const result=++requests===1?{seen:'ая',slant:7,letters:{а:'0,30 6,13 12,30|6,16',б:'M0 4H20',в:'1,0 120,14',я:'1,30 4,10'}}:{letters:{а:'invalid'}}
-    return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify(result)}}]})
-  }})
-  const task='draw-hand',chars='абв'
-  const bytes=Buffer.alloc(80)
-  bytes.write('89504e470d0a1a0a0000000d49484452',0,'hex')
-  bytes.writeUInt32BE(960,16);bytes.writeUInt32BE(768,20)
-  const image='data:image/png;base64,'+bytes.toString('base64')
-  for(const extra of [{image:'https://example.org'},{text:'extra'},{chars:'аа'},{chars:'abc def'},{model:'x'},{chars:'0123456789abcdefghijklmnopqrstuvwxyz'}]){
-    assert.equal((await api.post({task,image,chars,...extra})).status,400)
-  }
-  assert.equal(requests,0)
-  const {fit}=await (await api.post({task,image,chars})).json()
-  assert.equal(fit.slant,7)
-  assert.equal(fit.seen,'а')
-  assert.deepEqual(fit.letters,{а:[[[0,0],[6,-17],[12,0]],[[6,-14]]]})
-  assert.equal((await api.post({task,image,chars})).status,502)
-  assert.equal(requests,2)
+test('handwriting images never reach the lecture provider',async t=>{
+  let calls=0
+  const api=await app(t,{key:'mock',send:async()=>{calls++}})
+  assert.equal((await api.post({task:'draw-hand',image:'data:image/png;base64,AAAA',chars:'тп'})).status,400)
+  assert.equal(calls,0)
 })
 
 test('no credential, wrong origin, oversized payload and untrusted model overrides stay local',async t=>{
