@@ -255,6 +255,7 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
   }
   const finalists=results.sort((a,b)=>a.cost-b.cost).slice(0,3)
   for(const [i,result] of finalists.entries()){
+    const doubts=[]
     const tryHand=hand=>{
       const cost=score(hand)
       if(cost<result.cost){result.hand=hand;result.cost=cost}
@@ -302,6 +303,7 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
       }
       const variants=pen.library[c],basis=pen.baseForm(h.family,c)
       let best=cost(h)
+      const ranked=[{index:basis,loss:best}]
       for(let k=0;k<variants.length;k++)if(k!==basis){
         if(k%4===0){await tick();signal?.throwIfAborted()}
         const trial={...h,forms:{...h.forms,[c]:[k]}}
@@ -309,11 +311,20 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
         // printed/cursive character. Strong local evidence can override it.
         const switchesEntry=!!variants[basis].entry!==!!variants[k].entry
         const loss=cost(trial)+(targets.length&&switchesEntry ? .16 : 0)
+        ranked.push({index:k,loss})
         if(loss<best){result.hand=trial;best=loss}
+      }
+      if(targets.length&&ranked.length>1){
+        ranked.sort((a,b)=>a.loss-b.loss)
+        const gap=ranked[1].loss-ranked[0].loss
+        // A relative margin is a ranking heuristic, not a probability.
+        const margin=gap/Math.max(.1,ranked[0].loss)
+        if(margin<.12)doubts.push({letter:c,margin,choices:ranked.slice(0,2).map(r=>r.index)})
       }
       onProgress(Math.round(36+21*(i+(j+1)/chars.length)))
       await tick()
     }
+    result.doubts=doubts.sort((a,b)=>a.margin-b.margin).slice(0,5)
     result.cost=score(result.hand)
     refine()
   }
@@ -333,7 +344,7 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
     await tick()
     signal?.throwIfAborted()
   }
-  return {angle,hands}
+  return {angle,hands,doubts:finalists.map(r=>r.doubts)}
 }
 // Projection deskew and line segmentation. Light gradients are removed in
 // overlapping neighbourhoods before projecting. Never persist the bitmap.

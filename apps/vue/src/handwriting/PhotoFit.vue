@@ -1,13 +1,27 @@
 <script setup lang="ts">
-import {computed,ref,onBeforeUnmount,shallowRef} from 'vue'
+import {computed,ref,onBeforeUnmount} from 'vue'
 import {engine} from './engine'
+import {inContext} from './fit'
 import {photoLines,matchPhoto} from './photo.js'
 import type {Hand} from '../data/model'
 
 const emit=defineEmits<{choose:[hand:Hand]}>()
 const rows=ref<{canvas:HTMLCanvasElement;src:string;checked:boolean;text:string}[]>([])
 const fitting=ref(false),firstOnly=ref(false)
-const baseline=shallowRef<Hand>()
+type Doubt={letter:string;choices:number[]}
+const doubts=ref<Doubt[][]>([]),firstDoubts=ref<Doubt[]>([])
+const baseline=ref<Hand>()
+function word(c:string){
+  const text=(firstOnly.value?selected.value.slice(0,1):selected.value).map(r=>r.text).join(' ')
+  return inContext(text,c).split(/\s+/).find(w=>w.includes(c))??c
+}
+function form(hand:Hand,c:string,k:number){
+  const {page}=engine.render(word(c),hand,{force:{[c]:k},interactive:true})
+  for(const group of page.querySelectorAll<SVGGElement>('[data-letter]')){
+    if(group.dataset.letter===c)group.setAttribute('stroke','#008475')
+  }
+  return page.outerHTML
+}
 const selected=computed(()=>rows.value.filter(r=>r.checked))
 const progress=ref(-1),error=ref(''),hands=ref<Hand[]>([])
 const phrase=ref('Утро в городе. Пишу пару строк, чтобы сравнить буквы и расстояния между словами.')
@@ -48,9 +62,11 @@ async function fit(){
     const lines=selected.value.slice()
     if(lines.length>1){
       const first=await matchPhoto(lines.slice(0,1),signal,(p:number)=>{progress.value=Math.round(p*.25)})
+      firstDoubts.value=first.doubts[0]
       baseline.value=first.hands[0] as Hand
     }
     const result=await matchPhoto(lines,signal,(p:number)=>{progress.value=lines.length>1?25+Math.round(p*.75):p})
+    doubts.value=result.doubts
     hands.value=result.hands as Hand[]
   }catch(e){if(!signal.aborted)error.value=e instanceof Error?e.message:'Попробуйте другие строки'}
   finally{if(!signal.aborted)progress.value=-1}
@@ -84,16 +100,35 @@ async function fit(){
       </div>
       <img v-for="(row,i) in (firstOnly?selected.slice(0,1):selected)" :key="i" :src="row.src" alt="Образец">
       <input v-model="phrase" maxlength="150" aria-label="Проверить на своём тексте">
-      <button class="result" v-for="({hand,svg},i) in results" :key="i" @click="emit('choose',hand)">
+      <template v-for="({hand,svg},i) in results" :key="(firstOnly?'first':'all')+i">
+      <button class="result" @click="emit('choose',hand)">
         <b>{{i+1}} · {{engine.families[hand.family!].name}}</b><span>Выбрать и настроить →</span>
         <div v-html="svg"></div>
       </button>
+      <details v-if="(firstOnly?firstDoubts:doubts[i])?.length" class="doubts">
+        <summary>Уточнить похожие буквы · {{(firstOnly?firstDoubts:doubts[i]).map(d=>d.letter).join(', ')}}</summary>
+        <p>Эти формы одинаково близки к образцу. Выберите привычное написание или пропустите. Изменится только вариант {{i+1}}.</p>
+        <div v-for="{letter,choices} in firstOnly?firstDoubts:doubts[i]" :key="letter" class="pair">
+          <b>{{letter}}</b>
+          <button v-for="(k,n) in choices" :key="k" :aria-label="letter+' в слове '+word(letter)+', образец '+(n+1)"
+            :aria-pressed="(hand.forms[letter]?.[0]??engine.baseForm(hand.family,letter))===k"
+            @click="hand.forms[letter]=[k]" v-html="form(hand,letter,k)"></button>
+        </div>
+      </details>
+      </template>
       <button class="quiet" @click="stop();hands=[];error=''">Изменить образцы</button>
     </template>
   </section>
 </template>
 <style scoped>
-.photo{display:grid;gap:12px;justify-items:start;max-width:760px;margin:auto}
+.doubts{width:100%;font-size:.88rem;margin-bottom:6px}
+summary{color:var(--accent);cursor:pointer;font-weight:600}
+.doubts p{color:var(--muted);margin:8px 0}
+.pair{display:grid;grid-template-columns:24px repeat(2,minmax(0,1fr));align-items:center;gap:8px;margin:8px 0}
+.pair button{background:white;border-radius:10px;border:2px solid var(--line);padding:5px}
+.pair [aria-pressed=true]{border-color:var(--btn);box-shadow:0 0 0 2px var(--tint)}
+.pair :deep(svg){display:block;width:100%;height:65px}
+.photo{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;justify-items:start;max-width:760px;margin:auto}
 .inline [aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .photo>*{min-width:0;max-width:100%}
 .pick,.result{padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}
