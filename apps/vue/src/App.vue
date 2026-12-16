@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
-import {useStudio} from './data/store'
+import {snapshot,useStudio} from './data/store'
 import {toggleMark} from './data/paragraphs'
 import type {ParagraphStyle} from './data/model'
 import {randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame,type NotebookPaper,type Records,type SavedHand} from './data/model'
@@ -63,6 +63,7 @@ const exportMode=computed<Mode>(()=>exportKind.value==='sheet'?'write':mode.valu
 const firstVisit=ref(false)
 const saveProblem=computed(()=>store.documentSaveError||store.saveError)
 const editTarget=shallowRef<SavedHand>()
+const hideStart=ref(false)
 const profileOpen=ref(false), current=ref(0), selected=ref(''), guideOpen=ref(false), guideStep=ref(0)
 const styleSource=ref<'editor'|'add'|'welcome'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
@@ -426,6 +427,23 @@ async function findMissingLetter(){
 function closeGuide() {
   guideOpen.value=false;firstVisit.value=false;user.onboarded=true
 }
+const priorSpeed=shallowRef<{before:Records['handwriting'];after:string}>()
+watch(()=>doc.id,()=>{priorSpeed.value=undefined})
+watch(()=>priorSpeed.value&&JSON.stringify(handwriting),value=>{
+  if(priorSpeed.value&&value!==priorSpeed.value.after)priorSpeed.value=undefined
+})
+function undoSpeed(){
+  if(priorSpeed.value&&!printLocked.value)applyStyle(priorSpeed.value.before)
+  priorSpeed.value=undefined
+}
+function applySpeed(patch:Partial<Records['handwriting']['hand']>){
+  if(printLocked.value)return
+  const hand={...handwriting.hand,...patch}
+  delete hand.review
+  const before=snapshot(handwriting)
+  applyStyle({...handwriting,hand,savedId:undefined})
+  priorSpeed.value={before,after:JSON.stringify(handwriting)}
+}
 function applyStyle(value:Records['handwriting']) {
   if(printLocked.value)return
   store.activateHand(value)
@@ -525,7 +543,8 @@ async function download(all=false) {
       <h1 v-else>Экспорт документа</h1>
       <div v-if="editing" class="working-details">
         <button class="paper-shortcut" :disabled="printLocked" aria-label="Выбрать бумагу" @click="openPaper"><Icon name="page"/>{{paperName}} · {{rulings[doc.ruling]}}<span aria-hidden="true">⌄</span></button>
-        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex"/>
+        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex" :doc="doc" :bed="user.bed" :hand="printLocked?undefined:renderHand" @apply="applySpeed"/>
+        <button v-if="priorSpeed&&!printLocked" class="link-btn" @click="undoSpeed">Вернуть прежний почерк</button>
       </div>
       <p v-else>{{doc.title || 'Без названия'}}</p>
     </div>
@@ -568,7 +587,18 @@ async function download(all=false) {
         <button class="zoom-control" :aria-pressed="zoomed" @click="toggleZoom">{{zoomed?'Лист целиком':compact?'Увеличить':'По ширине окна'}}</button>
         <a v-if="!editing" class="mobile-jump" href="#export-tools">К экспорту</a>
       </PageNavigation>
-      <SheetPreview ref="preview" :pages="pages" :index="pageIndex" :doc="pageDoc" :mode="mode" :theme="user.theme" :read-only="printLocked" :printable="editing&&tool==='paper'?sheetReach:undefined" :artwork="!editing&&exportKind==='sheet'" :travel="travel&&exportKind==='paths'" :selection="tool==='blocks'&&!printLocked?blockId:''" :part="partId" @select="selectBlock" @move="moveNode" @place="placeBlock" @turn="turnPage" @edit="changeText" @activate="startWriting" @range="(start,end,head)=>{range={start,end,head}}" @scan="scan=$event"/>
+      <SheetPreview ref="preview" :pages="pages" :index="pageIndex" :doc="pageDoc" :mode="mode" :theme="user.theme" :read-only="printLocked" :printable="editing&&tool==='paper'?sheetReach:undefined" :artwork="!editing&&exportKind==='sheet'" :travel="travel&&exportKind==='paths'" :selection="tool==='blocks'&&!printLocked?blockId:''" :part="partId" @select="selectBlock" @move="moveNode" @place="placeBlock" @turn="turnPage" @edit="changeText" @activate="startWriting" @range="(start,end,head)=>{range={start,end,head}}" @scan="scan=$event">
+        <div v-if="editing&&!printLocked&&!doc.text&&!doc.blocks.length&&tool==='text'&&!hideStart" class="blank-help">
+          <button class="dismiss" aria-label="Скрыть подсказку на листе" @click="hideStart=true">×</button>
+          <strong>Начните писать на листе</strong>
+          <p>Вставьте текст или выберите источник в меню «Добавить».</p>
+          <div>
+            <button @click="addMaterial('document')"><Icon name="pages"/>Из файла</button>
+            <button @click="addMaterial('speech')"><Icon name="mic"/>Из аудио</button>
+            <button @click="addMaterial('notes')"><Icon name="spark"/>Конспект</button>
+          </div>
+        </div>
+      </SheetPreview>
       <PageNavigation :count="pages.count" :index="pageIndex" :description="sheetDescription" @turn="navigatePage" v-if="pages.count>1" bottom/>
     </section>
     <aside>
@@ -706,10 +736,22 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
-<StudioGuide @choose="closeGuide();returnToEditor();nextTick(()=>addMaterial($event))" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide @choose="action=>{if(firstVisit&&action!=='notes')onDocumentOpened();closeGuide();returnToEditor();nextTick(()=>addMaterial(action))}" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="returnToEditor();styleSource='add'" @edit="chooseHandwriting"/>
 <ProfilePanel v-if="profileOpen&&store.ready" @close="profileOpen=false" @tour="profileOpen=false;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>
 </template>
+
+<style scoped>
+.blank-help{position:absolute;top:21%;left:50%;transform:translateX(-50%);width:min(92%,420px);padding:20px 14px;text-align:center;color:#243759;border:1px solid #dde5f2;background:#f8faffed;border-radius:14px;line-height:1.4}
+.blank-help .dismiss{position:absolute;right:3px;top:3px;color:#536584;width:26px;height:26px;background:transparent}
+.blank-help strong{font-size:clamp(.86rem,2vw,1rem)}
+.blank-help p{font-size:.84rem;color:#526584;margin:6px auto 12px;max-width:275px}
+.blank-help div{display:flex;justify-content:center;gap:5px;flex-wrap:wrap}
+.blank-help div button{display:inline-flex;align-items:center;gap:5px;color:#214fc8;background:white;border:1px solid #d3def5;padding:7px;border-radius:8px;font-size:.79rem;font-weight:600}
+.blank-help div button:hover{background:#e9efff}
+.blank-help .icon{width:16px;height:16px;color:inherit}
+@media(max-width:600px){.blank-help{padding:22px 6px 12px}.blank-help .icon{display:none}.blank-help div button{padding:6px 4px;font-size:.76rem}}
+</style>

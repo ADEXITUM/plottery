@@ -168,6 +168,39 @@ async function recovery(oldProfile){
   }finally{await page.close()}
 }
 
+async function startAndCompare(){
+  const page=await browser.newPage({viewport:{width:390,height:844}})
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  page.setDefaultTimeout(12000)
+  try{
+    await page.goto(url.href)
+    await click('Из PDF или Word')
+    await page.locator('dialog.doc-import[open]').waitFor()
+    assert.equal(await page.locator('#phrase').inputValue(),'')
+    await page.keyboard.press('Escape')
+    await page.locator('.blank-help').waitFor()
+    await page.locator('#phrase').focus()
+    await page.keyboard.insertText('Проверка времени печати. Проверяем переносы и страницы. '.repeat(60))
+    await page.locator('.estimate').getByText(/Весь документ/).waitFor()
+    const joins=()=>page.locator('.sheet-frame [data-pen-join]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))
+    const old=await joins()
+    await click('Сравнить время')
+    const review=page.locator('dialog[aria-labelledby="speed-title"]')
+    await review.locator('section').nth(1).waitFor()
+    assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    assert.ok(await review.locator('[data-pen-join][stroke="#008475"]').count()>0)
+    await click('Оставить текущий')
+    assert.deepEqual(await joins(),old)
+    await click('Сравнить время')
+    await click('Применить к документу')
+    await page.waitForFunction(n=>document.querySelectorAll('.sheet-frame [data-pen-join]').length>n,old.length)
+    await click('Вернуть прежний почерк')
+    await page.waitForFunction(n=>document.querySelectorAll('.sheet-frame [data-pen-join]').length===n,old.length)
+    assert.deepEqual(await joins(),old)
+    console.log('Direct PDF start, multi-page time comparison, apply and restore passed')
+  }finally{await page.close()}
+}
+
 async function markdown(raw){
   const page=await browser.newPage()
   page.setDefaultTimeout(5000)
@@ -182,6 +215,7 @@ async function markdown(raw){
   }finally{await page.close()}
 }
 try{
+  if(!baseline)await startAndCompare()
   const source=await materials()
   if(!baseline)for(const flag of [false,true]){await recovery(flag);await markdown(flag)}
   for(const width of [1280,390])await run(width,source)

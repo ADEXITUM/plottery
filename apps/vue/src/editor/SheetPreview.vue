@@ -118,4 +118,5 @@ function finish(e:PointerEvent,cancelled=false) {
   <SheetWriting v-if="mode==='write'&&!readOnly" ref="writer" :doc="doc" :pages="pages" :index="index" @edit="(value,inputType,afterFigures)=>emit('edit',value,inputType,afterFigures)" @activate="emit('activate')" @range="(a,b,h)=>emit('range',a,b,h)" @turn="emit('turn',$event)"/>
   <ObjectHandles v-if="mode==='write'&&!readOnly&&active&&box?.page===index" :block="active" :box="box" :paper="size(doc)" :flow-size="flowSize" @resize="resize" @move="moveFigure"/>
   <PlacementOverlay v-if="mode==='write'&&!readOnly&&selection&&(!active?.mode||active.mode==='flow')" :id="selection" :pages="pages" :index="index" :doc="doc" @place="(id,after)=>emit('place',id,after)" @turn="emit('turn',$event)"/>
+  <slot/>
 </div><span v-if="busy" class="render-status">Проявляем скан…</span></div><p v-if="error" class="output-error" role="alert">{{error}}</p></template>

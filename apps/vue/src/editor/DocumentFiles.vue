@@ -8,7 +8,7 @@ import {typeset} from '../rendering/pages'
 import type {Records} from '../data/model'
 const store=useStudio(), dialog=ref<HTMLDialogElement>(),input=ref<HTMLInputElement>()
 const pending=ref<Records>(),notice=ref(''),busy=ref(false)
-defineProps<{backupOnly?:boolean;disabled?:boolean}>()
+defineProps<{backupOnly?:boolean;disabled?:boolean;label?:string}>()
 const emit=defineEmits<{opened:[]}>()
 function show(){pending.value=undefined;notice.value='';dialog.value?.showModal()}
 async function save(){
@@ -41,7 +41,7 @@ async function open(){
     <p v-if="notice" role="status">{{notice}}</p>
   </div>
   <template v-else>
-    <button class="quiet" :disabled="!store.ready||disabled" @click="show">Импортировать</button>
+    <button class="quiet" :disabled="!store.ready||disabled" @click="show">{{label??'Импортировать'}}</button>
     <dialog ref="dialog" class="image-dialog" aria-label="Файлы Plottery">
       <header class="welcome-head"><h2>Файлы Plottery</h2><button class="dismiss" :disabled="busy" @click="dialog?.close()" aria-label="Закрыть">×</button></header>
       <p>Файл .plottery-doc.json хранит текст, почерк и настройки бумаги для дальнейшего редактирования.</p>

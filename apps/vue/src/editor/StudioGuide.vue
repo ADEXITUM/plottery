@@ -49,6 +49,23 @@ watchEffect(()=>{
 function close(){
   if(!busy.value&&(!hasText.value||window.confirm('Закрыть без сохранения введённого текста?')))emit('close')
 }
+const routes=[
+  {id:'document',icon:'pages',name:'Из PDF или Word',hint:'Выберите текст, рисунки или скан'},
+  {id:'speech',icon:'mic',name:'Из записи',hint:'Загрузите аудио или включите микрофон'},
+  {id:'notes',icon:'spark',name:'Собрать конспект',hint:'Подберите объём под число страниц'},
+  {id:'generate',icon:'pen',name:'По теме с ИИ',hint:'Опишите, о чём написать лекцию'},
+] as const
+async function start(action:Action){
+  if(busy.value)return
+  if(hasText.value&&!window.confirm('Перейти без сохранения введённого текста?'))return
+  if(!props.firstVisit||action==='notes'){emit('choose',action);return}
+  busy.value=true
+  try{
+    await store.newDocument()
+    emit('choose',action)
+  }catch{problem.value='Не удалось создать документ. Проверьте свободное место.'}
+  finally{busy.value=false}
+}
 async function create(){
   if(busy.value)return
   problem.value=''
@@ -70,9 +87,6 @@ onMounted(()=>modal.value?.showModal())
 <template>
   <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting,welcome:index<0}" aria-labelledby="guide-title" @cancel.prevent="close">
     <div class="guide-top"><span id="guide-title">{{index<0?'Добро пожаловать в Plottery':'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" :disabled="busy" @click="close">×</button></div>
-    <div v-if="firstVisit" v-show="index<0" class="welcome-sample" aria-hidden="true">
-      <div ref="greeting"></div>
-    </div>
     <div v-if="index>0" class="guide-illustration" aria-hidden="true">
       <svg viewBox="0 0 220 104" fill="none">
         <g v-if="index===1" stroke-linecap="round" stroke-linejoin="round">
@@ -95,6 +109,8 @@ onMounted(()=>modal.value?.showModal())
       </svg>
     </div>
     <template v-if="index<0">
+      <div class="launch"><section>
+      <div class="welcome-sample" aria-hidden="true"><div ref="greeting"></div></div>
       <h2 ref="heading" tabindex="-1">Попробуйте свой текст</h2>
       <textarea v-model="draft" aria-label="Ваш текст" placeholder="Напишите пару слов или вставьте целую лекцию" rows="3" :disabled="busy" @input="problem=''" @keydown.ctrl.enter.prevent="create" @keydown.meta.enter.prevent="create"/>
       <label v-if="formatted" class="check"><input type="checkbox" v-model="plain" :disabled="busy" @change="problem=''">Оставить исходный текст без разбора разметки</label>
@@ -103,10 +119,18 @@ onMounted(()=>modal.value?.showModal())
         <button class="primary" autofocus :disabled="busy" @click="create"><Icon name="page"/>{{busy?'Сохраняем…':hasText?'Открыть на листе':'Начать с чистого листа'}}</button>
         <template v-if="!hasText">
           <button class="quiet" :disabled="busy" @click="close">Открыть пример</button>
-          <DocumentFiles :disabled="busy" @opened="emit('opened')"/>
+          <DocumentFiles label="Файл Plottery" :disabled="busy" @opened="emit('opened')"/>
         </template>
       </div>
-      <p class="guide-tip">{{hasText?'Вы видите первые слова. Весь текст откроется в новом документе.':'Начните с чистого листа. В меню «Добавить» можно открыть PDF, Word, аудио или собрать конспект под нужное число страниц.'}}</p>
+      <p v-if="hasText" class="guide-tip">Весь текст откроется в новом документе.</p>
+      </section>
+      <section class="routes">
+        <h3>Начать с материала</h3>
+        <button v-for="r in routes" :key="r.id" :disabled="busy" :aria-label="r.name" @click="start(r.id)">
+          <Icon :name="r.icon"/><span>{{r.name}}<small>{{r.hint}}</small></span><Icon name="next"/>
+        </button>
+        <p>Потом можно сменить почерк, выбрать бумагу и сохранить PDF или печатать на плоттере.</p>
+      </section></div>
       <footer v-if="!hasText&&!busy">
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
@@ -121,7 +145,7 @@ onMounted(()=>modal.value?.showModal())
         <button v-for="(item,i) in examples" :key="i" :aria-pressed="example===i" @click="example=i"><Icon :name="item.icon"/>{{item.name}}</button>
       </div>
       <p aria-live="polite">{{examples[example].body}}</p>
-      <button class="quiet" @click="emit('choose',examples[example].action)">{{examples[example].label}}</button>
+      <button class="quiet" @click="start(examples[example].action)">{{examples[example].label}}</button>
     </div>
     <p v-else class="guide-tip">{{steps[index].tip}}</p>
     <button v-if="index===1" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
@@ -140,11 +164,22 @@ onMounted(()=>modal.value?.showModal())
 .studio-guide {width:min(450px,calc(100vw - 28px));max-height:92dvh;overflow:auto;margin:auto;padding:24px;border:1px solid var(--line);border-radius:18px;background:var(--surface);color:var(--text)}
 .studio-guide::backdrop {background:#10212da6}
 .studio-guide.covered {opacity:0}
-.studio-guide.welcome {margin-block-start:max(4dvh,50dvh - 300px);max-height:min(92dvh,46dvh + 300px)}
+.studio-guide.welcome{width:min(824px,calc(100vw - 28px));margin-block-start:max(4dvh,50dvh - 320px)}
+.launch{display:grid;grid-template-columns:1fr 1fr;gap:28px;align-items:start;margin-top:14px}
+.launch section{min-width:0}
+
+.routes{display:grid;gap:5px;padding:16px;border-radius:16px;background:var(--bg)}
+.routes h3{font-size:1rem;padding:4px 8px}
+.routes button{display:grid;grid-template-columns:auto 1fr auto;align-items:center;text-align:left;padding:10px 8px;gap:12px;border-radius:10px;color:var(--text);font-weight:600}
+.routes button:hover,.routes button:focus-visible{background:var(--surface)}
+.routes .icon{color:var(--accent)}
+.routes small,.routes p{display:block;font-size:.8rem;color:var(--muted);font-weight:400;line-height:1.4}
+.routes p{margin:5px 8px;border-top:1px solid var(--line);padding-top:10px}
+@media(max-width:710px){.launch{grid-template-columns:1fr;gap:14px}.routes{padding:8px}.routes button{padding:5px 8px}.routes p{display:none}.studio-guide.welcome{width:min(460px,calc(100vw - 20px));margin-block-start:4dvh}}
 .studio-guide.covered::backdrop {background:transparent}
 .guide-top,.guide-progress,.studio-guide>footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
 .guide-top {font-size:.92rem;font-weight:650}
-.welcome-sample {display:grid;place-items:center;overflow:hidden;margin:16px 0 20px;height:clamp(94px,19dvh,148px);background:radial-gradient(var(--dot) .85px,transparent 1px) 0 0/14px 14px,var(--board);border-radius:12px}
+.welcome-sample {display:grid;place-items:center;overflow:hidden;margin:0 0 12px;height:clamp(94px,16dvh,134px);background:radial-gradient(var(--dot) .85px,transparent 1px) 0 0/14px 14px,var(--board);border-radius:12px}
 .welcome-sample>div {width:83%;transform:rotate(-4deg);padding:8px 0 8px 5%;border-radius:4px;box-shadow:0 5px 14px #0c284e22;background:linear-gradient(90deg,transparent 8%,#faadb4 8% calc(8% + 1px),transparent calc(8% + 1px)),repeating-linear-gradient(#fffefa 0 21px,#d3e3f7 21px 22px)}
 .welcome-sample :deep(svg) {display:block;width:100%;height:clamp(48px,10dvh,76px)}
 .guide-illustration {margin:16px 0 18px;background:var(--board);border:1px solid var(--line);border-radius:12px}
@@ -175,7 +210,7 @@ onMounted(()=>modal.value?.showModal())
 .studio-guide .check{margin-top:8px}
 .studio-guide .check input{flex-shrink:0}
 .start-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
-@media(max-width:480px){.studio-guide{padding:16px}.studio-guide h2{font-size:1.16rem}.welcome-sample{height:100px;margin:10px 0}.start-options .quiet{padding-inline:5px;font-size:.88rem}.studio-guide>footer{gap:4px;margin-top:12px;padding-top:10px}}
+@media(max-width:480px){.studio-guide{padding:16px}.studio-guide h2{font-size:1.16rem}.welcome-sample{height:82px;margin:0 0 8px}.start-options .quiet{padding-inline:5px;font-size:.88rem}.studio-guide>footer{gap:4px;margin-top:12px;padding-top:10px}}
 @media(max-height:620px) and (max-width:480px){.welcome-sample{height:74px;margin:6px 0}.studio-guide textarea{height:4.8em}.studio-guide>footer{margin-top:8px;padding-top:8px}}
 .start-options .primary {grid-column:1/-1}
 .studio-guide>footer {flex-wrap:wrap}

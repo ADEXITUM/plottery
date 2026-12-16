@@ -19,11 +19,11 @@ export function motionTime(lines:PenPoint[][],speed:PrintSpeed,scale=1,contact=5
     x=end[0]*scale;y=end[1]*scale
     count++
   }
-  if(!count)return {seconds:0,lifts:0,verticalSeconds:0}
+  if(!count)return {seconds:0,lifts:0,verticalSeconds:0,travelSeconds:0}
   travel+=Math.hypot(park[0]-x,park[1]-y)
   const vertical=2*(count*contact+(clearances+1)*1.5)
   const minutes=ink/(fast?5000:1800)+travel/(fast?5000:3000)+vertical/(fast?1200:600)
-  return {seconds:minutes*60*1.12,lifts:count,verticalSeconds:vertical/(fast?1200:600)*60*1.12}
+  return {seconds:minutes*60*1.12,lifts:count,travelSeconds:travel/(fast?5000:3000)*60*1.12,verticalSeconds:vertical/(fast?1200:600)*60*1.12}
 }
 
 export function estimateSeconds(...args:Parameters<typeof motionTime>){

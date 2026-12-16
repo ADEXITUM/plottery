@@ -487,7 +487,7 @@ async function backupAfterFailure(storage){
   await page.locator('#phrase').waitFor({state:'attached'})
   assert.equal(await page.locator('#phrase').inputValue(),text)
   const fresh=await createPage(false)
-  await fresh.click('Импортировать')
+  await fresh.click('Файл Plottery')
   await fresh.page.locator('dialog[open] input[type=file]').setInputFiles({
     name:download.suggestedFilename(),mimeType:'application/json',buffer:file
   })
