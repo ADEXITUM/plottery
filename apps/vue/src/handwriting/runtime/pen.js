@@ -92,6 +92,51 @@
     's':running(17,'Q8 -12 12 -20 C8 -14 18 -1 7 -1 Q1 -3 7 -6 Q11 1 17 -5'),
   };
   for(const [letters,glyph] of Object.entries(alternates))for(const c of letters)library[c].push(glyph);
+  // Connected block letters retain a single stem on т and a square shoulder on п.
+  // The crossbar is retraced before the downstroke so it needs no separate lift.
+  const block={
+    т:{w:21,strokes:['M1 -19 Q9 -20 19 -19 Q14 -19.5 10 -19.5 L10 -4 Q10 3 21 -5'],exit:[21,-5,1,-.7]},
+    п:running(22,'Q3 -8 4 -18 Q11 -20 17 -18 L17 -4 Q17 2 22 -5'),
+    р:running(22,'L5 -18 L5 11 L5 -13 C12 -27 23 -16 16 -6 Q12 -1 6 -5 Q12 2 22 -5'),
+    ч:running(21,'L4 -18 L4 -11 Q4 -6 15 -10 L16 -19 L16 -3 Q16 2 21 -5'),
+    а:running(21,'Q3 -8 5 -14 Q10 -22 15 -15 C5 -25 0 0 10 -1 Q15 -2 16 -18 L16 -4 Q16 2 21 -5'),
+    о:running(21,'Q4 -9 5 -14 C9 -25 20 -17 16 -6 C12 5 0 -2 5 -14 Q4 5 21 -5'),
+    и:running(22,'L5 -19 L5 -2 Q6 1 17 -18 L17 -4 Q17 1 22 -5'),
+    е:running(19,'Q3 -6 4 -10 L15 -10 C17 -22 4 -21 4 -10 Q4 5 19 -5'),
+    с:running(18,'Q4 -9 6 -15 Q10 -21 15 -16 C7 -26 0 -3 8 -1 Q13 0 18 -5'),
+    н:running(22,'L5 -19 L5 -1 L5 -10 L17 -10 L17 -19 L17 -3 Q17 1 22 -5'),
+    л:running(21,'Q3 0 5 -5 L10 -19 L16 -3 Q17 1 21 -5'),
+    у:running(21,'L4 -18 Q6 -8 12 -3 L18 -19 C12 2 7 14 3 10 Q2 7 21 -5'),
+  };
+  const blockForms={};
+  for(const [c,g] of Object.entries(block))blockForms[c]=library[c].push(g)-1;
+  const distinctions={
+    т:[
+      {w:20,strokes:['M2 -19 L18 -19','M10 -19 L10 0']},
+      running(31,'Q4 -8 6 -19 L5 -1 C6 -23 17 -26 16 -13 L15 -1 C16 -22 27 -25 26 -14 L25 -4 Q25 3 31 -5'),
+      running(29,'L7 -18 L4 -1 Q16 -30 15 -14 L13 -1 Q25 -31 24 -13 Q20 5 29 -5','M6 -25 Q15 -23 26 -26'),
+      running(27,'L6 -18 L4 -1 L14 -19 L12 -1 L23 -19 L21 -4 Q21 2 27 -5'),
+    ],
+    п:[
+      {w:20,strokes:['M3 0 L3 -19 L17 -19 L17 0']},
+      running(24,'Q4 -9 6 -19 L5 -1 C5 -24 20 -24 19 -13 L18 -5 Q18 2 24 -5'),
+      running(20,'L7 -20 L4 -1 L8 -16 L17 -19 L15 -4 Q15 2 20 -5'),
+      running(22,'Q5 -11 4 -2 L5 -16 C5 -20 17 -21 18 -17 Q14 5 22 -5'),
+    ],
+    р:[
+      {w:19,strokes:['M3 10 L3 -18 L3 -12 C5 -22 17 -22 16 -10 C15 0 6 0 3 -6']},
+      running(22,'L7 -19 C6 -1 7 16 2 13 C-2 10 9 -23 16 -18 Q21 -14 14 -3 Q11 1 22 -5'),
+      running(23,'L6 -19 L5 13 L6 -11 C9 -25 21 -21 18 -10 Q16 -3 7 -5 Q14 0 23 -5'),
+      running(20,'L8 -21 L2 14 Q9 -22 16 -18 C20 -16 9 4 20 -5'),
+    ],
+    ч:[
+      {w:20,strokes:['M3 -19 L3 -11 Q3 -7 16 -10 L16 -19 L16 0']},
+      running(22,'Q5 -9 6 -19 C1 -2 12 -5 18 -16 L19 -20 L16 -3 Q16 3 22 -5'),
+      running(19,'L6 -18 L4 -9 L14 -10 L16 -19 L14 -3 Q14 2 19 -5'),
+      running(24,'Q6 -9 7 -17 C7 -22 2 -19 5 -12 C8 -3 18 -10 20 -19 Q13 6 24 -5'),
+    ],
+  };
+  for(const [c,forms] of Object.entries(distinctions))library[c].push(...forms);
   const families = {
     round:{name:'Связный округлый',slant:8,spacing:15,joins:95,roughness:18,size:100},
     angular:{name:'Угловатый',slant:14,spacing:20,joins:60,roughness:30,size:95},
@@ -208,11 +253,11 @@
     // Decide once per pair. Never plan across a space, a lifted form or a mark.
     for(let i=1;i<shapes.length;i++){
       if(shapes[i-1]?.glyph.exit&&shapes[i]?.glyph.entry&&random(seed,i,5)<profile.joins/100){
-        shapes[i].incoming=transition(chars[i-1],chars[i],profile,i);
+        shapes[i].incoming=transition(chars[i-1],chars[i],profile,i,shapes[i-1].glyph.exit,shapes[i].glyph.entry);
       }
     }
     for(const [i,shape] of shapes.entries())if(shape) {
-      const next=shapes[i+1]?.glyph.entry && random(seed,i+1,5)<profile.joins/100;
+      const next=shapes[i+1]?.incoming;
       const style=makeVariation(profile,i,shape.glyph,next?chars[i+1]:undefined,shape.incoming,shapes[i+1]?.incoming);
       shape.style=style;
       shape.advance=shape.glyph.w*style.sx+style.gap;
@@ -249,23 +294,33 @@
   // choice while a stable per-occurrence seed breaks repeated silhouettes.
   const transitions=[
     [0,0,0,0], [2,4,.38,.25], [-4,-3,-.35,-.25], [4,-4,.20,-.27],
-    [-4,3,-.24,.24], [1,1,-.42,.42], [2,0,.45,-.45], [-1,-1,.06,.06]
+    [-4,3,-.24,.24], [1,1,-.42,.42], [2,0,.45,-.45], [-1,-1,.06,.06],
+    [1,2,.08,.35], [-1,-2,-.29,-.05], [2,0,.25,.04], [0,-1,.04,-.32],
+    [1,-1,.18,-.22], [-1,1,-.17,.24], [0,2,.04,.12], [-2,0,-.11,-.04]
   ];
-  function transition(left,right,profile,index){
+  function transition(left,right,profile,index,exit,entry){
     const pair=Math.imul(left.codePointAt(0),31)^right.codePointAt(0);
     const {random}=window.PocherkVariation,seed=profile.seed??0;
     const strength=Math.max(0,Math.min(100,profile.flourish??55))/100;
     const pick=random(seed,index,pair),balance=random(seed,index,pair^0x25d1);
     const roll=random(seed,index,pair^0x7e21);
-    const high='обвobrvw'.includes(left);
-    const low='лмяaimun'.includes(right);
-    const kind=roll<.24?(high?2:low?1:3):Math.floor((roll-.24)*transitions.length/.76);
+    // Tall outgoing ovals need a descent, while adjacent stems should
+    // not acquire an extra peak that reads as another letter.
+    const stems='иптшщцчнmnui',rising='птрчиншnmur'.includes(right);
+    const crowded=stems.includes(left)&&rising;
+    const low='лмя'.includes(right);
+    const drop=entry[1]-exit[1];
+    const kinds=crowded?[0,7,8,10,12,13,14,15]:
+      low?[1,8,10,14]:drop>3?[4,5,8,13,15]:
+      drop< -3?[3,6,9,11,12]:rising?[0,3,7,10,11,12]:null;
+    const kind=kinds&&roll<.82?kinds[Math.floor(roll*kinds.length/.82)]:
+      Math.floor(random(seed,index,pair^0x2da3)*transitions.length);
     const preference=profile.connection;
     const preferred=preference==='wave'?[2,-2,.52,-.55]:preference==='arch'?[-3,-2,-.55,-.38]:
       preference==='flat'?[0,0,.05,-.06]:null;
     const use=preferred&&random(seed,index,pair^0xb854)<.73;
     const [out,into,bow,returnBow]=use?preferred:transitions[kind];
-    const amplitude=Math.sqrt(strength)*(.78+.42*pick);
+    const amplitude=Math.sqrt(strength)*(.78+.42*pick)*(crowded ? .64 : 1);
     // Borrow a little of each terminal to give the curve space. The advance
     // and line breaks stay fixed. Do not retract either end on a plain join.
     const shorten=kind===0?0:amplitude*(.7+1.25*balance);
@@ -294,6 +349,12 @@
         n[1]+=(b+dy*(n[0]-a)/dx-n[1])*blend+shift*returnBow;
       }
       if(m[0]<a||n[0]>c||n[0]<m[0])continue;
+      // Bound vertical overshoot by the actual gap after slant and compression.
+      // A wide bow on a narrow gap produces a spike between adjacent stems.
+      const margin=Math.min(2.6,dx*.44);
+      for(const handle of [m,n]){
+        handle[1]=Math.max(Math.min(b,d)-margin,Math.min(Math.max(b,d)+margin,handle[1]));
+      }
       const curve=[];
       window.PocherkVariation.flatten(curve,p,m,n,q);
       // Endpoints coincide with the adjoining strokes. Exclude only that contact.
@@ -409,5 +470,5 @@
     link.href=url; link.download='roscherk.svg'; link.click();
     setTimeout(()=>URL.revokeObjectURL(url),15000);
   }
-  window.PocherkPen = { render, writer, svg, library, originalCount, legacyCount, families, withFamily, baseForm, download };
+  window.PocherkPen = { render, writer, svg, library, blockForms, originalCount, legacyCount, families, withFamily, baseForm, download };
 })();

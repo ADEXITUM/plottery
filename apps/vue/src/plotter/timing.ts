@@ -5,7 +5,7 @@ export type PrintSpeed='standard'|'fast'
 
 // Same legs as motion.Planner. Preview assumes a typical 5 mm contact and
 // 1.5 mm clearance. Actual acceleration and USB latency vary with the device.
-export function estimateSeconds(lines:PenPoint[][],speed:PrintSpeed,scale=1,contact=5,park:PenPoint=[200,30]){
+export function motionTime(lines:PenPoint[][],speed:PrintSpeed,scale=1,contact=5,park:PenPoint=[200,30]){
   const fast=speed==='fast'
   let ink=0,travel=0,clearances=0,count=0
   let x=park[0],y=park[1]
@@ -19,11 +19,15 @@ export function estimateSeconds(lines:PenPoint[][],speed:PrintSpeed,scale=1,cont
     x=end[0]*scale;y=end[1]*scale
     count++
   }
-  if(!count)return 0
+  if(!count)return {seconds:0,lifts:0,verticalSeconds:0}
   travel+=Math.hypot(park[0]-x,park[1]-y)
   const vertical=2*(count*contact+(clearances+1)*1.5)
   const minutes=ink/(fast?5000:1800)+travel/(fast?5000:3000)+vertical/(fast?1200:600)
-  return minutes*60*1.12
+  return {seconds:minutes*60*1.12,lifts:count,verticalSeconds:vertical/(fast?1200:600)*60*1.12}
+}
+
+export function estimateSeconds(...args:Parameters<typeof motionTime>){
+  return motionTime(...args).seconds
 }
 
 export function duration(seconds:number){

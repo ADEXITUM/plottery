@@ -20,6 +20,7 @@ interface Engine {
   render(text:string,hand:RenderHand,options?:{force?:Record<string,number>;interactive?:boolean}):{page:SVGSVGElement;absent:Set<string>}
   download(text:string,hand:RenderHand):void
   library:Record<string,Glyph[]>
+  blockForms:Record<string,number>
   families:Record<string,{name:string}>
   withFamily(profile:RenderHand,family:string):RenderHand
   baseForm(family:string|undefined,char:string):number
@@ -34,6 +35,16 @@ declare global {
   }
 }
 export const engine = window.PocherkPen
+
+const descriptions:Record<string,string[]>={
+  т:['С хвостиком','Печатная','Две дуги','С чертой','Угловатая'],
+  п:['С выходом','Печатная','Дугой','Угловатая','С петлёй'],
+  р:['С выходом','Печатная','С петлёй','На стойке','Открытая'],
+  ч:['С выходом','Печатная','Чашей','Угловатая','С петлёй'],
+}
+export function formName(c:string,index:number){
+  return descriptions[c]?.[index-engine.blockForms[c]]
+}
 
 // Rebuild a saved hand without borrowing strokes from the open document.
 export function savedRenderHand({hand,notebook,libraryOnly}:Records['handwriting']):RenderHand {

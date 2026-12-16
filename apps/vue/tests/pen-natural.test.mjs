@@ -169,7 +169,8 @@ test('curves advance monotonically and lift at obstacles or mismatched stroke en
     for(const [a,b,m,n,p,q,c,d] of connectors(nodes)){
       assert.ok(a<=m && m<=p && p<=c)
       assert.ok(Math.abs(d-b)<=12 && Math.hypot(c-a,d-b)<20)
-      assert.ok([n,q].every(Number.isFinite))
+      const margin=Math.min(2.6,.44*(c-a))
+      assert.ok([n,q].every(y=>y>=Math.min(b,d)-margin&&y<=Math.max(b,d)+margin))
     }
   }
   const left={w:10,exit:[10,0,1,0],strokes:['M0 0L10 0']}
@@ -236,7 +237,33 @@ test('long Russian lecture keeps continuous strokes through line breaks and expo
 test('photo profile keeps three cuts after V4 and appends selected running forms',()=>{
   for(const [c,glyphs] of Object.entries(engine.library)){
     if(!/^[а-яёa-z]$/iu.test(c))continue
-    assert.equal(glyphs.length,engine.legacyCount[c]+3+Number('аеоситпрлдвмншaeocumnprlis'.includes(c)),c)
+    const old=engine.legacyCount[c]+3+Number('аеоситпрлдвмншaeocumnprlis'.includes(c))
+    const block='тпрчаоиеснлу'.includes(c)
+    if(block)assert.equal(engine.blockForms[c],old)
+    assert.equal(glyphs.length,old+Number(block)+('тпрч'.includes(c)?4:0),c)
     assert.equal(new Set(glyphs.map(g=>g.strokes.join('|'))).size,glyphs.length,c)
+  }
+})
+
+test('block alternatives reduce exported lifts without replacing fixed forms or personal paths',async()=>{
+  const {moreConnected,sampleText}=await vite.ssrLoadModule('/src/handwriting/hand-time.ts')
+  const profile=engine.withFamily({...hand,locked:[]},'print')
+  const {patch}=moreConnected(profile)
+  const before=measure(flow(sampleText,profile))
+  const faster=measure(flow(sampleText,{...profile,...patch}))
+  assert.ok(faster.strokes<before.strokes*.7)
+  assert.ok(faster.joins>before.joins)
+  const fixed={...profile,forms:{т:[1],ч:[1,2]},personalForms:{п:engine.library.п[0]}}
+  const kept=moreConnected(fixed).patch
+  assert.deepEqual(kept.forms.т,[1])
+  assert.deepEqual(kept.forms.ч,[1,2])
+  assert.equal(kept.forms.п,undefined)
+  assert.deepEqual(profile.forms,{})
+  assert.deepEqual(engine.library.т[engine.blockForms.т+1].strokes,['M2 -19 L18 -19','M10 -19 L10 0'])
+  for(const pair of ['пт','тр','чт','пр','ти','тп']){
+    const run=flow((pair+' ').repeat(30))
+    assert.ok(connectors(run).length>=24,pair)
+    assert.equal(run.some(el=>join(el)&&el.attrs['data-pen-join']%3!==1),false)
+    assert.deepEqual(run,flow((pair+' ').repeat(30)))
   }
 })

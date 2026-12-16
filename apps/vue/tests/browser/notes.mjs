@@ -103,7 +103,7 @@ try{
   await click('Настройки почерка')
   await click('Подобрать новый почерк')
   await click('По фото · локально')
-  const photos=await page.evaluate(()=>['Мама мыла раму','Молоко на столе'].map(text=>{
+  const photos=await page.evaluate(()=>['Петя прочитал','Молоко на столе'].map(text=>{
     const canvas=document.createElement('canvas')
     canvas.width=600;canvas.height=96
     const ctx=canvas.getContext('2d')
@@ -115,6 +115,7 @@ try{
     name:'Line'+i+'.png',mimeType:'image/png',buffer:Buffer.from(url.split(',')[1],'base64')
   })))
   await page.locator('.photo fieldset input[type=checkbox]').nth(1).waitFor()
+  await page.getByLabel('Текст строки 1').fill('Петя прочитал')
   await click('Подобрать варианты')
   await page.locator('.photo .result').first().waitFor({timeout:60000})
   await click('Только первая строка')
@@ -123,11 +124,69 @@ try{
   assert.equal(await page.locator('.photo .result').count(),3)
   await page.locator('.photo .result').first().click()
   await page.locator('.axis-list select').selectOption('wave')
-  await click('Закрыть подбор почерка')
-  await page.getByRole('button',{name:/^Выбрать почерк ·/}).click()
+  await page.setViewportSize({width:390,height:844})
+  await click('Уточнить т')
+  await click('т, Печатная')
+  assert.equal(await page.getByRole('button',{name:'т, Печатная',exact:true}).getAttribute('aria-pressed'),'true')
+  assert.ok(await page.locator('.picker-body').evaluate(el=>el.scrollWidth<=el.clientWidth))
+  await click('Посмотреть результат')
+  await page.locator('.hand-time b').filter({hasText:'≈'}).waitFor()
+  await page.setViewportSize({width:1280,height:900})
+  await page.getByPlaceholder('Для конспектов').fill('Печатная т')
+  await click('Сохранить и применить')
+  await page.getByRole('button',{name:'Выбрать почерк · Печатная т'}).waitFor()
+  await page.reload()
+  await click('Выбрать почерк · Печатная т')
   await click('Настройки почерка')
   await click('Подобрать новый почерк')
   assert.equal(await page.getByText('По фото · ИИ').count(),0)
+  // A caption must only refer to the selected line, even with a different hand above it.
+  await click('По фото · локально')
+  const text='Петя прочитал четыре строчки'
+  const twoLines=await page.evaluate(text=>{
+   const pen=window.PocherkPen
+   const variants=['round','print'].map(family=>{
+     const forms=family==='round'?{т:[pen.blockForms.т+3]}:{}
+     const hand=pen.withFamily({locked:[],forms,seed:36},family)
+     const {page}=pen.render(text,hand)
+     const c=document.createElement('canvas')
+     c.width=page.viewBox.baseVal.width*2;c.height=154
+     const ctx=c.getContext('2d')
+     ctx.fillStyle='white';ctx.fillRect(0,0,c.width,c.height)
+     ctx.lineWidth=1.7;ctx.lineJoin=ctx.lineCap='round'
+     for(const path of page.querySelectorAll('path')){
+       ctx.setTransform(2,0,0,2,0,0)
+       const t=path.parentNode.transform.baseVal.consolidate()?.matrix
+       if(t)ctx.transform(t.a,t.b,t.c,t.d,t.e,t.f)
+       ctx.stroke(new Path2D(path.getAttribute('d')))
+     }
+     return c
+   })
+   const canvas=document.createElement('canvas')
+   canvas.width=Math.max(...variants.map(c=>c.width));canvas.height=300
+   const g=canvas.getContext('2d');g.fillStyle='white';g.fillRect(0,0,canvas.width,canvas.height)
+   variants.forEach((c,i)=>g.drawImage(c,0,i*130))
+   return canvas.toDataURL()
+  },text)
+  await page.locator('.photo input[type=file]').setInputFiles({name:'printed.png',mimeType:'image/png',buffer:Buffer.from(twoLines.split(',')[1],'base64')})
+  await page.locator('.photo fieldset img').first().waitFor()
+  assert.equal(await page.locator('.photo fieldset img').count(),2)
+  await page.locator('.photo fieldset input[type=checkbox]').first().uncheck()
+  await page.getByLabel('Текст строки 2').fill(text)
+  await click('Подобрать варианты')
+  await page.locator('.photo .result').first().click({timeout:60000})
+  await click('Уточнить т')
+  for(const c of ['т','п']){
+    await page.locator('.alphabet-grid').getByText(c.toUpperCase(),{exact:true}).click()
+    // A printed stem and a rectangular п should not turn into cursive humps.
+    const hasEntry=await page.locator('.glyphs [aria-pressed=true]').evaluate((button,c)=>{
+      const pen=window.PocherkPen
+      const label=button.getAttribute('aria-label')
+      const n=Number(label.match(/вариант (\d+)/)?.[1])
+      return n?!!pen.library[c][n-1].entry:!label.includes('Печатная')
+    },c)
+    assert.equal(hasEntry,false,c)
+  }
   assert.deepEqual(sent,[])
   assert.deepEqual(errors,[])
   console.log('Offline 80-page notes, terms, illustration, inline ink, table, 390px and saved geometry passed')

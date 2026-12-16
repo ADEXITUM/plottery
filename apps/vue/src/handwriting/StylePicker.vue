@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import {computed,nextTick,onMounted,ref} from 'vue'
+import {computed,nextTick,onMounted,ref,shallowRef} from 'vue'
 import {snapshot,useStudio} from '../data/store'
 import type {BedProfile,Hand,LetterDocument,Records,Notebook,SavedHand} from '../data/model'
 import {typeset} from '../rendering/pages'
@@ -9,6 +9,7 @@ import {handwritingSample} from './samples'
 import HandComparison from './HandComparison.vue'
 import HandAlphabet from './HandAlphabet.vue'
 import PhotoFit from './PhotoFit.vue'
+import HandTime from './HandTime.vue'
 import HandReview from './HandReview.vue'
 
 const props=defineProps<{
@@ -24,6 +25,17 @@ const initial=savedRenderHand(original)
 const comparison=ref<InstanceType<typeof HandComparison>>()
 const base=ref<Hand>({...original.hand})
 const draft=ref<Hand>({...base.value})
+const boost=shallowRef<{before:Hand;after:Hand}>()
+const canRestore=computed(()=>boost.value?.after===draft.value)
+function faster(patch:Pick<Hand,'forms'|'joins'|'locked'>){
+  const before=draft.value
+  draft.value={...before,...patch}
+  boost.value={before,after:draft.value}
+}
+function restore(){
+  if(boost.value&&canRestore.value)draft.value=boost.value.before
+  boost.value=undefined
+}
 const libraryOnly=ref([...original.libraryOnly??[]])
 const connected=original.notebook.connected??[]
 const edits=ref<Notebook['letters']>({})
@@ -172,7 +184,7 @@ onMounted(()=>modal.value?.showModal())
               <input type="range" :aria-label="axis.name" :min="axis.min" :max="axis.max" :value="axisValue(draft,axis)" @input="setAxis(axis.key,$event)">
             </label>
             <label>Форма соединений
-              <select aria-label="Форма соединений" :value="draft.connection??'balanced'" @change="draft.connection=($event.target as HTMLSelectElement).value as Hand['connection']">
+              <select aria-label="Форма соединений" :value="draft.connection??'balanced'" @change="draft={...draft,connection:($event.target as HTMLSelectElement).value as Hand['connection']}">
                 <option value="balanced">Смешанные</option><option value="flat">Прямые</option>
                 <option value="wave">Волной</option><option value="arch">Дугой</option>
               </select>
@@ -184,12 +196,17 @@ onMounted(()=>modal.value?.showModal())
             <div class="live-ink" @click="pick" v-html="live"></div>
             <button class="link-btn" title="Изменить повторы во всём документе, сохранив настройки" @click="draft.seed=(draft.seed+1)>>>0">Написать ещё раз</button>
             <p class="meta">Нажмите на букву в образце, чтобы изменить её.</p>
+            <div v-if="mode==='photo'" class="focus-letters">Уточнить буквы
+              <button v-for="c in 'тпрч'" :key="c" class="quiet" :aria-label="'Уточнить '+c" @click="inspect(c)">{{c}}</button>
+            </div>
+            <HandTime :hand="newHand" :undo="canRestore" @faster="faster" @restore="restore"/>
           </div>
         </div>
       </template>
       <HandAlphabet v-if="step===2" v-model="letter" :hand="newHand" :text="phrase+' '+source" :drawings="drawings" :lines="lines"
         @choose="chooseLetter" @apply="changeNodes" @reset="chooseLetter('base')"/>
       <template v-if="step===3">
+        <HandTime :hand="newHand" :undo="canRestore" @faster="faster" @restore="restore"/>
         <HandReview v-model="phrase" :hand="newHand" :original="initial" @letter="inspect"/>
       </template>
     </div>
@@ -247,7 +264,9 @@ onMounted(()=>modal.value?.showModal())
 .tune-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:clamp(20px,4vw,38px);align-items:start}
 .axis-list{display:grid;gap:8px}
 .live-sample{position:sticky;top:0}
-.live-sample button{padding:0;margin-bottom:8px;font-size:.85rem}
+.live-sample > button{padding:5px 8px;margin-bottom:8px;font-size:.85rem}
+.focus-letters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:.84rem;color:var(--muted)}
+.focus-letters button{width:32px;height:32px;padding:0}
 .axis-list label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:.86rem}
 .axis-list output{color:var(--muted);font-variant-numeric:tabular-nums}
 .axis-list input[type=range]{grid-column:1/-1;margin:0;width:100%;min-height:20px}

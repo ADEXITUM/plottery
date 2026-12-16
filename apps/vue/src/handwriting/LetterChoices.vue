@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {ref,watchEffect} from 'vue'
-import {engine,type RenderHand} from './engine'
+import {engine,formName,type RenderHand} from './engine'
 import type {Glyph} from '../data/model'
 const props=defineProps<{letter:string;hand:RenderHand;own?:Glyph}>()
 const emit=defineEmits<{choose:[number|'own']}>()
@@ -12,16 +12,18 @@ watchEffect(()=>{
   const variants=engine.library[letter]||[]
   const selected=hand.forms[letter]||(variants.length?[engine.baseForm(hand.family,letter)]:[])
   const choices:(number|'own')[]=variants.map((_,i)=>i)
+    .sort((a,b)=>Number(!!formName(letter,b))-Number(!!formName(letter,a)))
   if(props.own) choices.push('own')
   const images=choices.map(i=>{
     const button=document.createElement('button')
     const pic=i==='own'?engine.render(letter,{...hand,personalForms:{[letter]:props.own!}}).page:engine.render(letter,hand,{force:{[letter]:i}}).page
     pic.lastElementChild?.setAttribute('stroke','currentColor')
     const isOwn=!!hand.personalForms?.[letter]
-    button.setAttribute('aria-label',i==='own'?'Своё начертание '+letter:letter+', вариант '+(i+1))
+    const name=i==='own'?'Своё':formName(letter,i)
+    button.setAttribute('aria-label',i==='own'?'Своё начертание '+letter:letter+', '+(name??'вариант '+(i+1)))
     button.setAttribute('aria-pressed',String(i==='own'?isOwn:!isOwn&&selected.includes(i)))
     button.onclick=()=>emit('choose',i); button.append(pic)
-    if(i==='own') {const label=document.createElement('small');label.textContent='Своё';button.append(label)}
+    if(name) {const label=document.createElement('small');label.textContent=name;button.append(label)}
     return button
   })
   row.replaceChildren(...images)

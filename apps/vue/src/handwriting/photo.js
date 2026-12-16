@@ -83,7 +83,19 @@ export function features(canvas,detail=false){
       bands[x*6+y]+=72/xs.length
     }
     result.bands=bands
-    if(detail==='photo')Object.assign(result,shape(mask,w,h,rows,cols,left,right,lo,hi,body,xs.length))
+    if(detail==='photo'){
+      // Integral columns across eight vertical zones, including the space
+      // above the body (bars on т) and below the baseline (tails on р).
+      const ink=new Uint32Array((right-left+2)*8)
+      for(let i=0;i<xs.length;i++){
+        if(xs[i]<left||xs[i]>right)continue
+        const row=clamp(1.5+4*(ys[i]-lo)/body,0,7)
+        ink[8*(xs[i]-left+1)+row]++
+      }
+      for(let i=8;i<ink.length;i++)ink[i]+=ink[i-8]
+      result.ink=ink
+      Object.assign(result,shape(mask,w,h,rows,cols,left,right,lo,hi,body,xs.length))
+    }
   }
   return result
 }
@@ -164,13 +176,50 @@ function mismatch(a,b,known){
     .53*(delta('top')+delta('bottom'))+.9*delta('pitch')+.28*delta('beat')+.28*delta('space')
 }
 
+// For a transcribed line, compare the distribution of ink around the
+// target letters. A small shift and a width change absorb imperfect alignment.
+// Use the same set of windows for all candidates, including the incumbent.
+function patch(ink,mid,width){
+  const last=ink.length/8-1
+  const cells=new Float32Array(8*8)
+  let norm=0
+  for(let i=0;i<8;i++){
+    const left=clamp((mid+(i/8-.5)*width)*last,0,last)
+    const right=clamp((mid+((i+1)/8-.5)*width)*last,0,last)
+    for(let row=0;row<8;row++){
+      const n=ink[8*right+row]-ink[8*left+row]
+      cells[i*8+row]=n
+      norm+=n*n
+    }
+  }
+  const magnitude=Math.sqrt(norm)
+  if(magnitude)for(let i=0;i<cells.length;i++)cells[i]/=magnitude
+  return cells
+}
+function localError(ref,candidate,windows){
+  const errors=windows.map(([mid,width])=>{
+    const tile=patch(candidate,mid,width)
+    let best=1
+    for(const shift of [0,-.18,.18,-.36,.36]){
+      for(const scale of [.82,1,1.18]){
+        const observed=patch(ref,mid+shift*width,width*scale)
+        let loss=1+.1*Math.abs(shift)
+        for(let i=0;i<tile.length;i++)loss-=tile[i]*observed[i]
+        best=Math.min(best,loss)
+      }
+    }
+    return best
+  })
+  return errors.reduce((sum,x)=>sum+x,0)/errors.length
+}
+
 // Fit the same editable profile across all lines. Do not align unrelated
 // words if the writer supplied a photo without a transcription.
 /** @param {(percent:number)=>void} onProgress */
 export async function matchPhoto(lines,signal,onProgress=()=>{}){
   const refs=lines.map(({canvas,text},i)=>{
     const a=features(canvas,'photo'),known=!!text.trim()
-    const sample=known?text.trim():['линии и петли пера','слово за словом','поля моей тетради'][i%3]
+    const sample=known?text.trim().normalize('NFC'):['пишу четыре строчки','читаю про путешествие','поля моей тетради'][i%3]
     const typical=synth(sample,base,'photo')
     return {a,known,sample,ratio:known?a.aspect/typical.aspect:a.pitch/typical.pitch}
   })
@@ -225,18 +274,47 @@ export async function matchPhoto(lines,signal,onProgress=()=>{}){
       await tick()
     }
     const text=refs.filter(r=>r.known).map(r=>r.sample).join('')
-    const chars=[...new Set(text||'аоеинтр')].filter(c=>pen.library[c]&&/^[а-яёa-z]$/iu.test(c))
-      .sort((a,b)=>text.split(b).length-text.split(a).length).slice(0,i?5:16)
+    const priority=c=>'тпрч'.includes(c)?1:0
+    const chars=[...new Set(text||'тпрчаоеин')].filter(c=>pen.library[c]&&/^[а-яёa-z]$/iu.test(c))
+      .sort((a,b)=>priority(b)-priority(a)||text.split(b).length-text.split(a).length).slice(0,i?5:16)
+      // Reserve places for the target letters, then settle neighbors first
+      // so their widths do not shift the windows during the local pass.
+      .sort((a,b)=>priority(a)-priority(b))
     for(const [j,c] of chars.entries()){
       signal?.throwIfAborted()
       const h=result.hand
-      for(let k=0;k<pen.library[c].length;k++)if(k!==pen.baseForm(h.family,c)){
+      // When captions exist only compare a glyph on lines containing it.
+      const targets=refs.filter(r=>r.known&&r.sample.includes(c))
+      const cost=hand=>{
+        if(!targets.length)return score(hand)
+        const losses=targets.map(({a,sample})=>{
+          const b=synth(sample,hand,'photo')
+          const global=mismatch(a,b,true)
+          if(!priority(c))return global
+          const writer=pen.writer(sample,hand)
+          const {stops}=writer.take(0,Infinity)
+          const length=stops.at(-1)
+          const windows=writer.chars.flatMap((letter,k)=>letter===c?
+            [[(stops[k]+stops[k+1])/(2*length),(stops[k+1]-stops[k])/length]]:[])
+          return global+4*localError(a.ink,b.ink,windows)
+        })
+        return center(losses)
+      }
+      const variants=pen.library[c],basis=pen.baseForm(h.family,c)
+      let best=cost(h)
+      for(let k=0;k<variants.length;k++)if(k!==basis){
         if(k%4===0){await tick();signal?.throwIfAborted()}
-        tryHand({...h,forms:{...h.forms,[c]:[k]}})
+        const trial={...h,forms:{...h.forms,[c]:[k]}}
+        // With weak evidence for a different entry, keep the family's
+        // printed/cursive character. Strong local evidence can override it.
+        const switchesEntry=!!variants[basis].entry!==!!variants[k].entry
+        const loss=cost(trial)+(targets.length&&switchesEntry ? .16 : 0)
+        if(loss<best){result.hand=trial;best=loss}
       }
       onProgress(Math.round(36+21*(i+(j+1)/chars.length)))
       await tick()
     }
+    result.cost=score(result.hand)
     refine()
   }
   signal?.throwIfAborted()
@@ -291,7 +369,7 @@ export function photoLines(image){
     const bins=new Uint16Array(h),slope=Math.tan(a*radians)
     for(let i=0;i<xs.length;i++)bins[Math.round(ys[i]+slope*xs[i])]++
     let score=0
-    for(let y=1;y<h-1;y++)score+=Math.min(.63*w,bins[y-1]+bins[y]+bins[y+1])**2
+    for(let y=1;y<h-1;y++)score+=Math.min(1.5*w,bins[y-1]+bins[y]+bins[y+1])**2
     if(score>best){best=score;tilt=slope;profile=bins}
   }
   const aligned=document.createElement('canvas');aligned.width=w;aligned.height=h
@@ -315,32 +393,16 @@ export function photoLines(image){
     if(y-from>=7)spans.push([from,y])
   }
   const typical=median(spans.map(([u,v])=>v-u))
-  return spans.filter(([u,v])=>v-u>.46*typical&&v-u<2.1*typical).slice(0,30).map(([u,v])=>{
-    const canvas=document.createElement('canvas'),pad=Math.round((v-u)*.21)
-    canvas.width=Math.round(.95*w);canvas.height=v-u+2*pad
-    const g=canvas.getContext('2d');g.fillStyle='white';g.fillRect(0,0,w,canvas.height)
-    g.drawImage(aligned,-Math.round(.025*w),pad-u)
+  const lines=spans.filter(([u,v])=>v-u>.46*typical&&v-u<2.1*typical)
+  return lines.slice(0,30).map(([u,v],index)=>{
+    // Keep overbars and descenders, stopping halfway to the adjacent body.
+    const pad=Math.round((v-u)*.58)
+    const top=Math.max(0,u-pad,index?Math.round((u+lines[index-1][1])/2):0)
+    const bottom=Math.min(h,v+pad,index+1<lines.length?Math.round((v+lines[index+1][0])/2):h)
+    const canvas=document.createElement('canvas')
+    canvas.width=w;canvas.height=bottom-top
+    const g=canvas.getContext('2d')
+    g.drawImage(aligned,0,-top)
     return canvas
   })
-}
-
-
-// Scale model-drawn paths to the sample's line density. Never select library
-// shapes or change the pen path here. Poorly segmented photos keep native scale.
-export function drawingWidth(canvas,hand,chars){
-  if(chars.length<8)return 100
-  try{
-    const pitches=[]
-    for(const line of photoLines(canvas).slice(0,6)){
-      try{
-        const sample=features(line,'photo')
-        if(sample.aspect>=8&&sample.pitch>0)pitches.push(sample.pitch)
-      }catch{/* A speck or a cropped line. */}
-    }
-    if(!pitches.length)return 100
-    const rendered=synth(chars,hand,'photo')
-    const ratio=center(pitches)/rendered.pitch
-    if(Number.isFinite(ratio)&&ratio>0)return clamp(ratio*100,48,120)
-  }catch{/* A photo can be useful to the model even when row detection fails. */}
-  return 100
 }

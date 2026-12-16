@@ -59,7 +59,8 @@ async function fit(){
 <template>
   <section class="photo">
     <template v-if="!hands.length">
-      <p>Выберите снимок нескольких ровных строк на светлой бумаге. Студия измерит наклон, интервалы и пропорции и подберёт похожие формы из библиотеки. Всё работает на устройстве без нейросети.</p>
+      <p>Выберите снимок нескольких ровных строк на светлой бумаге. Студия измерит наклон, интервалы и пропорции и подберёт похожие формы из библиотеки. Фотографии остаются на устройстве.</p>
+      <p class="meta">Для проверки «т», «п», «р» и «ч» напишите в своём темпе «Петя прочитал четыре строчки» и впишите эту фразу под снимком. Без подписи сравнивается общий стиль.</p>
       <div class="inline" v-if="progress<0"><label class="pick">{{rows.length?'Добавить фото':'Выбрать фото'}}<input type="file" multiple :disabled="fitting" accept="image/png,image/jpeg,image/webp" @change="load"></label>
         <button v-if="rows.length" class="link-btn" :disabled="fitting" @click="rows=[];error=''">Очистить образцы</button>
       </div>

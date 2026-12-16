@@ -1,11 +1,8 @@
 <script setup lang="ts">
 import {computed,ref,watch} from 'vue'
 import type {DocumentPages} from '../rendering/document-layout'
-import {size} from '../data/notebook-paper'
-import {centered,sheetTransform,upperRightPark} from './bed'
-import {setPlotterInk} from './bed-export'
-import {inkStrokes} from './sheet-job'
-import {estimateSeconds,approximate} from './timing'
+import {estimatePage} from './page-time'
+import {approximate} from './timing'
 import {printSpeed} from './print-speed'
 import Icon from '../components/Icon.vue'
 
@@ -21,20 +18,11 @@ watch([()=>props.pages,printSpeed],([pages,speed],_,onCleanup)=>{
   let index=0
   const results:number[]=[]
   function measure(){
-    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg')
-    const host=document.createElementNS('http://www.w3.org/2000/svg','g')
-    svg.style.cssText='position:fixed;visibility:hidden;pointer-events:none;top:0;left:0'
-    svg.append(host)
     try{
-      const page=pages.paper(index),sheet=size(page)
-      host.setAttribute('transform',sheetTransform(sheet,page.bedPlacement??centered(sheet)))
-      setPlotterInk(host,pages,index)
-      document.body.append(svg)
-      results.push(estimateSeconds(inkStrokes(host),speed,1,5,[upperRightPark.x,upperRightPark.y]))
+      results.push(estimatePage(pages,index,speed).seconds)
       if(++index<pages.count)timer=setTimeout(measure,16)
       else times.value=results
     }catch{unavailable.value=true}
-    finally{svg.remove()}
   }
   let timer=setTimeout(measure,500)
   onCleanup(()=>clearTimeout(timer))

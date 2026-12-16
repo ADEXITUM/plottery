@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {computed,shallowRef} from 'vue'
 import type {Hand} from '../data/model'
-import {engine,type RenderHand} from './engine'
+import {engine,formName,type RenderHand} from './engine'
 import {axisValue,inContext,questions,range,type Question} from './fit'
 import {fallbackText,handwritingSample} from './samples'
 
@@ -31,7 +31,7 @@ function prepare(q:Question){
     const c=q.letter
     return {title:'Как вы пишете «'+c+'»?',hint:'Буква выделена в словах. Смотрите на её форму и соединения с соседями.',
       text:inContext(source,c),
-      choices:engine.library[c].map((_,i)=>({name:'Вариант '+(i+1),hand:{...current,forms:{...current.forms,[c]:[i]}}})),
+      choices:engine.library[c].map((_,i)=>({name:formName(c,i)??'Вариант '+(i+1),hand:{...current,forms:{...current.forms,[c]:[i]}}})),
     }
   }
   const {axis,fine}=q

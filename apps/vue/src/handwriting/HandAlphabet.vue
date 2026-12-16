@@ -96,6 +96,7 @@ const count=computed(()=>props.hand.forms[letter.value]?.length??0)
 .letter-work :deep(fieldset){min-width:0;margin:0}
 .letter-work :deep(legend){font-size:.8rem;color:var(--muted);margin-bottom:6px}
 .letter-work :deep(.glyphs){grid-template-columns:repeat(auto-fit,minmax(74px,1fr))}
+.letter-work :deep(.glyphs small){display:block;font-size:.68rem;line-height:1.15;overflow-wrap:anywhere}
 .letter-work :deep(.glyphs button[aria-pressed=true]){border-color:var(--accent);background:var(--tint)}
 .letter-word{background:#fafbff;border-radius:10px;padding:8px}
 .letter-word :deep(svg){display:block;width:100%;height:100px}
