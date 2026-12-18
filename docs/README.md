@@ -6,7 +6,7 @@
 
 [Готовность MVP и план пробного выпуска](mvp.md) описывает пройденные проверки и приоритеты перед распространением.
 
-[Предложение для запуска](product/README.md) · [Прототип первого входа и демо партнёра](../research/ux/try-plottery.html) · [Права и цены](product/access.md) · [Защита платных действий](product/boundary.md) · [Приём платежей](product/payments.md) · [Продвижение](product/launch.md)
+[Задача агенту и критерии готовности](product/delivery.md) · [Предложение для запуска](product/README.md) · [Прототип первого входа и демо партнёра](../research/ux/try-plottery.html) · [Права и цены](product/access.md) · [Защита платных действий](product/boundary.md) · [Приём платежей](product/payments.md) · [Продвижение](product/launch.md)
 
 [План развития и критерии готовности](roadmap.md) · [OpenSpec и Codex](openspec.md) · [Принятые сценарии](../openspec/specs)
 
