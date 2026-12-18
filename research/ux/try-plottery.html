@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plottery · Почерк на пробу</title>
+<link rel="stylesheet" href="try-plottery.css">
+<header>
+  <a href="#try" class="brand"><svg width="42" height="31" viewBox="0 0 42 31" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M2 24C14 22 28 -5 19 5S1 41 18 23 S23 28 30 22L39 18"/></svg>Plottery</a>
+  <nav aria-label="Разделы">
+    <a href="#try">Попробовать</a><a href="#partners">Производителям</a><button data-modal="plans">Цены</button>
+  </nav>
+</header>
+<main>
+  <section id="intro">
+    <div class="label">Студия рукописного текста</div>
+    <h1>Как это будет<br>выглядеть <em>в тетради?</em></h1>
+    <p>Вставь пару строк и выбери почерк. Сохрани образец или посмотри, как его напишет плоттер.</p>
+  </section>
+  <section id="dealer" hidden>
+    <div class="label">Для производителей и продавцов</div>
+    <h1>От распаковки до<br><em>первой строки</em></h1>
+    <p>Попробуйте путь покупателя по QR из коробки. Укажите модель для примера. Подключать устройство не нужно.</p>
+  </section>
+  <div class="work">
+    <section class="settings">
+      <div id="custom" hidden>
+        <label for="model">Марка и модель</label>
+        <input id="model" value="Atelier A4" maxlength="35">
+      </div>
+      <div class="row"><label for="excerpt">Твой текст</label><button class="link" id="example">Другой пример ↻</button></div>
+      <textarea rows="4" id="excerpt" maxlength="250" spellcheck="false">Запись с лекции
+Короткие заметки на полях помогают вспомнить ход мысли.</textarea>
+      <div class="row"><b>Почерк</b><span id="count"></span></div>
+      <div id="families" role="group" aria-label="Почерк">
+        <button data-family="round" aria-pressed="true">Округлый</button>
+        <button data-family="angular" aria-pressed="false">Угловатый</button>
+        <button data-family="tall" aria-pressed="false">Узкий</button>
+      </div>
+      <div class="row"><label for="size">Размер</label><output id="value" for="size"></output></div>
+      <input type="range" id="size" min="65" max="120" step="5" value="90">
+      <p class="small">В этом демо текст остаётся в окне браузера. Регистрация и карта не нужны.</p>
+    </section>
+    <section class="result">
+      <div class="row"><span id="badge">Тетрадная линейка</span><span class="sim">Без USB</span></div>
+      <div class="sheet"><div id="paper"></div></div>
+      <div id="message" role="status"></div>
+      <div class="actions"><button id="play" class="primary">▷ Показать движение пера</button><button id="save">Скачать SVG</button></div>
+    </section>
+  </div>
+  <section id="userNext" class="foot">
+    <div><b>Есть плоттер?</b><p>Начни с одной страницы. Проверка и повтор бесплатны.</p></div>
+    <button data-modal="models">Проверить модель</button>
+    <button id="series">Печать разворота · Pro</button>
+  </section>
+  <section id="partnerNext" class="foot" hidden>
+    <div><b>Пилот одной ревизии · 29 900 ₽</b><p>Проверка на образце, инструкция и отчёт о совместимости.</p></div>
+    <button data-modal="brief">Условия пилота</button>
+    <button id="request">Скачать бриф</button>
+  </section>
+  <footer>Прототип для обсуждения. Симуляция ускорена. Подключение, оплата и отправка данных отключены.</footer>
+</main>
+<dialog id="models">
+  <form method="dialog"><button aria-label="Закрыть">×</button></form>
+  <div class="label">Проверка до покупки</div><h2>Какая у тебя машинка?</h2>
+  <p><b>BtWriter · USB</b><br>На тестовом устройстве напечатали письмо. Печать разворота в текущей версии ещё проверяем.</p>
+  <p><b>Другая модель или ревизия</b><br>Пригодятся ссылка на товар и фото шильдика без серийного номера. Пока совместимость неизвестна, можно попробовать SVG. Покупку Pro отложи.</p>
+  <button class="primary" id="test">Запустить симуляцию</button>
+</dialog>
+<dialog id="plans">
+  <form method="dialog"><button aria-label="Закрыть">×</button></form>
+  <div class="label">Без автопродления</div><h2>Печатай по странице бесплатно</h2>
+  <p>В студии останутся редактор, PDF, SVG, одиночная печать и повтор. Pro добавит разворот за один запуск, сравнение времени всей работы и библиотеку наборов.</p>
+  <div class="offers">
+    <button data-days="30" aria-pressed="true">30 дней<b>390 ₽</b></button>
+    <button data-days="150" aria-pressed="false">150 дней<b>1 190 ₽</b></button>
+  </div>
+  <p id="terms"></p>
+  <button class="primary" id="activate">Посмотреть после покупки</button>
+  <button class="link" id="stay">Остаться на бесплатном</button>
+  <p class="small">Макет. Деньги не списываются. Выбор действует до перезагрузки страницы.</p>
+</dialog>
+<dialog id="active">
+  <form method="dialog"><button aria-label="Закрыть">×</button></form>
+  <div class="label">Пример доступа Pro</div><h2>Разворот за один запуск</h2>
+  <p id="period"></p>
+  <p>В студии будут проверены обе стороны. После левой страницы перо вернётся на парковку, затем начнётся правая. Перелистывание вручную.</p>
+  <p>В демо доступен только просмотр штрихов. Программа не отправляет команды на устройство.</p>
+  <button id="reset">Вернуть бесплатный режим</button>
+</dialog>
+<dialog id="brief">
+  <form method="dialog"><button aria-label="Закрыть">×</button></form>
+  <div class="label">Проверка на стенде</div><h2>Что получает партнёр</h2>
+  <p>Берём один образец с известной ревизией и документацией. Проверяем подключение, лист А4, паузу, остановку, повтор и восстановление.</p>
+  <p>В отчёте покажем пройденные проверки, ограничения и стоимость доработок. Для совместимого устройства подготовим инструкцию запуска. Поддержку новых прошивок согласуем отдельно.</p>
+  <p>Механика, доставка и гарантия остаются у продавца. Успешное подключение заранее не гарантируем.</p>
+  <button class="primary" id="briefDownload">Скачать бриф для обсуждения</button>
+</dialog>
+<script src="../../apps/vue/src/handwriting/runtime/priority.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/other.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/latin.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/symbols.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/ru-forms.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/latin-digit-forms.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/styles.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/accents.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/variation.js"></script>
+<script src="../../apps/vue/src/handwriting/runtime/pen.js"></script>
+<script src="try-plottery.js"></script>
+</html>
