@@ -2,108 +2,117 @@
 <html lang="ru">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Plottery · Почерк на пробу</title>
+<title>Plottery</title>
 <link rel="stylesheet" href="try-plottery.css">
 <header>
-  <a href="#try" class="brand"><svg width="42" height="31" viewBox="0 0 42 31" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M2 24C14 22 28 -5 19 5S1 41 18 23 S23 28 30 22L39 18"/></svg>Plottery</a>
-  <nav aria-label="Разделы">
-    <a href="#try">Попробовать</a><a href="#partners">Производителям</a><button data-modal="plans">Цены</button>
+  <a href="#try" id="brand"><svg width="40" height="31" viewBox="0 0 42 31" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><path d="M2 24C14 22 28 -5 19 5S1 41 18 23 S23 28 30 22L39 18"/></svg>Plottery</a>
+  <nav>
+    <a id="trial" href="#try" data-t="try"></a>
+    <a id="partnerLink" href="#partners" data-t="partners"></a>
+    <button data-modal="plans" data-t="prices"></button>
+    <select id="language" aria-label="Язык / Language / 语言">
+      <option value="ru">Русский</option><option value="en">English</option><option value="zh">简体中文</option>
+    </select>
   </nav>
 </header>
 <main>
-  <section id="intro">
-    <div class="label">Студия рукописного текста</div>
-    <h1>Как это будет<br>выглядеть <em>в тетради?</em></h1>
-    <p>Вставь пару строк и выбери почерк. Сохрани образец или посмотри, как его напишет плоттер.</p>
-  </section>
-  <section id="dealer" hidden>
-    <div class="label">Для производителей и продавцов</div>
-    <h1>От распаковки до<br><em>первой строки</em></h1>
-    <p>Попробуйте путь покупателя по QR из коробки. Укажите модель для примера. Подключать устройство не нужно.</p>
+  <section class="intro">
+    <div>
+      <div class="label" id="kicker"></div>
+      <h1><span id="lead"></span> <em id="emphasis"></em></h1>
+    </div>
+    <p id="description"></p>
   </section>
   <div class="work">
     <section class="settings">
-      <div id="custom" hidden>
-        <label for="model">Марка и модель</label>
-        <input id="model" value="Atelier A4" maxlength="35">
+      <label id="custom" hidden><span data-t="model"></span><input id="model" value="Atelier A4" maxlength="35"></label>
+      <div class="row"><b data-t="hand"></b><span class="index">01</span></div>
+      <div id="families">
+        <button data-family="round" data-t="round" aria-pressed="true"></button>
+        <button data-family="angular" data-t="angular" aria-pressed="false"></button>
+        <button data-family="tall" data-t="tall" aria-pressed="false"></button>
       </div>
-      <div class="row"><label for="excerpt">Твой текст</label><button class="link" id="example">Другой пример ↻</button></div>
-      <textarea rows="4" id="excerpt" maxlength="250" spellcheck="false">Запись с лекции
-Короткие заметки на полях помогают вспомнить ход мысли.</textarea>
-      <div class="row"><b>Почерк</b><span id="count"></span></div>
-      <div id="families" role="group" aria-label="Почерк">
-        <button data-family="round" aria-pressed="true">Округлый</button>
-        <button data-family="angular" aria-pressed="false">Угловатый</button>
-        <button data-family="tall" aria-pressed="false">Узкий</button>
+      <div class="row"><b data-t="draw"></b><span class="index">02</span></div>
+      <div id="practice">
+        <div class="pad">
+          <span aria-hidden="true" id="guide">а</span>
+          <canvas id="signature" width="352" height="272"></canvas>
+        </div>
+        <div><p id="drawHint" data-t="hint"></p><button id="clear" data-t="clear" class="link"></button></div>
       </div>
-      <div class="row"><label for="size">Размер</label><output id="value" for="size"></output></div>
-      <input type="range" id="size" min="65" max="120" step="5" value="90">
-      <p class="small">В этом демо текст остаётся в окне браузера. Регистрация и карта не нужны.</p>
+      <button id="picture" class="expand" data-modal="images">
+        <span data-t="picture"></span><span id="balance">0 / 2</span>
+      </button>
     </section>
     <section class="result">
-      <div class="row"><span id="badge">Тетрадная линейка</span><span class="sim">Без USB</span></div>
-      <div class="sheet"><div id="paper"></div></div>
+      <div class="row"><span id="badge"></span><span id="sim" data-t="noUsb"></span></div>
+      <div class="sheet">
+        <canvas id="paper" width="1020" height="530" role="img"></canvas>
+      </div>
       <div id="message" role="status"></div>
-      <div class="actions"><button id="play" class="primary">▷ Показать движение пера</button><button id="save">Скачать SVG</button></div>
+      <div class="actions">
+        <button class="primary" id="play"></button>
+        <button id="print" data-t="print"></button>
+        <button data-modal="diagnostic" data-t="check"></button>
+      </div>
     </section>
   </div>
   <section id="userNext" class="foot">
-    <div><b>Есть плоттер?</b><p>Начни с одной страницы. Проверка и повтор бесплатны.</p></div>
-    <button data-modal="models">Проверить модель</button>
-    <button id="series">Печать разворота · Pro</button>
+    <div><b data-t="own"></b><p data-t="ownInfo"></p></div>
+    <button data-modal="plans" data-t="pro" class="primary"></button>
   </section>
   <section id="partnerNext" class="foot" hidden>
-    <div><b>Пилот одной ревизии · 29 900 ₽</b><p>Проверка на образце, инструкция и отчёт о совместимости.</p></div>
-    <button data-modal="brief">Условия пилота</button>
-    <button id="request">Скачать бриф</button>
+    <div><b data-t="pilot"></b><p data-t="pilotInfo"></p></div>
+    <button data-modal="brief" data-t="pilotTerms"></button>
+    <button id="request" class="primary" data-t="download"></button>
   </section>
-  <footer>Прототип для обсуждения. Симуляция ускорена. Подключение, оплата и отправка данных отключены.</footer>
+  <footer data-t="foot"></footer>
 </main>
-<dialog id="models">
-  <form method="dialog"><button aria-label="Закрыть">×</button></form>
-  <div class="label">Проверка до покупки</div><h2>Какая у тебя машинка?</h2>
-  <p><b>BtWriter · USB</b><br>На тестовом устройстве напечатали письмо. Печать разворота в текущей версии ещё проверяем.</p>
-  <p><b>Другая модель или ревизия</b><br>Пригодятся ссылка на товар и фото шильдика без серийного номера. Пока совместимость неизвестна, можно попробовать SVG. Покупку Pro отложи.</p>
-  <button class="primary" id="test">Запустить симуляцию</button>
+<dialog id="diagnostic">
+  <form method="dialog"><button>×</button></form>
+  <div class="label" data-t="check"></div><h2 data-t="ready"></h2>
+  <p id="browserCheck"></p>
+  <p data-t="machine"></p>
+  <details><summary data-t="problem1"></summary><p data-t="answer1"></p></details>
+  <details><summary data-t="problem2"></summary><p data-t="answer2"></p></details>
+  <details><summary data-t="problem3"></summary><p data-t="answer3"></p></details>
+  <button class="primary" data-t="back" data-dismiss></button>
+</dialog>
+<dialog id="images">
+  <form method="dialog"><button>×</button></form>
+  <div class="label" data-t="picture"></div><h2 data-t="imgTitle"></h2>
+  <p data-t="imgInfo"></p>
+  <canvas id="trace" width="458" height="200" hidden></canvas>
+  <p class="small" id="imgStatus" role="status"></p>
+  <input id="file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+  <button id="load" class="primary" data-t="choose"></button>
+  <button class="link" data-t="more" data-modal="plans"></button>
 </dialog>
 <dialog id="plans">
-  <form method="dialog"><button aria-label="Закрыть">×</button></form>
-  <div class="label">Без автопродления</div><h2>Печатай по странице бесплатно</h2>
-  <p>В студии останутся редактор, PDF, SVG, одиночная печать и повтор. Pro добавит разворот за один запуск, сравнение времени всей работы и библиотеку наборов.</p>
+  <form method="dialog"><button>×</button></form>
+  <div class="label" data-t="manual"></div><h2 data-t="plans"></h2>
+  <p data-t="free"></p>
+  <ul><li data-t="personal"></li><li data-t="trace"></li><li data-t="ai"></li></ul>
   <div class="offers">
-    <button data-days="30" aria-pressed="true">30 дней<b>390 ₽</b></button>
-    <button data-days="150" aria-pressed="false">150 дней<b>1 190 ₽</b></button>
+    <button data-days="30" aria-pressed="true"><span data-t="month"></span><b>390 ₽</b></button>
+    <button data-days="150" aria-pressed="false"><span data-t="term"></span><b>1 190 ₽</b></button>
   </div>
   <p id="terms"></p>
-  <button class="primary" id="activate">Посмотреть после покупки</button>
-  <button class="link" id="stay">Остаться на бесплатном</button>
-  <p class="small">Макет. Деньги не списываются. Выбор действует до перезагрузки страницы.</p>
-</dialog>
-<dialog id="active">
-  <form method="dialog"><button aria-label="Закрыть">×</button></form>
-  <div class="label">Пример доступа Pro</div><h2>Разворот за один запуск</h2>
-  <p id="period"></p>
-  <p>В студии будут проверены обе стороны. После левой страницы перо вернётся на парковку, затем начнётся правая. Перелистывание вручную.</p>
-  <p>В демо доступен только просмотр штрихов. Программа не отправляет команды на устройство.</p>
-  <button id="reset">Вернуть бесплатный режим</button>
+  <p class="small" data-t="mock"></p>
+  <button class="primary" data-t="back" data-dismiss></button>
 </dialog>
 <dialog id="brief">
-  <form method="dialog"><button aria-label="Закрыть">×</button></form>
-  <div class="label">Проверка на стенде</div><h2>Что получает партнёр</h2>
-  <p>Берём один образец с известной ревизией и документацией. Проверяем подключение, лист А4, паузу, остановку, повтор и восстановление.</p>
-  <p>В отчёте покажем пройденные проверки, ограничения и стоимость доработок. Для совместимого устройства подготовим инструкцию запуска. Поддержку новых прошивок согласуем отдельно.</p>
-  <p>Механика, доставка и гарантия остаются у продавца. Успешное подключение заранее не гарантируем.</p>
-  <button class="primary" id="briefDownload">Скачать бриф для обсуждения</button>
+  <form method="dialog"><button>×</button></form>
+  <div class="label" data-t="pilot"></div><h2 data-t="brief"></h2>
+  <p data-t="scope"></p><p data-t="result"></p><p data-t="limits"></p>
+  <button class="primary" id="briefDownload" data-t="download"></button>
 </dialog>
-<script src="../../apps/vue/src/handwriting/runtime/priority.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/other.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/latin.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/symbols.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/ru-forms.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/latin-digit-forms.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/styles.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/accents.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/variation.js"></script>
-<script src="../../apps/vue/src/handwriting/runtime/pen.js"></script>
+<div hidden>
+  <img id="round" src="ink/round.png" alt="">
+  <img id="angular" src="ink/angular.png" alt="">
+  <img id="tall" src="ink/tall.png" alt="">
+</div>
+<script src="ink/positions.js"></script>
+<script src="try-copy.js"></script>
 <script src="try-plottery.js"></script>
 </html>
