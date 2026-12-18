@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import Brand from './components/Brand.vue'
 import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {snapshot,useStudio} from './data/store'
 import {toggleMark} from './data/paragraphs'
@@ -519,7 +520,7 @@ async function download(all=false) {
 </script>
 <template>
 <header class="topbar"><div class="top-inner">
-  <a class="brand" href="#" @click.prevent="returnToEditor" aria-label="Plottery, редактор"><svg viewBox="0 0 48 40" aria-hidden="true"><defs><linearGradient id="brand-ink"><stop stop-color="var(--start)"/><stop offset="1" stop-color="var(--end)"/></linearGradient></defs><path d="M4 28C9 29 15 17 20 10C25 3 28 5 24 13L16 29C14 34 18 34 22 28C26 22 29 15 31 16C34 17 26 29 31 28Q34 27 37 23Q37 28 44 23"/></svg>Plottery</a>
+  <a class="brand" href="#" @click.prevent="returnToEditor" aria-label="Plottery, редактор"><Brand/></a>
   <div class="file-tools"><button class="quiet" :disabled="!store.ready" :aria-current="libraryView==='documents'||libraryView==='prints'?'page':undefined" @click="openLibrary('documents')"><Icon name="page"/>Мои документы</button></div>
   <div class="user-tools">
     <button class="guide-trigger" aria-label="Как начать" title="Как начать" @click="guideOpen=true" :disabled="!store.ready||printLocked"><Icon name="help"/><span>Как начать</span></button>

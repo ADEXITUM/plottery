@@ -3,7 +3,7 @@ import {computed,ref,onMounted,onBeforeUnmount} from 'vue'
 import {engine,type RenderHand} from './engine'
 import {alphabets,wrapSample} from './fit'
 
-const props=defineProps<{hand:RenderHand;original:RenderHand}>()
+const props=defineProps<{hand:RenderHand;original:RenderHand;fixed?:boolean}>()
 const emit=defineEmits<{letter:[value:string]}>()
 const text=defineModel<string>({required:true})
 const compare=ref(false)
@@ -35,13 +35,14 @@ function pick(event:MouseEvent){
 <template>
   <div ref="host" class="hand-review">
     <div class="review-tools">
-      <label for="test-phrase">Проверьте на своём тексте</label>
+      <b v-if="fixed">Образец и алфавиты</b>
+      <label v-else for="test-phrase">Проверьте на своём тексте</label>
       <button class="quiet" :aria-pressed="compare" @click="compare=!compare">{{compare?'Только результат':'Сравнить с исходным'}}</button>
     </div>
-    <textarea id="test-phrase" v-model="text" rows="2" maxlength="350" placeholder="Напишите фразу…"></textarea>
+    <textarea v-if="!fixed" id="test-phrase" v-model="text" rows="2" maxlength="350" placeholder="Напишите фразу…"></textarea>
     <div class="review-tools">
       <p class="meta">Нажмите на любую букву в образце, чтобы её изменить.</p>
-      <button class="link-btn" :disabled="!hasText||!!preview.at(-1)?.absent.length" @click="engine.download(text,hand)">Скачать пробу SVG</button>
+      <button v-if="!fixed" class="link-btn" :disabled="!hasText||!!preview.at(-1)?.absent.length" @click="engine.download(text,hand)">Скачать пробу SVG</button>
     </div>
     <div class="samples" :class="{compare}" @click="pick">
       <template v-if="compare"><b>Исходный</b><b>После настройки</b></template>

@@ -30,12 +30,14 @@ onMounted(()=>modal.value?.showModal())
         <span><strong>Модели на устройстве</strong><small>Речь, текст и место в браузере</small></span>
         <Icon name="next"/>
       </button>
+      <a href="?sample" target="_blank" rel="noopener">Проба почерка в симуляторе ↗</a>
       <button class="link-btn" @click="emit('tour')">Повторить знакомство со студией</button>
     </template>
   </dialog>
 </template>
 
 <style scoped>
+a{display:block;margin-top:18px;font-size:.9rem;color:var(--accent)}
 .profile-destination {display:grid;grid-template-columns:auto 1fr auto;align-items:center;text-align:left;gap:12px;width:100%;margin-top:18px;padding:12px;border:1px solid var(--line);border-radius:12px}
 .profile-destination:hover {border-color:var(--accent)}
 .profile-destination+.profile-destination {margin-top:8px}

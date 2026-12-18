@@ -132,6 +132,7 @@ onMounted(()=>modal.value?.showModal())
         <p>Потом можно сменить почерк, выбрать бумагу и сохранить PDF или печатать на плоттере.</p>
       </section></div>
       <footer v-if="!hasText&&!busy">
+        <a class="link-btn" href="?sample" target="_blank" rel="noopener">Проба почерка ↗</a>
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
       </footer>
@@ -214,4 +215,6 @@ onMounted(()=>modal.value?.showModal())
 @media(max-height:620px) and (max-width:480px){.welcome-sample{height:74px;margin:6px 0}.studio-guide textarea{height:4.8em}.studio-guide>footer{margin-top:8px;padding-top:8px}}
 .start-options .primary {grid-column:1/-1}
 .studio-guide>footer {flex-wrap:wrap}
+.studio-guide>footer a{text-decoration:none}
+@media(max-width:480px){.welcome>footer .link-btn{font-size:.78rem;padding-inline:5px}.welcome>footer a{width:100%;min-height:36px}.welcome-sample{height:66px}.studio-guide.welcome>footer{padding-top:9px;margin-top:9px}}
 </style>

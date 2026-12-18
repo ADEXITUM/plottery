@@ -58,7 +58,7 @@ function bell(){
   tone.stop(audio.currentTime+.5)
 }
 
-export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void):PlotterCommands{
+export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void):PlotterCommands & {disposeSimulator():void}{
   let worker:Worker|undefined,last:PlotterStatus|undefined,offset=0,id=0
   let usb:SerialSession|undefined,connecting=false
   function beforeUnload(e:BeforeUnloadEvent){
@@ -116,7 +116,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     offset=last?.run??0
     const ready=new Promise<void>((resolve,reject)=>{
       requests.set(0,{resolve,reject})
-      current.onerror=()=>{if(current===worker)fail('Сбой модуля печати. Проверьте положение ручки и подключитесь заново.')}
+      current.onerror=()=>{if(current===worker)fail(usb?'Сбой модуля печати. Проверьте положение ручки и подключитесь заново.':'Сбой модуля симулятора.')}
       current.onmessage=({data:m})=>{
         if(current!==worker)return
         if(usb){
@@ -181,6 +181,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     })
   }
   return {
+    disposeSimulator(){if(worker&&!usb)close('Симулятор закрыт')},
     Status:async()=>{if(!last)throw Error('Нет статуса плоттера');return last},
     connectSimulator:()=>connect('SIM'),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
     ProbePenLift:n=>call('ProbePenLift',n),SavePenLift:n=>call('SavePenLift',n),

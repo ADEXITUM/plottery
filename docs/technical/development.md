@@ -32,6 +32,10 @@ node scripts/check-docs.mjs
 
 ```sh
 node apps/vue/tests/browser/studio.mjs http://localhost:4317/
+node apps/vue/tests/browser/sample-workshop.mjs http://localhost:4317/
+node apps/vue/tests/browser/sample-geometry.mjs http://localhost:4317/
+node apps/vue/tests/browser/sample-data.mjs http://localhost:4317/
+node apps/vue/tests/browser/sample-sim.mjs http://localhost:4317/
 node apps/vue/tests/browser/web-print.mjs http://localhost:4317/
 node apps/vue/tests/browser/web-series.mjs http://localhost:4317/
 node apps/vue/tests/browser/web-usb.mjs http://localhost:4317/
@@ -40,5 +44,7 @@ node apps/vue/tests/browser/offline.mjs
 node scripts/build-web-trial.mjs
 node apps/vue/tests/browser/webtrial.mjs
 ```
+
+Четыре сценария `sample-*` входят в общий прогон. Они проверяют [мастерскую на образце](../flows/personal-sample.md), видимую геометрию, изоляцию данных, локальный подбор и офлайн-повтор на настоящем Go/WASM SIM. Для проверки сбоя отдельно вызывается событие ошибки Worker. [Результаты и журнал](../../research/ux/personal-sample/README.md).
 
 `studio` проверяет интерфейс с управляемой имитацией Worker. `web-print` и `web-series` выполняют Go SIM, `web-usb` подменяет Web Serial. `web-data` проверяет перенос, `offline` поднимает собственный сервер. Для изменения сообщений синхронно правьте [типы](../../apps/vue/src/plotter/protocol.ts), [адаптер](../../apps/vue/src/plotter/web.ts), [диспетчер Go](../../apps/go/cmd/webstudio/main_js.go) и проверки.

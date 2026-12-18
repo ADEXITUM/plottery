@@ -5,7 +5,7 @@ import {engine,formName,type RenderHand} from './engine'
 import {axisValue,inContext,questions,range,type Question} from './fit'
 import {fallbackText,handwritingSample} from './samples'
 
-const props=defineProps<{text:string;hand:Hand;personal:RenderHand['personalForms'];selection:boolean}>()
+const props=defineProps<{text:string;hand:Hand;personal:RenderHand['personalForms'];selection:boolean;fixed?:boolean}>()
 const emit=defineEmits<{change:[hand:Hand]}>()
 const material=handwritingSample(props.text)
 const source=material.fallback?fallbackText:props.text
@@ -121,7 +121,7 @@ function back(){
   emit('change',last.hand)
 }
 defineExpose({round})
-const subtitle=material.fallback?'Пример текста':props.selection?'Ваше выделение':'Слова из документа'
+const subtitle=props.fixed?'Слова из образца':material.fallback?'Пример текста':props.selection?'Ваше выделение':'Слова из документа'
 const full=computed(()=>engine.render(sample,{...props.hand,personalForms:props.personal}).page.outerHTML)
 </script>
 <template>

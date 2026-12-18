@@ -8,7 +8,7 @@ import GlyphEditor from './GlyphEditor.vue'
 
 const props=defineProps<{hand:RenderHand;text:string;drawings:Record<string,Glyph>;lines:Notebook['letters']}>()
 const letter=defineModel<string>({required:true})
-const emit=defineEmits<{choose:[value:number|'own',multiple:boolean];apply:[lines:Notebook['letters'][string]];reset:[]}>()
+const emit=defineEmits<{choose:[value:number|'own',multiple:boolean];apply:[lines:Notebook['letters'][string]];reset:[];editing:[active:boolean]}>()
 const letterGroups=alphabets.map(group=>group.letters).join('')
 const groups=computed(()=>{
   const other=[...new Set([...Object.keys(engine.library),...Object.keys(props.drawings),...props.text])]
@@ -73,7 +73,7 @@ const count=computed(()=>props.hand.forms[letter.value]?.length??0)
       <div v-if="engine.library[letter]||drawings[letter]" class="letter-word" v-html="example"></div>
       <p v-else class="meta">У этого знака пока нет начертания. Нарисуйте своё.</p>
     </div>
-    <GlyphEditor :key="letter" :letter="letter" :hand="hand" :text="context" :lines="lines[letter]" @apply="emit('apply',$event)"/>
+    <GlyphEditor :key="letter" :letter="letter" :hand="hand" :text="context" :lines="lines[letter]" @editing="emit('editing',$event)" @apply="emit('apply',$event)"/>
   </section>
 </template>
 

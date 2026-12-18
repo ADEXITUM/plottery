@@ -31,7 +31,11 @@ declare global {
     PocherkSymbolExamples:Record<string,string>
     PocherkProfile:{read(defaults?:Partial<Hand>):Hand}
     PocherkVariation:{random(seed:number,index:number,channel:number):number;subpaths(path:string):string[]}
-    PocherkStrokes:{compile(letters:Notebook['letters'],connected?:string[]):Record<string,Glyph>;path(line:Notebook['letters'][string][number]):string}
+    PocherkStrokes:{
+      valid(strokes:unknown):strokes is Notebook['letters'][string]
+      compile(letters:Notebook['letters'],connected?:string[]):Record<string,Glyph>
+      path(line:Notebook['letters'][string][number]):string
+    }
   }
 }
 export const engine = window.PocherkPen

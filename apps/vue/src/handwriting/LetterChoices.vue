@@ -26,7 +26,9 @@ watchEffect(()=>{
     if(name) {const label=document.createElement('small');label.textContent=name;button.append(label)}
     return button
   })
+  const focused=Array.from(row.children).indexOf(document.activeElement!)
   row.replaceChildren(...images)
+  images[focused]?.focus({preventScroll:true})
   const boxes=images.map(b=>b.querySelector('g')!.getBBox()), x=Math.min(...boxes.map(b=>b.x))-5,y=Math.min(...boxes.map(b=>b.y))-5
   const view=[x,y,Math.max(...boxes.map(b=>b.x+b.width))-x+5,Math.max(...boxes.map(b=>b.y+b.height))-y+5].join(' ')
   for(const b of images) b.firstElementChild!.setAttribute('viewBox',view)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,ref,watch} from 'vue'
+import {computed,onBeforeUnmount,ref,watch} from 'vue'
 import type {Notebook} from '../data/model'
 import {inContext} from './fit'
 import {engine,type RenderHand} from './engine'
@@ -7,9 +7,10 @@ import {engine,type RenderHand} from './engine'
 type Lines=Notebook['letters'][string]
 type Point=Lines[number][number]
 const props=defineProps<{letter:string;hand:RenderHand;text:string;lines?:Lines}>()
-const emit=defineEmits<{apply:[lines:Lines]}>()
+const emit=defineEmits<{apply:[lines:Lines];editing:[active:boolean]}>()
 const strokePath=window.PocherkStrokes.path
 const board=ref<SVGSVGElement>()
+const drawButton=ref<HTMLButtonElement>(),nodeButton=ref<HTMLButtonElement>()
 const mode=ref<'draw'|'nodes'>()
 const nodes=ref<Lines>([])
 const changes=ref<Lines[]>([])
@@ -21,6 +22,13 @@ function cancel(){
   mode.value=undefined;nodes.value=[];changes.value=[]
 }
 watch([index,own],cancel)
+onBeforeUnmount(()=>{if(mode.value)emit('editing',false)})
+watch(mode,(value,previous)=>{
+  emit('editing',!!value)
+  const control=value?board.value:previous==='draw'?drawButton.value:nodeButton.value
+  control?.focus({preventScroll:true})
+  control?.scrollIntoView({block:value?'center':'nearest'})
+},{flush:'post'})
 function start(){
   mode.value='nodes'
   if(own.value&&props.lines){
@@ -93,8 +101,8 @@ function undo(){
 
 <template>
   <div v-if="!mode" class="actions">
-    <button class="quiet" @click="mode='draw'">Нарисовать «{{letter}}»</button>
-    <button v-if="own||engine.library[letter]" class="quiet" @click="start">Изменить по узлам</button>
+    <button ref="drawButton" class="quiet" @click="mode='draw'">Нарисовать «{{letter}}»</button>
+    <button ref="nodeButton" v-if="own||engine.library[letter]" class="quiet" @click="start">Изменить по узлам</button>
   </div>
   <div v-else class="nodes" @keydown.ctrl.z.prevent.stop="undo">
     <svg ref="board" viewBox="-3 -47 84 66" tabindex="0" :aria-label="mode==='draw'?'Поле для рисования':'Узлы буквы'" @pointerdown="draw" @pointermove="move" @lostpointercapture="finish">

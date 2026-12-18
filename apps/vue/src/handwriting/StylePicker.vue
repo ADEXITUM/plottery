@@ -1,10 +1,12 @@
 ﻿<script setup lang="ts">
-import {computed,nextTick,onMounted,ref,shallowRef} from 'vue'
+import {computed,nextTick,onMounted,ref} from 'vue'
 import {snapshot,useStudio} from '../data/store'
-import type {BedProfile,Hand,LetterDocument,Records,Notebook,SavedHand} from '../data/model'
+import type {BedProfile,LetterDocument,Records,SavedHand} from '../data/model'
 import {typeset} from '../rendering/pages'
 import {engine,savedRenderHand} from './engine'
-import {axes,axisValue,wrapSample} from './fit'
+import {wrapSample} from './fit'
+import {useWorkshop} from './workshop'
+import HandAxes from './HandAxes.vue'
 import {handwritingSample} from './samples'
 import HandComparison from './HandComparison.vue'
 import HandAlphabet from './HandAlphabet.vue'
@@ -23,34 +25,12 @@ const modal=ref<HTMLDialogElement>(),body=ref<HTMLElement>()
 const original=snapshot(props.target?.handwriting??store.state.handwriting)
 const initial=savedRenderHand(original)
 const comparison=ref<InstanceType<typeof HandComparison>>()
-const base=ref<Hand>({...original.hand})
-const draft=ref<Hand>({...base.value})
-const boost=shallowRef<{before:Hand;after:Hand}>()
-const canRestore=computed(()=>boost.value?.after===draft.value)
-function faster(patch:Pick<Hand,'forms'|'joins'|'locked'>){
-  const before=draft.value
-  draft.value={...before,...patch}
-  boost.value={before,after:draft.value}
-}
-function restore(){
-  if(boost.value&&canRestore.value)draft.value=boost.value.before
-  boost.value=undefined
-}
-const libraryOnly=ref([...original.libraryOnly??[]])
-const connected=original.notebook.connected??[]
-const edits=ref<Notebook['letters']>({})
-const lines=computed(()=>({...original.notebook.letters,...edits.value}))
-const drawings=computed(()=>window.PocherkStrokes.compile(lines.value,connected))
-const newHand=computed(()=>{
-  const personalForms={...drawings.value}
-  for(const c of libraryOnly.value)delete personalForms[c]
-  return {...draft.value,personalForms}
-})
 const steps=['Подбор','Параметры','Буквы','Проверка']
 const step=ref(props.editing?2:0),reached=ref(step.value)
 const source=props.selection.trim()||props.doc.text.trim()
+const {base,draft,letter,drawings,lines,newHand,connected,record,chooseBasis,chooseLetter,
+  changeNodes,resetAxes,faster,restore,canRestore}=useWorkshop(original,source)
 const material=handwritingSample(source)
-const letter=ref(Array.from(source.normalize('NFC')).find(c=>/[а-яёa-z]/i.test(c))??'а')
 const phrase=ref(material.fallback?'Маша пишет письмо. Hello, June! 123':Array.from(source).slice(0,160).join(''))
 const live=computed(()=>engine.render(wrapSample(phrase.value.trim()||material.sample,21),newHand.value,{interactive:true}).page.outerHTML)
 const total=computed(()=>typeset(props.doc,newHand.value,props.bed).count)
@@ -58,12 +38,6 @@ const name=ref(props.target?.name??''),author=ref(props.target?.author??store.st
 const save=ref(!!props.adding||!!props.target||!!props.editing)
 const copying=ref(false),busy=ref(false),error=ref('')
 const updating=computed(()=>!!props.target&&!copying.value)
-const record=computed(()=>{
-  const hand={...draft.value}
-  if(JSON.stringify(hand)!==JSON.stringify(original.hand)||Object.keys(edits.value).length||
-    libraryOnly.value.join()!==(original.libraryOnly??[]).join())delete hand.review
-  return {...original,hand,notebook:{...original.notebook,letters:lines.value},libraryOnly:libraryOnly.value}
-})
 const match=computed(()=>store.matchingHand(record.value))
 const duplicate=computed(()=>!copying.value&&!updating.value&&match.value)
 const saveLabel=computed(()=>!save.value||duplicate.value?'Применить почерк':updating.value?'Обновить и применить':copying.value?'Сохранить копию и применить':'Сохранить и применить')
@@ -71,51 +45,6 @@ function copyMode(){
   copying.value=!copying.value
   name.value=copying.value?((props.target??match.value)?.name+' · копия').slice(0,60):props.target?.name??''
   save.value=true
-}
-function chooseBasis(hand:Hand){
-  // Keep later manual edits when revisiting an earlier comparison.
-  const previous=base.value,updated={...hand,forms:{...hand.forms}}
-  for(const key of draft.value.locked as (typeof axes[number]['key'])[]){
-    if(axes.some(axis=>axis.key===key)&&draft.value[key]!==previous[key])Object.assign(updated,{[key]:draft.value[key]})
-  }
-  for(const c of new Set([...Object.keys(draft.value.forms),...Object.keys(previous.forms)])){
-    if(draft.value.forms[c]===previous.forms[c])continue
-    if(c in draft.value.forms)updated.forms[c]=draft.value.forms[c]
-    else delete updated.forms[c]
-  }
-  if(draft.value.connection!==previous.connection)updated.connection=draft.value.connection
-  if(draft.value.seed!==previous.seed)updated.seed=draft.value.seed
-  updated.locked=draft.value.locked
-  base.value=hand
-  draft.value=updated
-}
-function setAxis(key:typeof axes[number]['key'],event:Event){
-  const value=(event.target as HTMLInputElement).valueAsNumber
-  draft.value={...draft.value,[key]:value,locked:[...new Set([...draft.value.locked,key])]}
-}
-function chooseLetter(value:number|'own'|'base',multiple=false){
-  const c=letter.value,skipped=new Set(libraryOnly.value)
-  if(value==='own')skipped.delete(c)
-  else{
-    const forms={...draft.value.forms}
-    if(value==='base')delete forms[c]
-    else {
-      const current=forms[c]??[engine.baseForm(draft.value.family,c)]
-      if(!multiple)forms[c]=[value]
-      else if(!current.includes(value))forms[c]=[...current,value]
-      else if(current.length>1)forms[c]=current.filter(i=>i!==value)
-    }
-    draft.value={...draft.value,forms}
-    if(drawings.value[c])skipped.add(c)
-  }
-  libraryOnly.value=[...skipped]
-}
-function changeNodes(strokes:Notebook['letters'][string]){
-  edits.value[letter.value]=strokes
-  chooseLetter('own')
-}
-function resetAxes(){
-  draft.value={...base.value,forms:draft.value.forms}
 }
 async function go(index:number){
   if(busy.value)return
@@ -178,19 +107,7 @@ onMounted(()=>modal.value?.showModal())
             @click="draft=engine.withFamily(draft,id)">{{family.name}}</button>
         </div>
         <div class="tune-grid">
-          <div class="axis-list">
-            <label v-for="axis in axes" :key="axis.key">
-              <span>{{axis.name}}</span><output>{{axisValue(draft,axis)}}{{axis.unit}}</output>
-              <input type="range" :aria-label="axis.name" :min="axis.min" :max="axis.max" :value="axisValue(draft,axis)" @input="setAxis(axis.key,$event)">
-            </label>
-            <label>Форма соединений
-              <select aria-label="Форма соединений" :value="draft.connection??'balanced'" @change="draft={...draft,connection:($event.target as HTMLSelectElement).value as Hand['connection']}">
-                <option value="balanced">Смешанные</option><option value="flat">Прямые</option>
-                <option value="wave">Волной</option><option value="arch">Дугой</option>
-              </select>
-            </label>
-            <button class="link-btn" @click="resetAxes">Сбросить параметры</button>
-          </div>
+          <HandAxes v-model="draft" @reset="resetAxes"/>
           <div class="live-sample">
             <label>Текст для пробы<textarea v-model="phrase" rows="3" maxlength="350"></textarea></label>
             <div class="live-ink" @click="pick" v-html="live"></div>
@@ -262,15 +179,10 @@ onMounted(()=>modal.value?.showModal())
 .family-pick button{padding:7px;flex:1;color:var(--muted);font-size:.84rem;font-weight:600;border-radius:7px}
 .family-pick button[aria-pressed=true]{background:var(--surface);color:var(--accent);box-shadow:0 1px 5px #182b501a}
 .tune-grid{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:clamp(20px,4vw,38px);align-items:start}
-.axis-list{display:grid;gap:8px}
 .live-sample{position:sticky;top:0}
 .live-sample > button{padding:5px 8px;margin-bottom:8px;font-size:.85rem}
 .focus-letters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin-top:8px;font-size:.84rem;color:var(--muted)}
 .focus-letters button{width:32px;height:32px;padding:0}
-.axis-list label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:.86rem}
-.axis-list output{color:var(--muted);font-variant-numeric:tabular-nums}
-.axis-list input[type=range]{grid-column:1/-1;margin:0;width:100%;min-height:20px}
-.axis-list button{justify-self:start}
 input{accent-color:var(--accent)}
 .live-sample label,.name-fields label{display:grid;gap:4px;font-size:.84rem;color:var(--muted);min-width:0}
 .live-sample textarea,.name-fields input{border:1px solid var(--line);border-radius:8px;color:var(--text);background:var(--surface);padding:8px 10px;font-size:.9rem;width:100%;min-width:0;resize:vertical}

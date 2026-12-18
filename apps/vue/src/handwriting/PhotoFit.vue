@@ -5,6 +5,8 @@ import {inContext} from './fit'
 import {photoLines,matchPhoto} from './photo.js'
 import type {Hand} from '../data/model'
 
+const props=defineProps<{fixedText?:string}>()
+const reference='Петя прочитал четыре строчки'
 const emit=defineEmits<{choose:[hand:Hand]}>()
 const rows=ref<{canvas:HTMLCanvasElement;src:string;checked:boolean;text:string}[]>([])
 const fitting=ref(false),firstOnly=ref(false)
@@ -26,7 +28,7 @@ const selected=computed(()=>rows.value.filter(r=>r.checked))
 const progress=ref(-1),error=ref(''),hands=ref<Hand[]>([])
 const phrase=ref('Утро в городе. Пишу пару строк, чтобы сравнить буквы и расстояния между словами.')
 const results=computed(()=>(firstOnly.value&&baseline.value?[baseline.value]:hands.value).map(hand=>{
-  const {page}=engine.render(phrase.value.trim()||'Пример почерка',hand,{wrap:true,width:780} as Parameters<typeof engine.render>[2])
+  const {page}=engine.render(props.fixedText||phrase.value.trim()||'Пример почерка',hand,{wrap:true,width:780} as Parameters<typeof engine.render>[2])
   return {hand,svg:page.outerHTML}
 }))
 let controller=new AbortController()
@@ -41,6 +43,7 @@ async function load(event:Event){
   hands.value=[];error.value='';fitting.value=true
   try{
     for(const file of files){
+      if(props.fixedText&&!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Выберите фотографию PNG, JPEG или WebP.')
       const bitmap=await createImageBitmap(file)
       try{
         if(signal.aborted)return
@@ -76,16 +79,20 @@ async function fit(){
   <section class="photo">
     <template v-if="!hands.length">
       <p>Выберите снимок нескольких ровных строк на светлой бумаге. Студия измерит наклон, интервалы и пропорции и подберёт похожие формы из библиотеки. Фотографии остаются на устройстве.</p>
-      <p class="meta">Для проверки «т», «п», «р» и «ч» напишите в своём темпе «Петя прочитал четыре строчки» и впишите эту фразу под снимком. Без подписи сравнивается общий стиль.</p>
+      <p class="meta">Для проверки «т», «п», «р» и «ч» напишите в своём темпе «Петя прочитал четыре строчки» и {{fixedText?'выберите':'впишите'}} эту фразу под снимком. Без подписи сравнивается общий стиль.</p>
       <div class="inline" v-if="progress<0"><label class="pick">{{rows.length?'Добавить фото':'Выбрать фото'}}<input type="file" multiple :disabled="fitting" accept="image/png,image/jpeg,image/webp" @change="load"></label>
         <button v-if="rows.length" class="link-btn" :disabled="fitting" @click="rows=[];error=''">Очистить образцы</button>
       </div>
       <template v-if="rows.length">
-        <p>Отметьте до шести строк одного человека, можно с разных фотографий. Если вписать текст под образцом, движок точнее подберёт отдельные буквы.</p>
+        <p>Отметьте до шести строк одного человека, можно с разных фотографий. Точная подпись помогает подобрать отдельные буквы. <template v-if="fixedText">Если подходящей фразы нет, оставьте строку без подписи.</template></p>
         <fieldset :disabled="progress>=0">
           <div v-for="(row,i) in rows" :key="i">
             <label><input type="checkbox" v-model="row.checked" :aria-label="'Строка '+(i+1)" :disabled="!row.checked&&selected.length>=6"><img :src="row.src" alt=""></label>
-            <input v-if="row.checked" v-model="row.text" maxlength="78" :aria-label="'Текст строки '+(i+1)" placeholder="Текст строки, если знаете">
+            <select v-if="row.checked&&fixedText" v-model="row.text" :aria-label="'Подпись строки '+(i+1)">
+              <option value="">Без подписи</option>
+              <option v-for="line in [reference,...fixedText.split('\n')]" :key="line">{{line}}</option>
+            </select>
+            <input v-else-if="row.checked" v-model="row.text" maxlength="78" :aria-label="'Текст строки '+(i+1)" placeholder="Текст строки, если знаете">
           </div>
         </fieldset>
         <button class="primary" :disabled="!selected.length||progress>=0||fitting" @click="fit">{{progress<0?'Подобрать варианты':'Сравниваем · '+progress+'%'}}</button>
@@ -99,7 +106,7 @@ async function fit(){
         <button class="quiet" :aria-pressed="firstOnly" @click="firstOnly=true">Только первая строка</button>
       </div>
       <img v-for="(row,i) in (firstOnly?selected.slice(0,1):selected)" :key="i" :src="row.src" alt="Образец">
-      <input v-model="phrase" maxlength="150" aria-label="Проверить на своём тексте">
+      <input v-if="!fixedText" v-model="phrase" maxlength="150" aria-label="Проверить на своём тексте">
       <template v-for="({hand,svg},i) in results" :key="(firstOnly?'first':'all')+i">
       <button class="result" @click="emit('choose',hand)">
         <b>{{i+1}} · {{engine.families[hand.family!].name}}</b><span>Выбрать и настроить →</span>
@@ -135,6 +142,7 @@ summary{color:var(--accent);cursor:pointer;font-weight:600}
 .pick:focus-within,.result:hover{border-color:var(--accent);background:var(--tint)}
 .pick input{position:absolute;opacity:0;width:1px}
 fieldset{border:none;padding:0;width:100%;display:grid;gap:10px;max-height:38vh;overflow:auto}
+fieldset select{width:100%;max-width:100%}
 fieldset label{display:flex;gap:10px;align-items:center;cursor:pointer}
 img{width:100%;min-width:0;max-height:70px;object-fit:contain;background:white;border-radius:6px}
 input:not([type]){width:100%;padding:8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text)}

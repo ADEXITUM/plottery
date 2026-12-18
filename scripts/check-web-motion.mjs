@@ -13,7 +13,9 @@ try{
   const native=capture(run('go',['test','-count=1','-v','-run','^TestMotionParity$','./internal/plotter']))
   const runner=join(run('go',['env','GOROOT']).trim(),'lib/wasm/wasm_exec_node.js')
   run('go',['test','-c','-o',output,'./internal/plotter'],{...process.env,GOOS:'js',GOARCH:'wasm',CGO_ENABLED:'0'})
-  const wasm=capture(run(process.execPath,[runner,output,'-test.v','-test.run','^TestMotionParity$']))
+  // wasm_exec shares a small startup buffer between argv and env. The SIM test
+  // needs no host environment (a long Windows PATH alone can overflow it).
+  const wasm=capture(run(process.execPath,[runner,output,'-test.v','-test.run','^TestMotionParity$'],{}))
   assert.ok(native)
   assert.equal(wasm,native)
   console.log('Native and WASM match:',native.split(' ')[1],native.match(/"G/g).length,'commands')
