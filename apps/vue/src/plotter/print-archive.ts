@@ -1,10 +1,21 @@
-import {shallowRef,watch,type InjectionKey,type ShallowRef} from 'vue'
+import {shallowRef,watch} from 'vue'
 import {snapshot,useStudio} from '../data/store'
 import type {PrintCopy,Records} from '../data/model'
 import {plotter,jobDigest} from './controller'
 
-interface Series {id:string;page:number;count:number;seconds:number;run:number;simulated:boolean}
-export const printSeries:InjectionKey<ShallowRef<Series|undefined>>=Symbol('printSeries')
+import type {Series} from './print-series'
+export {printSeries} from './print-series'
+
+// The pilot commits ready pages before dispatch. The studio's print history
+// below still requires a confirmed park and records interrupted spreads.
+export async function archiveRequest(job:string,speed:PrintCopy['speed'],title:string,right?:string){
+  if(import.meta.env.VITE_EDITION!=='pro')return
+  try{
+    const {savePrepared}=await import('../pilot/prepared')
+    await savePrepared(job,speed,title,right)
+  }
+  catch{throw Error('Не удалось сохранить готовую страницу. Проверьте свободное место в браузере. Задание не отправлено.')}
+}
 
 export function usePrintArchive() {
   const series=shallowRef<Series>()

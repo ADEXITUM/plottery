@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed,nextTick,onUnmounted,ref,watch} from 'vue'
+import {computed,defineAsyncComponent,nextTick,onUnmounted,ref,watch} from 'vue'
 import Brand from '../components/Brand.vue'
 import Icon from '../components/Icon.vue'
 import {engine,savedRenderHand} from '../handwriting/engine'
@@ -13,11 +13,15 @@ import PhotoFit from '../handwriting/PhotoFit.vue'
 import {makeSample,sampleText,SampleOverflow} from './card'
 import {defaultHandwriting,loadDraft,resetDraft,saveDraft} from './draft'
 import {useSimulation} from './simulation'
-import SimulationPanel from './SimulationPanel.vue'
+import ContourTrial from './ContourTrial.vue'
+import SamplePrint from './SamplePrint.vue'
+
+const SimulationPanel=import.meta.env.VITE_INTERNAL_SIM==='1'?defineAsyncComponent(()=>import('./SimulationPanel.vue')):null
+const Account=import.meta.env.VITE_EDITION==='demo'?defineAsyncComponent(()=>import('../pilot/Account.vue')):null
+const contours=ref<InstanceType<typeof ContourTrial>>()
 
 const loaded=loadDraft()
 const warning=ref(loaded.warning)
-const saved=ref(loaded.restored?'Черновик восстановлен':'Сохранение в браузере')
 const initial=ref(savedRenderHand(loaded.handwriting))
 const workshop=ref(useWorkshop(loaded.handwriting,sampleText))
 const generation=ref(0)
@@ -36,12 +40,12 @@ const result=computed(()=>{
   try{return {card:makeSample(workshop.value.record)}}
   catch(e){return {problem:e instanceof Error?e.message:'Не удалось подготовить лист.',overflow:e instanceof SampleOverflow}}
 })
-const sim=useSimulation(()=>result.value.card)
-const busy=computed(()=>sim.phase==='preparing'||sim.phase==='printing')
+const usbBusy=ref(false)
+const sim=SimulationPanel?useSimulation(()=>result.value.card):null
+const busy=computed(()=>usbBusy.value||sim?.phase==='preparing'||sim?.phase==='printing')
 watch(()=>[workshop.value.record,generation.value] as const,([record,version],[,previous])=>{
   if(version!==previous)return
   warning.value=saveDraft(record)
-  saved.value='Сохранено в браузере'
 })
 
 async function open(value:Tab){
@@ -84,11 +88,13 @@ function reset(){
   initial.value=savedRenderHand(blank)
   workshop.value=useWorkshop(blank,sampleText)
   generation.value++
-  saved.value='Черновик сброшен'
   void open('Стиль')
 }
 
-function prevent(event:Event){event.preventDefault()}
+function prevent(event:Event){
+  if(event.target instanceof HTMLInputElement&&event.target.closest('.account'))return
+  event.preventDefault()
+}
 function shortcuts(event:KeyboardEvent){
   if((event.ctrlKey||event.metaKey)&&['KeyO','KeyS','KeyP','KeyV'].includes(event.code))prevent(event)
 }
@@ -102,19 +108,28 @@ onUnmounted(()=>{
 
 <template>
   <div class="trial">
-    <header class="trial-bar">
+    <header class="topbar"><div class="top-inner">
       <span class="brand"><Brand/></span>
-      <h1>Проба почерка</h1>
-      <span v-if="!warning" class="saved" :title="saved" role="status">{{saved}}</span>
-      <button class="restart" :disabled="busy" @click="resetDialog?.showModal()"><Icon name="undo"/>Начать заново</button>
-    </header>
+      <div class="file-tools">
+        <button class="quiet" :disabled="busy" @click="contours?.open()"><Icon name="image"/>Контур рисунка</button>
+      </div>
+      <div class="user-tools">
+        <button class="guide-trigger" :disabled="busy" @click="resetDialog?.showModal()"><Icon name="undo"/>Начать заново</button>
+        <Account v-if="Account" :handwriting="workshop.record" :blocked="busy||editing"/>
+      </div>
+    </div></header>
     <div v-if="warning" role="alert" class="storage-warning">{{warning}}</div>
     <div class="desk">
+      <div class="sample-heading">
+        <h1>Пробная печать</h1>
+        <p>Настройте почерк и напечатайте лист А5 на своём плоттере.</p>
+      </div>
+      <SimulationPanel v-if="SimulationPanel&&sim" :sim="sim" :valid="!!result.card" :editing="editing"/>
+      <SamplePrint v-else :card="result.card" :editing="editing" @busy="usbBusy=$event"/>
       <section class="sample-board" :class="{busy}" aria-label="Предпросмотр листа">
         <div class="sheet-tools">
           <div>
-            <h2>Образец почерка</h2>
-            <p>Текст задан. Нажмите на букву, чтобы изменить её.</p>
+            <p>Нажмите на букву для правки.</p>
           </div>
           <button class="quiet" :disabled="!result.card||busy" @click="full?.showModal()">
             <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="M15 15l6 6M7 10h6m-3-3v6"/></svg>
@@ -132,7 +147,7 @@ onUnmounted(()=>{
         </div>
         <div class="caption">
           <span>А5 · 210 × 148 мм</span>
-          <span v-if="result.card">Штрихов · {{result.card.strokes}}</span>
+          <span>В пробе текст задан</span>
         </div>
       </section>
       <section class="tools" aria-label="Мастерская почерка" :inert="busy">
@@ -173,8 +188,8 @@ onUnmounted(()=>{
           </template>
         </div>
       </section>
-      <SimulationPanel :sim="sim" :valid="!!result.card" :editing="editing"/>
     </div>
+    <ContourTrial ref="contours"/>
     <dialog ref="full" class="large-sheet" aria-label="Увеличенный образец">
       <div class="modal-title"><h2>Образец А5</h2><button class="quiet" autofocus @click="full?.close()">К настройкам</button></div>
       <p class="scroll-hint">Проведите по листу в сторону, чтобы увидеть всю строку.</p>

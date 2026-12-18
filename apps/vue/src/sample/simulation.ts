@@ -1,22 +1,10 @@
 import {computed,onScopeDispose,reactive,ref,shallowRef,watch} from 'vue'
-import {upperRightPark} from '../plotter/bed'
+import {checked,parked,type Snapshot} from './sample-status'
 import type {PlotterStatus} from '../plotter/protocol'
 import {isCurrentStatus,jobDigest} from '../plotter/status'
 import {webPlotter} from '../plotter/web'
 
 type Phase='idle'|'preparing'|'ready'|'printing'|'done'|'stopped'|'error'
-type Snapshot={raw:string;digest:string;count:number;first:[number,number]}
-
-function matches(s:PlotterStatus,job:Snapshot){
-  return !s.busy&&s.simulated&&s.port==='SIM'&&s.bound&&s.liftReady&&!s.down&&s.jobDigest===job.digest&&
-    s.singlePage&&s.page===1&&s.pages===1&&!s.turnPage&&s.strokes===job.count
-}
-function checked(s:PlotterStatus,job:Snapshot){
-  return s.phase==='preview'&&s.checked&&matches(s,job)&&s.x===job.first[0]&&s.y===job.first[1]
-}
-function parked(s:PlotterStatus,job:Snapshot){
-  return s.phase==='print'&&matches(s,job)&&s.sent===job.count&&!s.returning&&s.x===upperRightPark.x&&s.y===upperRightPark.y
-}
 
 // A separate web bridge keeps the studio's archive, USB recovery flag and document untouched.
 export function useSimulation(card:()=>{job?:string}|undefined,bridge=webPlotter){
@@ -92,7 +80,7 @@ export function useSimulation(card:()=>{job?:string}|undefined,bridge=webPlotter
     phase.value='preparing'
     try{
       const {strokes}=JSON.parse(raw)
-      const job:Snapshot={raw,digest:await jobDigest(raw),count:strokes.length,first:strokes[0][0]}
+      const job:Snapshot={port:'SIM',raw,digest:await jobDigest(raw),count:strokes.length,first:strokes[0][0]}
       if(disposed||changed)return
       if(!connected){
         const s=await run(api.connectSimulator)

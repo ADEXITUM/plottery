@@ -138,6 +138,12 @@ export function printableArea(sheet:Size,p:BedPlacement,profile:BedProfile,inkTo
   return {x,y,w:Math.max(0,Math.min(sheet.w,r.x+r.w)-x),h:Math.max(0,Math.min(sheet.h,r.y+r.h)-y)}
 }
 
+export function contactPosition(sheet:Size,p:BedPlacement,profile:BedProfile,inkTop=topReach){
+  const {x,y,w,h}=printableArea(sheet,p,profile,inkTop)
+  if(w<10||h<10||!contains(freeArea(profile),{x:upperRightPark.x-.1,y:upperRightPark.y-.1,w:.2,h:.2}))return
+  return firstLineOnRuler(sheet,p,{x:x+5,y:y+h-5})
+}
+
 export function fitMargins(sheet:Size,p:BedPlacement,free:Rect,current:PaperMargins,printShiftX=0):PaperMargins|undefined {
   // One further millimetre inside the marked limits keeps the nominal text
   // area away from the clip. Free objects are checked against the actual ink.

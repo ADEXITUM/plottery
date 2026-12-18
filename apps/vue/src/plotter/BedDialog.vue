@@ -5,10 +5,11 @@ import type {DocumentPages} from '../rendering/document-layout'
 import {asBlob,rowY,size,rulingStep} from '../rendering/pages'
 import {basename,saveBlob} from '../rendering/exports'
 import {paperMargins} from '../rendering/margins'
-import {bed,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,printableArea,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
+import {bed,contactPosition,stand,defaultBed,centered,clampStrip,contains,fitMargins,freeArea,inkBounds,onBed,placementProblem,printableArea,observeDirection,trialPoints,firstLineOnRuler,marginsAtRulerPoint,sheetTransform,fromCarriageCorner,notebookStart,notebookMargins,notebookPlacement,rulerOffset,type Rect} from './bed'
 import {cornerSvg,setPlotterInk} from './bed-export'
 import {canPrintSpread} from './spread'
 import {sheetJob} from './sheet-job'
+import {archiveRequest} from './print-archive'
 import RulerCalibration from './RulerCalibration.vue'
 import {isA4BodyPlacement,notebookRedLineX,paperTopReach,topReach,upperRightPark,upperRightStop} from './bed'
 import {placeSpread} from './notebook-layout'
@@ -54,11 +55,7 @@ const inkTop=computed(()=>paperTopReach(pageDoc.value.format))
 const writingArea=computed(()=>freeArea(profile.value,inkTop.value))
 const pageReach=computed(()=>printableArea(sheet.value,placement.value,profile.value,inkTop.value))
 const contactOpen=ref(false)
-const contactTarget=computed(()=>{
-  const {x,y,w,h}=pageReach.value
-  if(w<10||h<10||!contains(free.value,{x:upperRightPark.x-.1,y:upperRightPark.y-.1,w:.2,h:.2}))return
-  return firstLineOnRuler(sheet.value,placement.value,{x:x+5,y:y+h-5})
-})
+const contactTarget=computed(()=>contactPosition(sheet.value,placement.value,profile.value,inkTop.value))
 const contactProbe=computed(()=>{
   const target=contactTarget.value
   if(!target)return
@@ -337,6 +334,9 @@ const marker=computed(()=>{
   const first=preparedJob.value?.strokes[0]?.[0]
   return first?{x:first[0],y:first[1]}:undefined
 })
+function archivePage(job:string,speed:'standard'|'fast',right?:string){
+  return archiveRequest(job,speed,props.doc.title,right)
+}
 function printRequest() {
   if(!preparedJob.value)throw Error(jobError.value||'Нет штрихов для печати.')
   return JSON.stringify(preparedJob.value)
@@ -568,7 +568,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
     </div>
     <section ref="focusedStepHeading" class="bed-controls">
       <template v-if="tab==='manual'">
-        <PlotterControls :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
+        <PlotterControls :archive-page="archivePage" :advanced="advanced" :profile="profile" :side="pageSide" :face="contactFace??''" :ready="sheetReady&&!!preparedJob"
           :problem="jobError||problem||pages.issues[0]||('Нет начертаний: '+pages.absent.join(' '))" :page="index+1"
           :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :right-job="rightJob" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :turned-spread="turnedSpread"

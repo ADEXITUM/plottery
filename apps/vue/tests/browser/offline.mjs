@@ -5,7 +5,7 @@ import {createServer} from 'node:http'
 import {readFile} from 'node:fs/promises'
 import {extname} from 'node:path'
 const {chromium}=createRequire(import.meta.url)('playwright-core')
-const root=new URL('../../dist/',import.meta.url)
+const root=new URL('../../dist-internal/',import.meta.url)
 let revision=0
 const index=await readFile(new URL('index.html',root),'utf8')
 const license=await readFile(new URL('assets/go-license.txt',root),'utf8')

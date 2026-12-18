@@ -87,7 +87,7 @@ async function download(image:Original){
         <p>Конфликтов — {{preview.conflicts}}. Различающиеся записи с одинаковыми номерами получат новые номера. Совпадающие пропускаются.</p>
         <p>После подтверждения студия перезагрузится и откроет «{{preview.title}}». Текущая работа останется в документах. Положение плоттера не переносится.</p>
         <label><input type="checkbox" v-model="profile"> Применить имя, тему и настройки стола из архива</label>
-        <p v-if="plotter?.port||plotter?.busy">Для переноса завершите сеанс и отключите плоттер или симулятор.</p>
+        <p v-if="plotter?.port||plotter?.busy">Для переноса завершите сеанс и отключите плоттер.</p>
         <p v-if="restoreError" role="alert">{{restoreError}}</p>
         <button class="quiet" :disabled="busy" @click="dialog?.close()">Отмена</button>
         <button class="primary" :disabled="busy||!!plotter?.port||!!plotter?.busy" @click="restore">Восстановить библиотеку</button>

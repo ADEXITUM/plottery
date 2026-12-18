@@ -1,3 +1,4 @@
+import {databaseName,hasOwner} from '../pilot/owner.ts'
 import { blankState, migrateBed, type Library, type Records } from './model'
 import '../handwriting/engine'
 
@@ -17,6 +18,7 @@ export const slotKinds=Object.keys(ids) as Kind[]
 type Store=keyof Library|'drafts'|'originals'
 
 function legacy(kind:Kind){
+  if(hasOwner())return
   const id=ids[kind]
   const raw=localStorage.getItem(key(kind,id))
   if(raw===null)return
@@ -28,7 +30,7 @@ function legacy(kind:Kind){
 let database:Promise<IDBDatabase>|undefined
 function libraryDatabase() {
   database??=new Promise<IDBDatabase>((resolve,reject)=>{
-    const request=indexedDB.open('plottery-library',2)
+    const request=indexedDB.open(databaseName('plottery-library'),2)
     let blocked=false
     request.onblocked=()=>{blocked=true;reject(Error('Закройте старые вкладки студии и обновите страницу.'))}
     request.onupgradeneeded=event=>{
@@ -79,6 +81,7 @@ export function writeDrafts(tx:IDBTransaction,records:Records){
 
 function migrated<K extends Kind>(kind:K):Records[K] {
   const state=blankState()
+  if(hasOwner())return state[kind]
   if(kind==='handwriting') {
     state.handwriting.hand=window.PocherkProfile.read(state.handwriting.hand)
     const old=JSON.parse(localStorage.getItem('roscherk.notebook.v1') || 'null')

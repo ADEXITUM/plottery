@@ -1,4 +1,4 @@
-import type {LetterDocument,Records} from '../data/model'
+import type {LetterDocument,PenPoint,Records} from '../data/model'
 import {savedRenderHand} from '../handwriting/engine'
 import {defaultBed,inkBounds,onBed,paperTopReach,placementProblem,sheetTransform,upperRightPark} from '../plotter/bed'
 import {sheetJob} from '../plotter/sheet-job'
@@ -10,7 +10,7 @@ import {sampleHandwriting} from './draft'
 export const sampleVersion=1
 export const sampleText='Съешь ещё этих мягких\nфранцузских булок,\nда выпей чаю.\nPaper and ink\n0123456789'
 
-export interface SampleCard {preview:SVGSVGElement; job:string; strokes:number}
+export interface SampleCard {preview:SVGSVGElement; job:string; strokes:number; points:PenPoint[][]; pages:ReturnType<typeof sampleLayout>}
 export class SampleOverflow extends Error {
   constructor(){super('Образец не помещается на один лист. Уменьшите размер букв, их ширину или интервалы.')}
 }
@@ -72,7 +72,7 @@ export function makeSample(handwriting:Records['handwriting']):SampleCard{
     if(estimateSeconds(job.strokes,'standard')>600)
       throw Error('Расчётное время образца больше 10 минут. Упростите штрихи личных букв в мастерской.')
     const page={number:1,total:1,single:true}
-    return {preview,job:JSON.stringify({...job,page}),strokes:job.strokes.length}
+    return {preview,pages,points:job.strokes,job:JSON.stringify({...job,page}),strokes:job.strokes.length}
   }finally{
     preview.remove()
     preview.removeAttribute('style')

@@ -4,7 +4,8 @@ import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const vue=fileURLToPath(new URL('../apps/vue',import.meta.url))
-const dir=join(vue,'dist')
+const dir=process.argv.includes('--archive')?join(vue,'../../build/pilot/archive')
+  :join(vue,process.argv.includes('--internal')?'dist-internal':'dist')
 copyFileSync(join(vue,'src/plotter/generated/go-license.txt'),join(dir,'assets/go-license.txt'))
 const manifest={}
 for(const file of readdirSync(dir,{recursive:true,withFileTypes:true})){

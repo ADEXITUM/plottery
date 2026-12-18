@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const pilot=import.meta.env.VITE_EDITION==='pro'
 import {ref,onMounted} from 'vue'
 import {useStudio} from '../data/store'
 import Icon from '../components/Icon.vue'
@@ -30,7 +31,7 @@ onMounted(()=>modal.value?.showModal())
         <span><strong>Модели на устройстве</strong><small>Речь, текст и место в браузере</small></span>
         <Icon name="next"/>
       </button>
-      <a href="?sample" target="_blank" rel="noopener">Проба почерка в симуляторе ↗</a>
+      <a :href="pilot?'/':'?sample'" target="_blank" rel="noopener">Проба почерка на плоттере ↗</a>
       <button class="link-btn" @click="emit('tour')">Повторить знакомство со студией</button>
     </template>
   </dialog>

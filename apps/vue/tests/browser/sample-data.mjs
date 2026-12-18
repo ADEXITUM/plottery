@@ -116,7 +116,7 @@ try{
   assert.equal(await page.getByLabel('Проверить на своём тексте').count(),0)
   assert.ok(await ink()===original)
   await results.first().click()
-  await page.getByText('Сохранено в браузере').waitFor()
+  await page.waitForFunction(()=>!!localStorage.getItem('plottery.sample.v1'))
   const fitted=await ink(),saved=await draft()
   assert.ok(fitted!==original)
   assert.doesNotMatch(saved,/Петя|data:image|line0.png|Текст незаконченной работы/)

@@ -1,6 +1,6 @@
 # Plottery — рабочий контекст Codex
 
-Основной продукт — локальная веб-студия Vue с Go/WASM. Веб-мастер загружает Worker при подключении SIM или Web Serial. IndexedDB хранит работы. Сервис-воркер готовит статическую сборку для работы без сети. Общий Go-модуль используется также в CLI и отдельной HTML-пробе. Портом в браузере владеет Web Serial.
+Основной продукт — локальная веб-студия Vue с Go/WASM. Веб-мастер загружает Worker при подключении Web Serial. SIM доступен во внутренней тестовой сборке. IndexedDB хранит работы. Сервис-воркер готовит статическую сборку для работы без сети. Общий Go-модуль используется также в CLI и отдельной HTML-пробе. Портом в браузере владеет Web Serial.
 
 Начни с [указателя проекта](docs/README.md) и открой только разделы по задаче. Для сквозной диагностики есть проектный навык [$plottery-trace](.agents/skills/plottery-trace/SKILL.md). Источники текущего поведения — исполняемый код, тесты и наблюдение в нужном режиме. [Итерации](docs/iterations.md) и `research/` описывают условия конкретных опытов.
 
@@ -16,6 +16,7 @@
 
 | Запрос | Ищи в коде | Сначала прочитай |
 | --- | --- | --- |
+| Локальный пилот, email, тарифы, панель, автономный повтор | `pilot/` → `admin/Admin.vue` → `apps/vue/server/pilot.mjs` → `server/access/` | [Пилот](docs/technical/pilot.md) и [Учёт](docs/technical/access.md) |
 | Первый вход, профиль, документ исчез, импорт | `App.vue` → `data/store.ts` → `repository.ts` или `document-file.ts` | [Данные](docs/technical/data.md) |
 | Курсор, перенос, вставки, отмена | `editor/SheetWriting.vue` → `data/paragraphs.ts` → `rendering/document-layout.ts`, `editor/document-history.ts` → `editor/history.ts` | [Раскладка](docs/technical/rendering.md) |
 | Почерк, начертания, мастерская | `handwriting/HandDropdown.vue`, `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
@@ -52,6 +53,8 @@
 npm --prefix apps/vue test
 npm --prefix apps/vue run build
 npm --prefix apps/vue run test:browser
+npm --prefix apps/vue run build:pilot
+npm --prefix apps/vue run test:pilot
 go -C apps/go test ./...
 go -C apps/go vet ./...
 node scripts/check-docs.mjs

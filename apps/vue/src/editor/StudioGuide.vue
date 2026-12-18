@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const pilot=import.meta.env.VITE_EDITION==='pro'
 import {computed,nextTick,onMounted,ref,watchEffect} from 'vue'
 import {penOrigin} from '../plotter/instructions'
 import Icon from '../components/Icon.vue'
@@ -14,7 +15,7 @@ const emit=defineEmits<{close:[];created:[];opened:[];paper:[];print:[];handwrit
 const steps=[
   {title:'Подготовьте текст',body:'Пишите на листе или выберите, с чего хотите начать. Все эти инструменты есть в меню «Добавить».',tip:''},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
-  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите «Плоттер USB» и порт. '+penOrigin,tip:'Для пробы без USB выберите «Симулятор». Если нужен только файл, в редакторе откройте «Экспорт».'},
+  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите USB-порт BtWriter в Chrome или Edge на компьютере. '+penOrigin,tip:'Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
 ]
 const examples=[
@@ -53,7 +54,7 @@ const routes=[
   {id:'document',icon:'pages',name:'Из PDF или Word',hint:'Выберите текст, рисунки или скан'},
   {id:'speech',icon:'mic',name:'Из записи',hint:'Загрузите аудио или включите микрофон'},
   {id:'notes',icon:'spark',name:'Собрать конспект',hint:'Подберите объём под число страниц'},
-  {id:'generate',icon:'pen',name:'По теме с ИИ',hint:'Опишите, о чём написать лекцию'},
+  {id:'generate',icon:'pen',name:pilot?'Запрос для чата':'По теме с ИИ',hint:pilot?'Скопируйте запрос для другого чата':'Опишите, о чём написать лекцию'},
 ] as const
 async function start(action:Action){
   if(busy.value)return
@@ -132,7 +133,7 @@ onMounted(()=>modal.value?.showModal())
         <p>Потом можно сменить почерк, выбрать бумагу и сохранить PDF или печатать на плоттере.</p>
       </section></div>
       <footer v-if="!hasText&&!busy">
-        <a class="link-btn" href="?sample" target="_blank" rel="noopener">Проба почерка ↗</a>
+        <a class="link-btn" :href="pilot?'/':'?sample'" target="_blank" rel="noopener">Проба почерка ↗</a>
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
       </footer>

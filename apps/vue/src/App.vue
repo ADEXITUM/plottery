@@ -1,10 +1,13 @@
 <script setup lang="ts">
+import {usePilotGuard} from './pilot/guard'
+import type {User} from './pilot/session'
+import {documentFile} from './data/document-file'
 import Brand from './components/Brand.vue'
 import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {snapshot,useStudio} from './data/store'
 import {toggleMark} from './data/paragraphs'
 import type {ParagraphStyle} from './data/model'
-import {randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame,type NotebookPaper,type Records,type SavedHand} from './data/model'
+import {blankState,randomSeed,type Mode,type Alignment,type LetterDocument,type NotebookFrame,type NotebookPaper,type Records,type SavedHand} from './data/model'
 import {engine} from './handwriting/engine'
 import {asBlob,notebookSize,rulingStep,size,typeset} from './rendering/pages'
 import {basename,png,saveBlob,exportBook,vectorPage} from './rendering/exports'
@@ -45,6 +48,9 @@ import TransformSelection from './editor/TransformSelection.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
 
+const props=defineProps<{member?:User;transfer?:Records['handwriting']}>()
+const guard=usePilotGuard(props.member,computed(()=>!!plotter.value?.busy))
+const {reason,sameOwner,checking,refresh,offline}=guard
 const store=useStudio(), doc=store.state.document, user=store.state.user, handwriting=store.state.handwriting
 const exportOptions=[
   {id:'scan',name:'Скан бумаги',format:'PNG · PDF'},
@@ -54,6 +60,11 @@ const exportOptions=[
 const toolsExpanded=ref(false)
 const compactLayout=window.matchMedia('(max-width:780px)')
 const compact=ref(compactLayout.matches)
+async function leaveStudio(){
+  if(plotter.value?.busy)return
+  try{await store.syncDocument()}catch{return}
+  if(!plotter.value?.busy)location.assign('/?account=pro')
+}
 function resizeLayout(){compact.value=compactLayout.matches}
 onMounted(()=>compactLayout.addEventListener('change',resizeLayout))
 onBeforeUnmount(()=>compactLayout.removeEventListener('change',resizeLayout))
@@ -208,6 +219,8 @@ function insertLecture({text,blocks,sources}:Lecture){
   const offset=before.split('\n').filter(p=>p.trim()).length
   const prefix=(blocks.length||sources?.length)&&before&&!before.endsWith('\n')?'\n':''
   const suffix=(blocks.length||sources?.length)&&after&&!after.startsWith('\n')?'\n':''
+  // Closing a native import dialog can reset the textarea caret in Chromium.
+  if(sources?.length)preview.value.setWritingRange(start,end)
   if(text||prefix||suffix)preview.value.insertText(prefix+text+suffix)
   separateEdit()
   if(sources)doc.sources=[...doc.sources??[],...sources]
@@ -344,7 +357,17 @@ function setMeasurement(key:'w'|'h'|'pitch',event:Event) {
   input.value=String(key==='pitch'?rulingStep(doc):notebookSize(pageDoc.value)[key])
 }
 const inks={blue:'Синие',dark:'Графит',marker:'Градиент'}
-onMounted(()=>store.start())
+onMounted(async()=>{
+  await store.start()
+  if(props.transfer){
+    try{
+      if(store.saveError)throw Error(store.saveError)
+      await store.openDocument({...store.state,handwriting:props.transfer,document:{...blankState().document,title:'',text:'',blocks:[]}})
+      user.onboarded=true
+      onDocumentCreated()
+    }catch{store.saveError='Не удалось создать новую работу. Почерк остался в пробе. Проверьте свободное место.'}
+  }
+})
 let stopImagePaste:(()=>void)|undefined
 onMounted(()=>{
   stopImagePaste=listenForImagePaste(document,event=>{
@@ -356,7 +379,7 @@ onMounted(()=>{
   },message=>{pasteHint.value=message})
 })
 onBeforeUnmount(()=>stopImagePaste?.())
-watch(()=>store.ready,ready=>{if(ready&&!user.onboarded&&!printCopy.value){
+watch(()=>store.ready,ready=>{if(ready&&!props.transfer&&!user.onboarded&&!printCopy.value){
   firstVisit.value=true
   guideOpen.value=true
 }})
@@ -499,6 +522,7 @@ async function navigatePage(value:number){
   if(view&&view.getBoundingClientRect().top<0)view.scrollIntoView({block:'start'})
 }
 async function download(all=false) {
+  if(props.member&&!await refresh())return
   if(!canSave.value) return
   exporting.value=true; error.value='';progress.value=''
   let saved=false
@@ -523,12 +547,24 @@ async function download(all=false) {
   <a class="brand" href="#" @click.prevent="returnToEditor" aria-label="Plottery, редактор"><Brand/></a>
   <div class="file-tools"><button class="quiet" :disabled="!store.ready" :aria-current="libraryView==='documents'||libraryView==='prints'?'page':undefined" @click="openLibrary('documents')"><Icon name="page"/>Мои документы</button></div>
   <div class="user-tools">
+    <button v-if="member" class="guide-trigger" :disabled="!!plotter?.busy" :title="member.email" aria-label="Pro" @click="leaveStudio">Pro</button>
     <button class="guide-trigger" aria-label="Как начать" title="Как начать" @click="guideOpen=true" :disabled="!store.ready||printLocked"><Icon name="help"/><span>Как начать</span></button>
     <button class="icon-button" :aria-label="user.theme==='tide'?'Светлая тема Абрикос':'Тёмная тема Прилив'" :title="user.theme==='tide'?'Включить Абрикос':'Включить Прилив'" @click="user.theme=user.theme==='tide'?'apricot':'tide'"><Icon :name="user.theme==='tide'?'sun':'moon'"/></button>
     <button class="user-button" aria-label="Профиль" @click="profileOpen=true"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
   </div>
 </div></header>
-<StudioUpdate :blocked="exporting||printLocked||bedOpen||!!styleSource"/>
+<dialog v-if="member" :ref="guard.dialog" class="image-dialog" aria-label="Доступ Pro" @cancel.prevent>
+  <h2>Студия Plottery Pro</h2>
+  <p role="alert">{{reason}}</p>
+  <p v-if="offline&&sameOwner">Готовые страницы доступны без сети.</p>
+  <div class="inline">
+    <button class="primary" :disabled="checking" @click="refresh">Проверить доступ</button>
+    <button v-if="sameOwner" class="quiet" @click="saveBlob(documentFile(store.state),'plottery.plottery-doc.json')">Скачать исходник</button>
+    <a v-if="sameOwner" href="/archive/">Готовые страницы</a>
+    <a href="/?account=pro">К аккаунту</a>
+  </div>
+</dialog>
+<StudioUpdate v-if="!member" :blocked="exporting||printLocked||bedOpen||!!styleSource"/>
 <div v-if="!bedOpen&&!printCopy" class="status-strip">
   <PrintStatus compact @resume="resumePrint">
     <template v-if="editedSincePrint">

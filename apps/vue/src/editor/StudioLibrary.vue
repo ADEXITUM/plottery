@@ -24,7 +24,7 @@ const paperLabel=({records:{document:doc}}:DocumentCopy)=>doc.format==='notebook
   :doc.format.toUpperCase()
 const hands=computed(()=>order(store.library.hands).filter(item=>matches(item.name+' '+item.author)))
 const documents=computed(()=>order(store.library.documents).filter(item=>matches(title(item)+' '+item.records.document.text)))
-const prints=computed(()=>order(store.library.prints).filter(item=>matches(title(item))))
+const prints=computed(()=>order(store.library.prints).filter(item=>(import.meta.env.VITE_INTERNAL_SIM==='1'||!item.simulated)&&matches(title(item))))
 const empty=computed(()=>!{hands:hands.value,documents:documents.value,prints:prints.value}[view.value].length)
 const emptyText={hands:'Здесь появятся почерки, которые вы сохраните при подборе.',documents:'Создайте документ, и он появится здесь.',prints:'Здесь появятся страницы после завершения печати и парковки.'}
 const sample=computed(()=>{

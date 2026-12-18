@@ -6,11 +6,7 @@ type PrintStep=typeof printSteps[number]['id']
 
 export type TableTab='sheet'|'trial'|'ruler'|'manual'
 
-export function usePrintSteps(tab:Ref<TableTab>,index:()=>number,turn:(n:number)=>void,
-  placementKey:Readonly<Ref<string>>,sameJob:Readonly<Ref<boolean>>){
-  const plotterBusy=computed(()=>!!plotter.value?.busy)
-  const confirmedPlacement=ref('')
-  const paperReady=computed(()=>confirmedPlacement.value===placementKey.value)
+export function usePrintGuard(){
   const printHeld=ref(false)
   let releasePrint:ReturnType<typeof setTimeout>
   // Physical confirmation and the start button can occupy the same pixels.
@@ -19,6 +15,16 @@ export function usePrintSteps(tab:Ref<TableTab>,index:()=>number,turn:(n:number)
     clearTimeout(releasePrint)
     releasePrint=setTimeout(()=>{printHeld.value=false},800)
   }
+  onBeforeUnmount(()=>clearTimeout(releasePrint))
+  return {printHeld,holdPrint}
+}
+
+export function usePrintSteps(tab:Ref<TableTab>,index:()=>number,turn:(n:number)=>void,
+  placementKey:Readonly<Ref<string>>,sameJob:Readonly<Ref<boolean>>){
+  const plotterBusy=computed(()=>!!plotter.value?.busy)
+  const confirmedPlacement=ref('')
+  const paperReady=computed(()=>confirmedPlacement.value===placementKey.value)
+  const {printHeld,holdPrint}=usePrintGuard()
   function confirmPaper() {
     if(plotter.value?.phase==='stopped')dismissedPlotterRun.value=plotter.value.run
     holdPrint()
@@ -61,6 +67,5 @@ export function usePrintSteps(tab:Ref<TableTab>,index:()=>number,turn:(n:number)
       focusedStepHeading.value?.querySelector<HTMLElement>('h3')?.focus({preventScroll:true})
     }
   }
-  onBeforeUnmount(()=>clearTimeout(releasePrint))
   return {deviceReady,paperReady,printHeld,holdPrint,confirmPaper,nextPrintPage,selectedPrintStep,printStep,selectPrintStep}
 }

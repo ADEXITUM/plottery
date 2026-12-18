@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import {computed,ref,watch,inject} from 'vue'
 import Icon from '../components/Icon.vue'
-import {printSeries} from './print-archive'
+import {printSeries} from './print-series'
 import {duration} from './timing'
-import {commands,plotter,bridgeError,silencePage,dismissedPlotterRun} from './controller'
-const props=defineProps<{compact?:boolean;hideFinished?:boolean}>()
+import {useController} from './controller'
+const {commands,plotter,bridgeError,silencePage,dismissedPlotterRun}=useController()
+const props=defineProps<{compact?:boolean;hideFinished?:boolean;replay?:boolean}>()
 const emit=defineEmits<{resume:[]}>()
 const s=plotter,observedRun=ref<number>()
 watch(()=>s.value,state=>{if(state?.busy)observedRun.value=state.run},{immediate:true})
-const series=inject(printSeries)
+const series=inject(printSeries,undefined)
 const totalTime=computed(()=>{
   const t=series?.value
   return t&&t.count>1&&t.run===s.value?.run?duration(t.seconds):''
@@ -28,7 +29,7 @@ const title=computed(()=>{
   if(s.value?.phase==='print'&&s.value.paused)return 'На паузе · ручка поднята'
   if(s.value?.phase==='print'&&s.value.pausePending)return 'Завершаем штрих и поднимаем ручку…'
   if(failed.value)return 'Проверьте плоттер'
-  if(finished.value&&s.value?.turnPage)return 'Переверните лист'
+  if(finished.value&&!props.replay&&s.value?.turnPage)return 'Переверните лист'
   if(finished.value)return 'Страница '+s.value?.page+' готова'
   if(s.value?.phase==='stopped')return 'Печать остановлена'
   if(s.value?.phase==='parkStopped')return 'Возврат в парковку остановлен'
@@ -105,7 +106,7 @@ async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=Stri
     <button v-if="finished&&s?.reminder" class="quiet" @click="silencePage">Выключить сигнал</button>
     <p v-if="failed||stopped" :class="{'output-error':failed}" :role="failed?'alert':undefined">{{bridgeError||s?.message}}</p>
     <p v-if="s?.phase==='stopped'">Проверьте бумагу. Новый запуск начнётся с первого штриха страницы.</p>
-    <template v-else-if="finished&&s?.turnPage">
+    <template v-else-if="finished&&!replay&&s?.turnPage">
       <p>Ручка в парковке. Перелистните один лист.<template v-if="s.face==='upright-right'"> Левая страница — на сетку, правая — на опору.</template><template v-else> Выровняйте новый разворот.</template><template v-if="compact"> Дальше страница {{s.page+1}}.</template></p>
     </template>
     <p v-else-if="finished&&!compact">Ручка поднята и вернулась в парковку.</p>

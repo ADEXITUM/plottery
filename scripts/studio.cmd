@@ -24,6 +24,14 @@ if not exist "node_modules\vite\package.json" (
   call npm ci --no-audit --no-fund
   if errorlevel 1 exit /b 1
 )
+if /i "%~1"=="pilot" (
+  if not exist "..\..\build\pilot\archive\sw.js" (
+    call npm run build:pilot
+    if errorlevel 1 exit /b 1
+  )
+  call npm run pilot
+  exit /b
+)
 if /i "%~1"=="web" (
   if not exist "dist\sw.js" (
     call npm run build

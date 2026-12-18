@@ -6,7 +6,8 @@ import {ask,available,tooLarge} from './lecture-ai'
 
 const emit=defineEmits<{insert:[content:Lecture];notes:[text:string]}>()
 const modal=ref<HTMLDialogElement>(),frame=ref<HTMLIFrameElement>(),promptField=ref<HTMLTextAreaElement>()
-const modes={text:'Текст',speech:'Речь в текст',generate:'Генерация'}
+const cloud=import.meta.env.VITE_EDITION!=='pro'
+const modes={text:'Текст',speech:'Речь в текст',generate:cloud?'Генерация':'Запрос для чата'}
 type Mode=keyof typeof modes
 const mode=ref<Mode>('text'),source=ref(''),topic=ref(''),transcript=ref('')
 const answers=ref<Partial<Record<Mode,string>>>({}),bills=ref<Partial<Record<Mode,number>>>({})
@@ -63,7 +64,7 @@ function select(tab:Mode){
   if(mode.value===tab)return
   frame.value?.contentDocument?.querySelector('audio')?.pause()
   if(tab==='speech')mountedAudio.value=true
-  if(tab==='generate')checkServer()
+  if(tab==='generate'){if(cloud)checkServer();else external.value=true}
   mode.value=tab
   issue.value=notice.value='';post.value=false
 }
@@ -146,7 +147,7 @@ defineExpose({open,allowNotes,finish:()=>modal.value?.close()})
 </script>
 <template>
   <dialog class="image-dialog lecture" ref="modal" aria-labelledby="lecture-title" @close="clearSession" @cancel.prevent="close(true)">
-    <header class="welcome-head"><h2 id="lecture-title">ИИ-возможности</h2><button class="dismiss" aria-label="Закрыть ИИ-возможности" @click="close()">×</button></header>
+    <header class="welcome-head"><h2 id="lecture-title">{{cloud?'ИИ-возможности':'Материал лекции'}}</h2><button class="dismiss" aria-label="Закрыть ИИ-возможности" @click="close()">×</button></header>
     <div class="lecture-tabs" role="group" aria-label="Выберите задачу">
       <button v-for="(label,tab) in modes" :key="tab" :aria-pressed="mode===tab" :disabled="busy||recording" @click="select(tab)">{{ label }}</button>
     </div>
@@ -160,12 +161,12 @@ defineExpose({open,allowNotes,finish:()=>modal.value?.close()})
         </details>
         <div class="routes">
           <strong>Пока есть только тема?</strong>
-          <button :disabled="busy" @click="external=false;editing.generate=true;select('generate')">Создать лекцию здесь <span aria-hidden="true">→</span></button>
+          <button v-if="cloud" :disabled="busy" @click="external=false;editing.generate=true;select('generate')">Создать лекцию здесь <span aria-hidden="true">→</span></button>
           <button :disabled="busy" @click="external=true;editing.generate=true;select('generate')">Взять запрос для другого чата <span aria-hidden="true">→</span></button>
         </div>
       </div>
       <div v-else-if="mode==='generate'">
-        <div class="choice" role="group" aria-label="Где создать лекцию">
+        <div v-if="cloud" class="choice" role="group" aria-label="Где создать лекцию">
           <button :disabled="busy" :aria-pressed="!external" @click="external=false">Здесь, в Plottery</button>
           <button :disabled="busy" :aria-pressed="external" @click="external=true">В другом чате с ИИ</button>
         </div>
@@ -176,7 +177,7 @@ defineExpose({open,allowNotes,finish:()=>modal.value?.close()})
       title="Локальное распознавание речи" src="./speech/index.html" allow="microphone" :style="{height:audioHeight+'px'}"/>
     <template v-if="answer===undefined">
       <button v-if="editing[mode]&&answers[mode]!==undefined" class="link-btn" :disabled="busy" @click="editing[mode]=false">Показать прошлый результат</button>
-      <template v-if="mode==='generate'?!external:(input.trim()&&(mode!=='speech'||!decoding&&!recording))">
+      <template v-if="cloud&&(mode==='generate'?!external:(input.trim()&&(mode!=='speech'||!decoding&&!recording)))">
         <button v-if="mode!=='generate'" class="toggle" :aria-expanded="post" :disabled="busy" @click="post=!post; if(post)checkServer()">
           {{ mode==='speech'?'Обработка расшифровки с ИИ':'Собрать конспект с ИИ' }}<span aria-hidden="true">{{post?'−':'+'}}</span>
         </button>

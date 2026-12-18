@@ -3,11 +3,12 @@ import {useStudio} from '../data/store'
 import type {LetterDocument,Records} from '../data/model'
 import {typeset} from '../rendering/pages'
 import {savedRenderHand} from '../handwriting/engine'
-import {plotter,dismissedPlotterRun,silencePage} from './controller'
+import {plotter,dismissedPlotterRun,silencePage,restoreInterruption} from './controller'
 import {usePrintArchive,printSeries} from './print-archive'
 
 export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(index:number)=>void,
   returnToEditor:()=>void,openHistory:()=>void){
+  restoreInterruption()
   const store=useStudio(),doc=store.state.document
   const bedOpen=ref(false)
   const printing=ref(false)

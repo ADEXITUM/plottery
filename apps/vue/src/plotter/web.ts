@@ -29,18 +29,18 @@ async function claimPort(){
   })
 }
 
-const interrupted='plottery.usb-interrupted'
+export const usbMarker='plottery.usb-interrupted'
 const unsafe='Остановка не подтверждена. Проверьте плоттер и заново подключите его.'
-function markMotion(active:boolean){
+function markMotion(active:boolean,interrupted:string){
   try{
     if(active)sessionStorage.setItem(interrupted,'1')
     else sessionStorage.removeItem(interrupted)
   }catch{ /* Storage failure must never prevent Stop. */ }
 }
-export function previousInterruption(){
+export function previousInterruption(interrupted=usbMarker){
   try{
     if(sessionStorage.getItem(interrupted)){
-      markMotion(false)
+      markMotion(false,interrupted)
       return 'Предыдущая передача была прервана. '+unsafe
     }
   }catch{ /* No reload marker in this profile. */ }
@@ -58,7 +58,7 @@ function bell(){
   tone.stop(audio.currentTime+.5)
 }
 
-export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void):PlotterCommands & {disposeSimulator():void}{
+export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void,interrupted=usbMarker):PlotterCommands & {disposeSimulator():void}{
   let worker:Worker|undefined,last:PlotterStatus|undefined,offset=0,id=0
   let usb:SerialSession|undefined,connecting=false
   function beforeUnload(e:BeforeUnloadEvent){
@@ -138,7 +138,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
           status.run+=offset
           if(usb){
             const moving=status.busy&&['lift','park','preview','print','contact','stopping'].includes(status.phase)
-            if(usb.moving!==moving)markMotion(moving)
+            if(usb.moving!==moving)markMotion(moving,interrupted)
             usb.moving=moving
           }
           last=status
@@ -174,7 +174,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
       if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed','PrintSpread'].includes(method)){
         usb.moving=true
         usb.lastActivity=Date.now()
-        markMotion(true)
+        markMotion(true,interrupted)
       }
       requests.set(++id,{resolve,reject})
       worker.postMessage({method,args,id})

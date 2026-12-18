@@ -8,7 +8,7 @@ const sources=[
   {id:'speech',icon:'mic',title:'Речь в текст',hint:'Аудиофайл или микрофон'},
   {id:'paste',icon:'clipboard',title:'Вставить текст',hint:'Из буфера · Ctrl+V'},
   {id:'text',icon:'page',title:'Текст лекции',hint:'Markdown и ответ из чата'},
-  {id:'generate',icon:'pen',title:'Создать с ИИ',hint:'Лекция по вашей теме'}
+  {id:'generate',icon:'pen',title:import.meta.env.VITE_EDITION==='pro'?'Запрос для чата':'Создать с ИИ',hint:'Лекция по вашей теме'}
 ] as const
 const objects=[
   {id:'image',icon:'image',title:'Фото или картинка',hint:'Обвести контуры'},

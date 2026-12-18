@@ -325,8 +325,14 @@ async function send(){
   finally{if(!signal.aborted)sending.value=false}
 }
 function apply(){
-  try{emit('insert',assemble(queue.value));queue.value=[];close()}
-  catch(e){error.value=(e as Error).message}
+  let lecture:Lecture
+  try{lecture=assemble(queue.value)}
+  catch(e){error.value=(e as Error).message;return}
+  // Release the modal's focus trap before the sheet restores its text selection.
+  modal.value?.close()
+  emit('insert',lecture)
+  queue.value=[]
+  reset()
 }
 defineExpose({open,close})
 </script>

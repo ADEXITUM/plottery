@@ -20,7 +20,7 @@ export function serialMock() {
         const line = new TextDecoder().decode(chunk).trim()
         t.writes.push(line)
         if (line === '?') return reply('<' + (hold ? 'Hold:0' : 'Idle') + '|WPos:' + Object.values(position).map(n => n.toFixed(3)).join(',') + '|Pn:XY>')
-        if (line === '$I') return reply('[VER:' + (t.wrong ? '0.9' : '1.3a.20221114') + ':]\nok')
+        if (line === '$I') return reply((t.machine?'[MSG:Using machine:'+t.machine+']\n':'')+'[VER:' + (t.wrong ? '0.9' : '1.3a.20221114') + ':]\nok')
         if (line === '$$') return reply('$3=7\n$5=1\n$13=0\n$20=0\n$21=0\n$22=0\n$100=80\n$101=80\n$102=100\nok')
         if (line === '!') { hold = true; return }
         if (line === '\x18') { hold = false; return reply('Grbl 1.3a') }
@@ -38,7 +38,7 @@ export function serialMock() {
       }
     })
   }
-  const mock = { requestPort: async () => { if(t.cancel)throw new DOMException('cancel','NotFoundError');return port } }
+  const mock = { requestPort: async () => { if(t.denied)throw new DOMException('denied','SecurityError');if(t.cancel)throw new DOMException('cancel','NotFoundError');return port } }
   Object.defineProperty(navigator, 'serial', { value: mock })
   t.mock = navigator.serial === mock
 }

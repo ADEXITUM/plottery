@@ -1,3 +1,4 @@
+import {databaseName} from '../../pilot/owner.ts'
 import type {Fragment} from './fragments'
 
 export interface ShelfItem {id:string;name:string;count:number;updated:number}
@@ -10,7 +11,7 @@ type Store='files'|'shelf'|'sessions'|'positions'
 let connection:Promise<IDBDatabase>|undefined
 function open(){
   if(!connection)connection=new Promise<IDBDatabase>((resolve,reject)=>{
-    const req=indexedDB.open('plottery-imports',2)
+    const req=indexedDB.open(databaseName('plottery-imports'),2)
     req.onupgradeneeded=()=>{
       const db=req.result
       if(!db.objectStoreNames.contains('shelf')){
