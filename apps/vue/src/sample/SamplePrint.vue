@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,nextTick,provide,ref,shallowRef,watch} from 'vue'
+import {track} from '../pilot/track'
 import Icon from '../components/Icon.vue'
 import {contactPosition,defaultBed,onBed,travel} from '../plotter/bed'
 import {controllerKey,createController,jobDigest} from '../plotter/controller'
@@ -75,6 +76,8 @@ function request(){
 }
 watch(plotter,s=>{
   if(!s||s.busy)return
+  if(s.port)track('usb')
+  if(s.phase==='print'&&sameJob.value)track('printed')
   if(closing.value&&!s.port)return finish()
   if(!s.bound||s.phase==='error'||s.phase.toLowerCase().endsWith('stopped'))replacePaper()
   if((s.phase==='preview'||s.phase==='print')&&paperReady.value&&!sameJob.value){
@@ -132,6 +135,7 @@ const diagnosis=computed(()=>{
   if(!plotter.value?.port)return ['connection','Проверьте кабель, положение ручки и подключитесь заново.']
   return ['operation','Проверьте положение ручки и укладку. При сомнениях отключите плоттер и повторите настройку.']
 })
+watch(failure,problem=>{if(problem)track('usbError')})
 const report=computed(()=>{
   const s=plotter.value
   const state=diagnosis.value[0]||(s?.phase==='print'&&sameJob.value?'parked':
@@ -178,7 +182,7 @@ watch(()=>plotter.value?.busy,async moving=>{
           :contact-probe="layout.probe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="step" :placement-heading="heading" :placement-steps="layout.steps" :turned-spread="false"
           @confirm-paper="confirmPaper" @guide="guide=true" @hold-print="replacePaper" @done="close"
-          @checking="checkedRun=nextRun()" @requested="printRun=nextRun()"
+          @checking="checkedRun=nextRun()" @requested="printRun=nextRun();track('start')"
           @pending="pending=$event" @problem="deviceProblem=$event">
           <template #start="{checked:atStart}">
             <div class="start-map">

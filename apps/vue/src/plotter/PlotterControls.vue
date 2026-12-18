@@ -9,6 +9,7 @@ import type {DocumentPages} from '../rendering/document-layout'
 import {printSpeed as studioSpeed} from './print-speed'
 import {approximate,estimateSeconds} from './timing'
 import PrintStatus from './PrintStatus.vue'
+import {track} from '../pilot/track'
 import Icon from '../components/Icon.vue'
 const {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun}=useController()
 const props=defineProps<{sample?:boolean;replaySpeed?:'standard'|'fast';archivePage?:(job:string,speed:'standard'|'fast',right?:string)=>Promise<void>;advanced:boolean;singlePage?:boolean;makeJob:()=>string;rightJob?:{error?:string;raw?:string;strokes?:PenPoint[][]};strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:Pick<DocumentPages,'count'>;
@@ -159,6 +160,7 @@ function nextPage(){
   dismissedPlotterRun.value=plotter.value?.run
   emit('next')
 }
+if(import.meta.env.VITE_EDITION==='pro')watch(()=>error.value||plotter.value?.phase==='error',failed=>{if(failed)track('studioUsbError')})
 const checkPro=inject<(()=>Promise<boolean>)|undefined>('checkPro',undefined)
 let disposed=false
 onUnmounted(()=>{disposed=true})

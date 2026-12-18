@@ -13,6 +13,7 @@ JSON, время в миллисекундах UTC с начала Unix-эпох
 | Метод и путь | Тело | Успех |
 |---|---|---|
 | GET /api/access/session | — | `{user,plans,orders}`, до входа `user=null` и пустой список заказов |
+| POST /api/access/observe | `{stage}` | Уникальный этап пробы или категория ошибки. Нужен cookie гостя либо действующий сеанс. [Правила подсчёта](monitoring.md) |
 | POST /api/access/request | `{email}` | `{ok:true}`, код приходит через транспорт |
 | POST /api/access/verify | `{email,code}` | Новый сеанс и ответ как у session |
 | POST /api/access/logout | `{}` | Выход из текущего сеанса и ответ как у session |
@@ -27,6 +28,7 @@ JSON, время в миллисекундах UTC с начала Unix-эпох
 
 GET /api/admin отдаёт объект со следующими полями.
 
+- `insights` содержит today, month, health и service. Для отключённого монитора service равен null. Данные сервиса обновляются раз в минуту.
 - `summary` содержит `accounts,active,pending,paid,refunded,net,redeemed,available,errors`. Возвращённая сумма `refunded` и остаток подтверждённых поступлений `net` в рублях, остальные значения — количества. Ошибки показаны за последние 24 часа. Деньги на счёте банка стенд не проверяет.
 - `accounts` содержит пользователей в формате `user`, `orders` — заказы с дополнительными полями `userId,email,reference`.
 - `batches` содержит `id,label,days,createdAt,count,redeemed,available,revoked`. Для `codes` доступны `id,batchId,hint,status,userId,redeemedAt`. Подсказка состоит из четырёх последних знаков, статус — `available`, `redeemed` или `revoked`.

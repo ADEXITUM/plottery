@@ -1,0 +1,10 @@
+services:
+  studio:
+    environment:
+      PLOTTERY_TELEGRAM: '1'
+    secrets: [tg_token, tg_chat]
+secrets:
+  tg_token:
+    file: ../local/tg_token
+  tg_chat:
+    file: ../local/tg_chat

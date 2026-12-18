@@ -42,7 +42,7 @@ export function authentication(db,{adminEmail,sendCode,now}){
   }
   function cookieHeader(req,value){
     return cookie+'='+value+'; Path=/; HttpOnly; SameSite=Strict; Max-Age='+(value?lifetime/1000:0)
-      +(req.socket.encrypted?'; Secure':'')
+      +(req.socket.encrypted||req.securePilot?'; Secure':'')
   }
   async function request(body,ip){
     fields(body,'email')

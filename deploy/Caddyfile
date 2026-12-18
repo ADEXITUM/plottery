@@ -1,0 +1,12 @@
+{
+  admin off
+  auto_https disable_redirects
+}
+https://localhost:8443 {
+  tls internal
+  respond /internal/* 404
+  reverse_proxy 127.0.0.1:4320 {
+    header_up -X-Forwarded-*
+    header_up -Forwarded
+  }
+}

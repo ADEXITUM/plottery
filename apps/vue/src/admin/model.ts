@@ -51,7 +51,9 @@ export interface Event {
   reason:string|null
 }
 
+export type Period=Record<'visit'|'style'|'usb'|'printed'|'plans'|'ordered'|'paid'|'renewed'|'converted'|'cancelled'|'usbError'|'studioUsbError'|'appError'|'gross'|'refunded',number>
 export interface Overview {
+  insights:{service:{last_backup_day_seconds:number;free_disk_ratio:number;open_incidents:number;telegram:boolean}|null;today:Period;month:Period;health:Record<'delivery'|'internal'|'invalidCodes'|'waiting'|'missing'|'usbErrors',number>}
   summary:Record<'accounts'|'active'|'pending'|'paid'|'refunded'|'net'|'redeemed'|'available'|'errors',number>
   accounts:Account[]
   orders:Order[]
@@ -69,7 +71,7 @@ export type Change =
 export const orderStatus = {pending:'Ждёт сверки',paid:'Подтверждён',refunded:'Возврат',cancelled:'Отменён'}
 export const codeStatus = {available:'Свободен',redeemed:'Активирован',revoked:'Отозван'}
 export const actions:Record<string,string> = {
-  request:'Запрос кода входа',verify:'Вход по почте',logout:'Выход',orders:'Создание заказа',
+  observe:'Измерение этапа',request:'Запрос кода входа',verify:'Вход по почте',logout:'Выход',orders:'Создание заказа',
   cancel:'Отмена заказа',redeem:'Активация кода',confirm:'Подтверждение заказа',refund:'Возврат',
   batch:'Выпуск партии',revoke:'Отзыв кода',extend:'Выдача Pro',terminate:'Завершение Pro',
   admin:'Доступ к панели',pro:'Проверка Pro'

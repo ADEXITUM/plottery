@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed,onMounted,onUnmounted,ref} from 'vue'
 import type {Records} from '../data/model'
+import {track} from './track'
 import {access,notifySession,rememberOwner,transfer} from './session'
 
 const props=defineProps<{handwriting:Records['handwriting'];blocked:boolean}>()
@@ -16,6 +17,7 @@ async function action(path='session',body?:object){
   try{
     const result=await access(path,body)
     if(path==='request'){step.value='code';pin.value='';return}
+    if(path==='session'&&target!=='admin'&&result.plans.length)track('plans')
     session.value=result
     const member=result.user
     rememberOwner(member?.id)

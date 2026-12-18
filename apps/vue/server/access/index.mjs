@@ -1,12 +1,13 @@
-import {authentication} from './auth.mjs'
-import {Fault,audit,fields,openDatabase,valid} from './db.mjs'
+import {initialize,guest,visitCookie,observe,linkGuest,insights} from './observation.mjs'
+import {authentication,throttle} from './auth.mjs'
+import {Fault,audit,day,fields,openDatabase,requestId,valid} from './db.mjs'
 import {expiration,mutate} from './ledger.mjs'
 import {dashboard,session} from './views.mjs'
 
 const localHost=/^(localhost|127\.0\.0\.1|\[::1\])(:[0-9]{1,5})?$/
 const localIPs=new Set(['127.0.0.1','::1','::ffff:127.0.0.1'])
 const post={
-  access:new Set(['request','verify','logout','orders','cancel','redeem']),
+  access:new Set(['request','verify','logout','observe','orders','cancel','redeem']),
   admin:new Set(['confirm','cancel','refund','batch','revoke','extend','terminate'])
 }
 function route(path){
@@ -19,7 +20,7 @@ function route(path){
 function local(req,origin){
   const {headers,socket}=req
   const host=headers.host
-  const expected=(socket.encrypted?'https://':'http://')+host
+  const expected=(socket.encrypted||origin?.startsWith('https://')?'https://':'http://')+host
   return localIPs.has(socket.remoteAddress) && localHost.test(host)
     && (!origin || expected===origin)
     && !Object.keys(headers).some(name=>name==='forwarded'||name.startsWith('x-forwarded-'))
@@ -46,16 +47,17 @@ function send(res,status,value){
   return true
 }
 
-export function createAccess({filename=':memory:',origin,adminEmail,sendCode,now=Date.now}={}){
+export function createAccess({filename=':memory:',origin,adminEmail,sendCode,operationsStatus=()=>null,now=Date.now}={}){
   if(origin!==undefined){
     const url=new URL(origin)
     valid(origin===url.origin && localHost.test(url.host) && ['http:','https:'].includes(url.protocol))
   }
   const db=openDatabase(filename)
   let auth
-  try{auth=authentication(db,{adminEmail,sendCode,now})}
+  try{initialize(db);auth=authentication(db,{adminEmail,sendCode,now})}
   catch(error){db.close();throw error}
   const account=req=>local(req,origin)?auth.member(req):null
+  let cleaned=-1
   const pro=member=>Boolean(member && expiration(db,member.id)>now())
 
   async function handler(req,res){
@@ -68,9 +70,10 @@ export function createAccess({filename=':memory:',origin,adminEmail,sendCode,now
       const {admin,action,method}=match
       if(req.method!==method)throw new Fault(405,'invalid','Метод недоступен.')
       if(!local(req,origin))throw new Fault(403,'denied','Запросите действие на локальном сайте.')
+      req.securePilot=origin?.startsWith('https://')
       const body=method==='POST'?await json(req):null
       actor=auth.member(req)
-      if(admin || !['session','request','verify','logout'].includes(action)){
+      if(admin || !['session','request','verify','logout','observe'].includes(action)){
         if(!actor)throw new Fault(401,'denied','Войдите по электронной почте.')
         if(admin&&!actor.admin)throw new Fault(403,'denied','Только для администратора.')
       }
@@ -78,17 +81,32 @@ export function createAccess({filename=':memory:',origin,adminEmail,sendCode,now
       switch(action){
         case 'session':return send(res,200,session(db,at,actor))
         case 'request':return send(res,200,await auth.request(body,req.socket.remoteAddress))
-        case 'verify':
+        case 'observe':{
+          throttle(db,'stats:'+req.socket.remoteAddress,at,1500)
+          if(cleaned!==Math.floor(at/day)){
+            cleaned=Math.floor(at/day)
+            db.prepare('DELETE FROM observations WHERE bucket<?').run(cleaned-30)
+          }
+          observe(db,at,actor?.id??guest(req),body)
+          return send(res,200,{ok:true})
+        }
+        case 'verify':{
+          const visitor=guest(req)
           res.setHeader('Set-Cookie',auth.verify(req,body))
-          return send(res,200,session(db,at,auth.member(req)))
+          const member=auth.member(req)
+          try{linkGuest(db,visitor,member.id)}catch{ /* Analytics cannot block sign-in. */ }
+          if(visitor)res.appendHeader('Set-Cookie',visitCookie(req))
+          return send(res,200,session(db,at,member))
+        }
         case 'logout':
           fields(body)
           res.setHeader('Set-Cookie',auth.logout(req,actor?.id))
+          if(guest(req))res.appendHeader('Set-Cookie',visitCookie(req))
           return send(res,200,session(db,at,null))
         case 'pro':
           if(!pro(actor))throw new Fault(403,'expired','Для этого действия нужен активный Pro.')
           return send(res,200,{ok:true})
-        case 'admin':return send(res,200,dashboard(db,at,auth.admin))
+        case 'admin':return send(res,200,{...dashboard(db,at,auth.admin),insights:{...insights(db,at),service:operationsStatus()}})
         default:{
           const result=mutate(db,at,actor.id,admin,action,body)
           return send(res,200,admin?result:session(db,at,actor))
@@ -103,7 +121,9 @@ export function createAccess({filename=':memory:',origin,adminEmail,sendCode,now
   }
 
   return {
-    handler,
+    handler:(req,res)=>requestId.run(res.getHeader('X-Request-Id'),()=>handler(req,res)),
+    db,
+    visit(req,res){req.securePilot=origin?.startsWith('https://');if(!guest(req))res.appendHeader('Set-Cookie',visitCookie(req))},
     ownerId:req=>account(req)?.id??null,
     canUsePro:req=>pro(account(req)),
     isAdmin:req=>Boolean(account(req)?.admin),

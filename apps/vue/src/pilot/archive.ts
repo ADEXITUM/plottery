@@ -1,3 +1,4 @@
+import {monitorClient} from './track'
 import {createApp} from 'vue'
 import {createPinia} from 'pinia'
 import {access,lastOwner,rememberOwner} from './session'
@@ -7,6 +8,7 @@ import '../studio.scss'
 import '../new-design.scss'
 import Archive from './Archive.vue'
 
+monitorClient()
 document.title='Готовые страницы · Plottery'
 async function start(){
   let id:string|null

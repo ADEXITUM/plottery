@@ -117,7 +117,7 @@ export function mutate(db,at,actorId,adminRoute,action,body){
         fields(body,'days')
         const {days,amount,currency}=plan(body.days)
         const pending=db.prepare("SELECT id FROM orders WHERE userId=? AND days=? AND status='pending'").get(actorId,days)
-        if(pending)return done(pending.id)
+        if(pending)return {ok:true}
         const id=randomUUID()
         db.prepare("INSERT INTO orders VALUES(?,?,?,?,?,'pending',?,NULL,NULL,NULL)").run(id,actorId,days,amount,currency,at)
         return done(id)
@@ -131,7 +131,8 @@ export function mutate(db,at,actorId,adminRoute,action,body){
         if(!adminRoute && order.userId!==actorId)found(null)
         if(action==='confirm')confirm(db,at,order,body)
         if(action==='refund')refund(db,at,order)
-        if(action==='cancel' && order.status!=='cancelled'){
+        if(action==='cancel' && order.status==='cancelled')return {ok:true}
+        if(action==='cancel'){
           check(order.status==='pending')
           db.prepare("UPDATE orders SET status='cancelled' WHERE id=?").run(order.id)
         }

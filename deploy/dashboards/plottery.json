@@ -1,0 +1,185 @@
+{
+  "uid": "pilot",
+  "title": "Plottery",
+  "schemaVersion": 39,
+  "refresh": "30s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Доступность",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "up{job=\"plottery\"}",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 2,
+      "title": "HTTP 5xx за 5 минут",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "increase(plottery_failures_total[5m])",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 3,
+      "title": "Открытые инциденты",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "plottery_open_incidents",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 4,
+      "title": "Свободно на диске, %",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "100 * plottery_free_disk_ratio",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 7,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 5,
+      "title": "Задержка, мс",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "1000 * rate(plottery_request_seconds_total[5m]) / clamp_min(rate(plottery_requests_total[5m]), 0.001)",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 6,
+      "title": "Оплата без выдачи",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "plottery_missing",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 7,
+      "title": "Пользователи с ошибками USB за 15 мин",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "plottery_usbErrors",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      }
+    },
+    {
+      "id": 8,
+      "title": "Дата копии, UTC",
+      "type": "stat",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "plottery"
+      },
+      "targets": [
+        {
+          "expr": "plottery_last_backup_day_seconds * 1000",
+          "refId": "A"
+        }
+      ],
+      "gridPos": {
+        "x": 12,
+        "y": 21,
+        "w": 12,
+        "h": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "dateTimeAsIso"
+        }
+      }
+    }
+  ]
+}

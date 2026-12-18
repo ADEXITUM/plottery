@@ -1,3 +1,4 @@
+import {AsyncLocalStorage} from 'node:async_hooks'
 import {DatabaseSync} from 'node:sqlite'
 import {createHash,randomUUID} from 'node:crypto'
 
@@ -36,9 +37,10 @@ export function transaction(db,write){
   }
 }
 
+export const requestId=new AsyncLocalStorage()
 export function audit(db,at,action,actorId=null,targetId=null,reason=null){
   db.prepare('INSERT INTO events VALUES (?,?,?,?,?,?)')
-    .run(randomUUID(),at,action,actorId,targetId,reason)
+    .run(requestId.getStore()??randomUUID(),at,action,actorId,targetId,reason)
 }
 
 export function checkSchema(db){

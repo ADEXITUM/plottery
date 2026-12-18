@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import {computed,defineAsyncComponent,nextTick,onUnmounted,ref,watch} from 'vue'
+import {track} from '../pilot/track'
 import Brand from '../components/Brand.vue'
 import Icon from '../components/Icon.vue'
 import {engine,savedRenderHand} from '../handwriting/engine'
@@ -45,6 +46,7 @@ const sim=SimulationPanel?useSimulation(()=>result.value.card):null
 const busy=computed(()=>usbBusy.value||sim?.phase==='preparing'||sim?.phase==='printing')
 watch(()=>[workshop.value.record,generation.value] as const,([record,version],[,previous])=>{
   if(version!==previous)return
+  track('style')
   warning.value=saveDraft(record)
 })
 

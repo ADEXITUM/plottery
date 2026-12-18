@@ -1,3 +1,4 @@
+import {monitorClient} from './track'
 import {createApp} from 'vue'
 import {createPinia} from 'pinia'
 import {access,rememberOwner,transferred} from './session'
@@ -6,6 +7,7 @@ import '../studio.scss'
 import '../new-design.scss'
 import App from '../App.vue'
 
+monitorClient()
 async function start(){
   const {user}=await access()
   if(!user?.pro)return location.replace('/?account=pro')

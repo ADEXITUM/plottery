@@ -12,7 +12,7 @@
 
 [План развития и критерии готовности](roadmap.md) · [OpenSpec и Codex](openspec.md) · [Принятые сценарии](../openspec/specs)
 
-[Локальный стенд и откат](technical/pilot.md) · [Учёт Pro](technical/access.md) · [Панель владельца](flows/owner-console.md) · [Приёмка на бумаге](flows/paper-acceptance.md)
+[Структура для UX](product/structure.md) · [Воронка и мониторинг](technical/monitoring.md) · [Локальный стенд и откат](technical/pilot.md) · [Учёт Pro](technical/access.md) · [Панель владельца](flows/owner-console.md) · [Приёмка на бумаге](flows/paper-acceptance.md)
 
 ## Сценарии работы
 

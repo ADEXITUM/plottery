@@ -4,6 +4,7 @@ import Brand from '../components/Brand.vue'
 import Icon from '../components/Icon.vue'
 import { notifySession, rememberOwner } from '../pilot/session'
 import AdminAction from './AdminAction.vue'
+import Insights from './Insights.vue'
 import OwnerList from './OwnerList.vue'
 import {
   AccessDenied, actions, codeStatus, date, money, orderStatus, request, result,
@@ -185,11 +186,12 @@ onUnmounted(() => {
               <small>Активировано {{ overview.summary.redeemed }}</small>
             </button>
             <button class="panel" @click="go('events','failed')">
-              <span><Icon name="clock"/>Отказы за сутки</span>
+              <span><Icon name="clock"/>Ошибки API за сутки</span>
               <strong :class="{'owner-failure':overview.summary.errors}">{{ overview.summary.errors }}</strong>
-              <small>Посмотреть журнал</small>
+              <small>Все неуспешные запросы · журнал</small>
             </button>
           </div>
+          <Insights :data="overview.insights"/>
           <div class="owner-activity">
             <section class="panel">
               <div class="owner-bar">
@@ -308,13 +310,14 @@ onUnmounted(() => {
         </OwnerList>
 
         <OwnerList v-if="section==='events'" title="Журнал" :rows="overview.events" :initial="status"
-          :states="{ok:'Успешные',failed:'Отказы'}" :state="e=>e.ok ? 'ok':'failed'" placeholder="Действие, почта, ID, причина"
-          :search="e=>[actions[e.action],e.actorId,accounts.get(e.actorId||''),e.targetId,accounts.get(e.targetId||''),result(e)].join(' ')">
+          :states="{ok:'Успешные',failed:'Ошибки'}" :state="e=>e.ok ? 'ok':'failed'" placeholder="Действие, почта, ID, причина"
+          :search="e=>[e.id,actions[e.action],e.actorId,accounts.get(e.actorId||''),e.targetId,accounts.get(e.targetId||''),result(e)].join(' ')">
           <template #info><p class="meta">До 200 последних событий. Время показано в вашем часовом поясе.</p></template>
           <template #default="{row:event}">
             <div class="owner-main">
               <strong>{{ actions[event.action] || event.action }}</strong>
               <small>{{ date(event.at) }} {{ event.actorId ? '· '+(accounts.get(event.actorId) ?? event.actorId) : '' }}</small>
+              <small>Запрос · {{event.id}}</small>
               <small v-if="event.targetId">Объект · {{ accounts.get(event.targetId) ?? event.targetId }}</small>
             </div>
             <span class="owner-state" :data-state="event.ok ? 'success' : 'failed'">{{ result(event) }}</span>
