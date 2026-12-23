@@ -1,6 +1,15 @@
 <script setup lang="ts">
 defineProps<{name:keyof typeof paths}>()
 const paths={
+  arrow:'M4 12h16m-6-6 6 6-6 6',
+  diagonal:'M5 19 19 5M6 5h13v13',
+  check:'m4 12 5 5L20 6',
+  usb:'M12 22V4m-3 3 3-4 3 4M12 18l-6-4v-4m6 5 6-4V8m-1 0h2v2h-2zM5 10h2v1H5z',
+  box:'m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',
+  tune:'M3 7h4m4 0h10M3 17h10m4 0h4M7 5h4v4H7zM13 15h4v4h-4z',
+  camera:'M3 7h4l2-3h6l2 3h4v13H3zM16 13a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
+  menu:'M4 6h16M4 12h16M4 18h16',
+  cross:'m6 6 12 12M18 6 6 18',
   table:'M3 4h18v16H3z M3 9h18M3 14h18M10 4v16',
   mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0V5ZM5 10v1a7 7 0 0 0 14 0v-1M12 18v4m-4 0h8',
   clipboard:'M9 3h6v4H9zM9 5H5v16h14V5h-4M9 12h6m-6 4h4',

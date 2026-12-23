@@ -5,6 +5,7 @@ import Icon from '../components/Icon.vue'
 import { notifySession, rememberOwner } from '../pilot/session'
 import AdminAction from './AdminAction.vue'
 import Insights from './Insights.vue'
+import Monitoring from './Monitoring.vue'
 import OwnerList from './OwnerList.vue'
 import {
   AccessDenied, actions, codeStatus, date, money, orderStatus, request, result,
@@ -12,7 +13,7 @@ import {
 } from './model'
 import './admin.scss'
 
-const sections = {overview:'Сводка',orders:'Заказы',accounts:'Пользователи',codes:'Коды',events:'Журнал'}
+const sections = {overview:'Сводка',orders:'Заказы',accounts:'Пользователи',codes:'Коды',partners:'Продавцы',support:'Поддержка',events:'Журнал',health:'Мониторинг'}
 type Section = keyof typeof sections
 const section = ref<Section>('overview')
 const status = ref('')
@@ -26,6 +27,7 @@ const warning = ref('')
 const notice = ref('')
 const change = shallowRef<Change>()
 const latestOrders = computed(() => overview.value?.orders.filter(o => o.status === 'pending').slice(0,5))
+const attention = computed(() => overview.value?.insights.health.missing || overview.value?.insights.service?.open_incidents)
 const accounts = computed(() => new Map(overview.value?.accounts.map(a => [a.id,a.email])))
 const batches = computed(() => new Map(overview.value?.batches.map(b => [b.id,b])))
 const selected = computed(() => batches.value.get(batchId.value))
@@ -162,6 +164,7 @@ onUnmounted(() => {
           <button v-for="(title,key) in sections" :key="key" :aria-current="section===key ? 'page' : undefined" @click="go(key)">
             {{ title }}
             <span v-if="key==='orders' && overview.summary.pending">{{ overview.summary.pending }}</span>
+            <span v-if="key==='health' && attention" aria-label="Есть инциденты">!</span>
           </button>
         </nav>
         <div v-if="notice" class="owner-notice" role="status">
@@ -191,7 +194,7 @@ onUnmounted(() => {
               <small>Все неуспешные запросы · журнал</small>
             </button>
           </div>
-          <Insights :data="overview.insights"/>
+          <Insights :data="overview.insights" @pending="go('orders','pending')" @health="go('health')"/>
           <div class="owner-activity">
             <section class="panel">
               <div class="owner-bar">
@@ -309,6 +312,26 @@ onUnmounted(() => {
           </template>
         </OwnerList>
 
+        <section v-if="section==='support'" class="panel">
+          <h2>Вопросы о совместимости</h2>
+          <p v-if="!overview.support.length">Обращений пока нет.</p>
+          <div v-for="ticket in overview.support" :key="ticket.id" class="lead">
+            <strong>{{ticket.model}}</strong>
+            <span>{{ticket.message}}</span>
+            <small>{{ticket.email}} · {{date(ticket.createdAt)}}</small>
+          </div>
+        </section>
+        <section v-if="section==='partners'" class="panel">
+          <div class="inline"><h2>Заявки продавцов</h2><button class="quiet" @click="go('codes')">Партии кодов →</button></div>
+          <p class="meta">До выпуска кодов сверьте ревизию, рабочую область и результаты пробы с продавцом. Контакты из формы не подтверждены.</p>
+          <p v-if="!overview.partners.length">Заявок пока нет.</p>
+          <div v-for="lead in overview.partners" :key="lead.email+' '+lead.model" class="lead">
+            <strong>{{lead.model}} · {{lead.quantity}} шт.</strong>
+            <span>{{lead.email}} · {{lead.language.toUpperCase()}}</span>
+            <small>{{date(lead.createdAt)}}</small>
+          </div>
+        </section>
+        <Monitoring v-if="section==='health'" :data="overview.insights" @errors="go('events','failed')" @pending="go('orders','pending')"/>
         <OwnerList v-if="section==='events'" title="Журнал" :rows="overview.events" :initial="status"
           :states="{ok:'Успешные',failed:'Ошибки'}" :state="e=>e.ok ? 'ok':'failed'" placeholder="Действие, почта, ID, причина"
           :search="e=>[e.id,actions[e.action],e.actorId,accounts.get(e.actorId||''),e.targetId,accounts.get(e.targetId||''),result(e)].join(' ')">

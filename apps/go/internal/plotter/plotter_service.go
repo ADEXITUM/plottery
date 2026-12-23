@@ -24,7 +24,11 @@ type Status struct {
 	Returning      bool         `json:"returning"`
 	TurnPage       bool         `json:"turnPage"`
 	Checked        bool         `json:"checked"`
+	Candidate      bool         `json:"candidate"`
+	CircleReady    bool         `json:"circleReady"`
+	CircleDone     bool         `json:"circleDone"`
 	LiftReady      bool         `json:"liftReady"`
+	LiftMM         float64      `json:"liftMm"` // signed relative to the bound Z
 	LiftTrial      float64      `json:"liftTrial"`
 	JobDigest      string       `json:"jobDigest"`
 	X              float64      `json:"x"`
@@ -89,11 +93,18 @@ func (d *Service) release() {
 func (d *Service) publishPosition() {
 	d.state.Port = d.name
 	p := d.panel
+	d.state.Candidate = p != nil && p.s.candidate
+	d.state.CircleReady = d.state.Candidate && p.s.candidateLift != 0
+	d.state.CircleDone = d.state.Candidate && p.s.circleDone
 	d.state.Bound = p != nil && p.bound
 	d.state.Down = p != nil && p.bound && p.down
 
 	d.state.Checked = p != nil && d.checked != ([32]byte{})
 	d.state.LiftReady, d.state.LiftTrial = d.liftReady, d.liftTrial
+	d.state.LiftMM = 0
+	if d.state.Bound && d.liftReady {
+		d.state.LiftMM = p.s.lift
+	}
 	d.state.X, d.state.Y = 0, 0
 	if d.state.Bound {
 		d.state.X, d.state.Y = p.at.X, p.at.Y

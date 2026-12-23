@@ -30,8 +30,12 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 		return nil, d.ProbePenLift(a.Index(0).Float())
 	case "SavePenLift":
 		return nil, d.SavePenLift(a.Index(0).Float())
+	case "FitPen":
+		return nil, d.FitPen(a.Index(0).String(), a.Index(1).String())
 	case "ProbePaperContact":
 		return nil, d.ProbePaperContact(a.Index(0).String(), a.Index(1).Float())
+	case "PreparePaperContact":
+		return nil, d.PreparePaperContact(a.Index(0).String())
 	case "PaperContact":
 		return d.PaperContact(a.Index(0).String(), a.Index(1).String(), nil)
 	case "SavePaperContact":
@@ -40,6 +44,8 @@ func dispatch(d *plotter.Service, m js.Value) (any, error) {
 		return nil, err
 	case "Manual":
 		return nil, d.Manual(a.Index(0).String())
+	case "ApproachMark":
+		return nil, d.ApproachMark(sheet.Clip{Edge: a.Index(0).String(), Depth: a.Index(1).Float()})
 	case "Park":
 		return nil, d.Park(sheet.Clip{Edge: a.Index(0).String(), Depth: a.Index(1).Float()})
 	case "CheckStart":

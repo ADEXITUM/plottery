@@ -1,5 +1,5 @@
 services:
-  studio:
+  api:
     environment:
       PLOTTERY_TELEGRAM: '1'
     secrets: [tg_token, tg_chat]

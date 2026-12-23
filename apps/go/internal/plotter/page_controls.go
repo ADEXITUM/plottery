@@ -97,7 +97,7 @@ func (d *Service) waitForResume() error {
 		if err != nil {
 			return err
 		}
-		if st.State != "Idle" || !near(st.Pos, s.current) {
+		if st.State != "Idle" || st.Frame != "WPos" || !near(st.Pos, s.current) {
 			return errors.New("во время паузы изменилась позиция каретки")
 		}
 		if resume {

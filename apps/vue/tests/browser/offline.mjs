@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import {serialMock} from './serial-mock.mjs'
 import {createRequire} from 'node:module'
 import {createHash} from 'node:crypto'
 import {createServer} from 'node:http'
@@ -90,7 +91,29 @@ try{
   await click('К редактору')
   await page.locator('#phrase').focus()
   await page.keyboard.press('Control+End')
-  await page.keyboard.insertText(' перед обновлением')
+  await page.keyboard.insertText(' перед')
+  await page.evaluate(serialMock)
+  await page.evaluate(()=>{
+    const request=navigator.serial.requestPort
+    navigator.serial.requestPort=async()=>{
+      const port=await request(),close=port.close
+      port.close=async()=>{
+        await new Promise(resolve=>setTimeout(resolve,200))
+        await close()
+        sessionStorage.setItem('usbReleased','yes')
+      }
+      return port
+    }
+  })
+  await click('Печать на плоттере')
+  await click('Плоттер USB')
+  await click('Выбрать USB-порт')
+  await page.getByRole('button',{name:'Запомнить положение'}).waitFor()
+  await click('Вернуться в редактор')
+  await page.locator('.studio-update').getByText(/отключим плоттер/).waitFor()
+  await page.locator('#phrase').focus()
+  await page.keyboard.press('Control+End')
+  await page.keyboard.insertText(' обновлением')
   await page.evaluate(()=>{
     const put=IDBObjectStore.prototype.put
     IDBObjectStore.prototype.put=function(...args){
@@ -101,11 +124,13 @@ try{
   })
   await click('Обновить студию')
   await page.locator('.studio-update').getByText(/Не удалось сохранить/).waitFor()
+  assert.equal(await page.evaluate(()=>window.trial.closed),false)
   await page.evaluate(()=>window.restoreWrites())
   assert.equal(await loadAsset(page),'license-1')
   await context.setOffline(true)
   await Promise.all([page.waitForEvent('load'),click('Обновить студию')])
   await page.locator('#phrase').waitFor({state:'attached'})
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('usbReleased')),'yes')
   assert.equal(await page.locator('#phrase').inputValue(),'Заметка ОК перед обновлением')
   assert.equal(await page.locator('html').getAttribute('data-release'),'2')
   assert.equal(await loadAsset(page),'license-2')

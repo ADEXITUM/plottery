@@ -184,6 +184,11 @@ try{
   lines.setFontSize(14)
   const list=['1. Left alpha right','2. Left bravo right','3. Left gamma right']
   list.forEach((s,i)=>lines.text(s,22,25+i*5.6))
+  lines.text('    First    paragraph',22,50)
+  lines.text('continues here.',22,56)
+  lines.text('1. Long item',22,75)
+  lines.text('more words',40,81)
+  lines.text('2. Next item',22,87)
   const scanned=await page.evaluate(()=>{
     const c=document.createElement('canvas'),ctx=c.getContext('2d')
     c.width=1500;c.height=270
@@ -198,6 +203,13 @@ try{
   await file('Tasks.pdf',lines.output('arraybuffer'))
   await dialog.locator('.region').first().click()
   assert.equal(await dialog.getByLabel('Фрагмент 1',{exact:true}).inputValue(),list.join('\n'))
+  const blocks=dialog.locator('.region')
+  assert.deepEqual(await blocks.evaluateAll(nodes=>nodes.map(el=>el.getAttribute('aria-label'))),[list.join('\n'),'First paragraph continues here.','1. Long item more words\n2. Next item'])
+  for(const [index,expected] of [[1,'First paragraph continues here.'],[2,'1. Long item more words\n2. Next item']]){
+    await blocks.nth(index).click()
+    assert.equal(await dialog.getByLabel('Фрагмент 2',{exact:true}).inputValue(),expected)
+    await blocks.nth(index).click()
+  }
   await click('Текст рамкой')
   const draw=async(x,y,x2,y2)=>{
     const r=await dialog.locator('.paper').boundingBox()
@@ -205,6 +217,10 @@ try{
     await page.mouse.down()
     await page.mouse.move(r.x+x2*r.width/210,r.y+y2*r.height/297,{steps:4})
   }
+  await draw(18,69,110,89)
+  await page.mouse.up()
+  assert.equal(await dialog.getByLabel('Фрагмент 2',{exact:true}).inputValue(),'1. Long item more words\n2. Next item')
+  await click('Удалить фрагмент 2')
   const start=22+lines.getTextWidth('1. Left ')
   await draw(start,20.7,start+lines.getTextWidth('alpha'),31.2)
   assert.equal(await dialog.locator('.picked').count(),2)

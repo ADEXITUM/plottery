@@ -14,7 +14,10 @@ import (
 )
 
 type sheetSession struct {
-	powerOn bool
+	powerOn       bool
+	candidate     bool
+	candidateLift float64
+	circleDone    bool
 	*controller
 	current        grbl.Position
 	cancelledMoves []motion.Block // transmitted path remaining at a controlled interruption
@@ -24,6 +27,11 @@ type sheetSession struct {
 	lift           float64
 	trialDepth     float64
 	trialFace      string
+	markApproached bool   // only one inward move before the operator confirms the grid mark
+	probeStep      string // only the next explicit command can advance a completed setup step
+	trialReady     bool   // a fitted pen may write at exactly the bound reference
+	probeRaw       string // exact Studio geometry of the last completed hover
+	probeRun       uint64
 	contacts       map[string]float64 // non-nil only in the web studio
 	penSetting     penSetting
 	liftSetting    penSetting
@@ -52,6 +60,10 @@ func ParseSheetFeeds(raw string) (travel, writing, z int, err error) {
 }
 
 func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
+	return identifySheet(ctx, port, false)
+}
+
+func identifySheet(ctx context.Context, port io.ReadWriter, web bool) (*sheetSession, error) {
 	var r grbl.Report
 	if err := grbl.Probe(port, &r); err != nil {
 		return nil, err
@@ -59,12 +71,17 @@ func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
 	if r.State != "Idle" {
 		return nil, fmt.Errorf("контроллер сообщает %s; движение не начато", r.State)
 	}
-	if r.Build != "1.3a.20221114:" || r.Machine != "" && r.Machine != "BtWriter" {
+	known := r.Build == "1.3a.20221114:" && (r.Machine == "" || r.Machine == "BtWriter")
+	if !web && !known {
 		return nil, errors.New("для ручного режима требуется контроллер с прошивкой 1.3a.20221114")
 	}
 	pins := ""
 	if strings.Contains(strings.TrimSuffix(r.Status, ">")+"|", "|Pn:XY|") {
 		pins = "XY"
+	}
+	// An explicit foreign machine is never treated as an anonymous revision.
+	if !known && !strings.EqualFold(r.Machine, "BtWriter") && !(r.Machine == "" && pins == "XY" && strings.HasPrefix(r.Build, "1.")) {
+		return nil, errors.New("профиль контроллера не совпал")
 	}
 	st, err := grbl.ParseStatus(r.Status, pins)
 	if err != nil {
@@ -77,7 +94,7 @@ func bindSheet(ctx context.Context, port io.ReadWriter) (*sheetSession, error) {
 	if err = s.checkSettings(true, true); err != nil {
 		return nil, err
 	}
-	bound := &sheetSession{controller: s, powerOn: r.PowerOn, current: st.Pos, travelFeed: 3000, writeFeed: 1800, zFeed: penFeed}
+	bound := &sheetSession{candidate: !known, controller: s, powerOn: r.PowerOn, current: st.Pos, travelFeed: 3000, writeFeed: 1800, zFeed: penFeed}
 	if err = bound.checkPosition(); err != nil {
 		return nil, err
 	}

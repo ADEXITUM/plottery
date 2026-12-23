@@ -183,7 +183,7 @@ func TestSheetConsoleSpeeds(t *testing.T) {
 	}
 }
 
-func TestTransportLiftBeforeLongXYAndAnyReturn(t *testing.T) {
+func TestTransportLiftBeforeEveryXYAndReturn(t *testing.T) {
 	for _, down := range []float64{2, -2} {
 		c := &sheetController{build: "1.3a.20221114:"}
 		s, err := bindSheet(context.Background(), c)
@@ -198,8 +198,8 @@ func TestTransportLiftBeforeLongXYAndAnyReturn(t *testing.T) {
 			t.Fatal(err)
 		}
 		high := s.lift
-		want := []grbl.Position{{0, 0, high}, {30, 0, high}, {30, 0, 0}, {30, 0, down}, {31, 0, down}, {31, 0, 0},
-			{32, 0, 0}, {32, 0, down}, {1, 0, down}, {1, 0, 0}, {1, 0, high}, {0, 0, high}, {}}
+		want := []grbl.Position{{0, 0, high}, {30, 0, high}, {30, 0, down}, {31, 0, down}, {31, 0, high},
+			{32, 0, high}, {32, 0, down}, {1, 0, down}, {1, 0, high}, {0, 0, high}, {}}
 		if !reflect.DeepEqual(c.moves, want) {
 			t.Fatalf("got %v, want %v", c.moves, want)
 		}

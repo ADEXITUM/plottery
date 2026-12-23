@@ -4,7 +4,7 @@ import {createServer} from 'node:http'
 import {readFile,writeFile,stat} from 'node:fs/promises'
 import {createReadStream} from 'node:fs'
 import {chromium} from 'playwright-core'
-import {lectureAPI} from '../server/lecture.mjs'
+import {lectureAPI} from '../scripts/lecture.mjs'
 import {instruction} from '../src/editor/transform-prompt.mjs'
 
 const root=new URL('../../../local/speech-demo/',import.meta.url)

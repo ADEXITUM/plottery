@@ -51,11 +51,16 @@ function containsWord(area:Rect,w:Word){
 }
 export function selectWords(regions:Region[],area:Rect){
   const rows:TextRow[]=[]
+  const follows=new Map<TextRow,TextRow>()
   for(const r of regions){
     if(r.x>=area.x+area.w||r.y>=area.y+area.h||r.x+r.w<=area.x||r.y+r.h<=area.y)continue
-    for(const line of r.rows??[]){
+    let previous:TextRow|undefined
+    for(const [i,line] of (r.rows??[]).entries()){
       const inside=line.filter(w=>containsWord(area,w))
       if(inside.length)rows.push(inside)
+      const full=inside.length===line.length&&inside.length>0
+      if(full&&previous&&r.continuations?.has(i))follows.set(inside,previous)
+      previous=full?inside:undefined
     }
   }
   rows.sort((a,b)=>Math.abs(a[0].y-b[0].y)<Math.min(a[0].h,b[0].h)*.35?a[0].x-b[0].x:a[0].y-b[0].y)
@@ -63,6 +68,7 @@ export function selectWords(regions:Region[],area:Rect){
   for(const [i,row] of rows.entries()){
     const text=row.map(w=>w.text).join(' ')
     if(i&&Math.abs(rows[i-1][0].y-row[0].y)<.35*row[0].h)lines[lines.length-1]+=' | '+text
+    else if(i&&follows.get(row)===rows[i-1])lines[lines.length-1]+=' '+text
     else lines.push(text)
   }
   return {words:rows.flat(),text:listBreaks(lines.join('\n'))}

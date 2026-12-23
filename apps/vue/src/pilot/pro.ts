@@ -7,6 +7,7 @@ import '../studio.scss'
 import '../new-design.scss'
 import App from '../App.vue'
 
+document.documentElement.dataset.theme='tide'
 monitorClient()
 async function start(){
   const {user}=await access()

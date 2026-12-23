@@ -49,7 +49,7 @@ export function usePrintSteps(tab:Ref<TableTab>,index:()=>number,turn:(n:number)
   })
   const focusedStepHeading=useTemplateRef<HTMLElement>('focusedStepHeading')
   watch(()=>plotter.value?.phase,phase=>{
-    if(phase==='stopped'||phase==='error'){
+    if(phase?.toLowerCase().endsWith('stopped')||phase==='error'){
       confirmedPlacement.value=''
       selectedPrintStep.value=undefined
     }

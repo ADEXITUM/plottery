@@ -20,11 +20,11 @@ const canPause=computed(()=>{
 })
 const failed=computed(()=>!!bridgeError.value||s.value?.phase==='error')
 const finished=computed(()=>s.value?.phase==='print'&&!s.value.busy)
-const stopped=computed(()=>['stopped','previewStopped','parkStopped','liftStopped','contactStopped'].includes(s.value?.phase??''))
+const stopped=computed(()=>['stopped','previewStopped','parkStopped','liftStopped','circleStopped','contactStopped'].includes(s.value?.phase??''))
 const visible=computed(()=>!!bridgeError.value||(s.value&&dismissedPlotterRun.value!==s.value.run&&(
   failed.value||s.value.busy||(finished.value&&!props.hideFinished&&(s.value.jobDigest||!props.compact||observedRun.value===s.value.run))||(stopped.value&&observedRun.value===s.value.run))))
 function dismiss(){silencePage();dismissedPlotterRun.value=s.value?.run;bridgeError.value=''}
-const phases:Record<string,string>={connect:'Проверяем подключение',manual:'Плоттер выполняет команду',setup:'Сохраняем настройку',lift:'Проверяем подъём ручки',contact:'Проверяем касание бумаги',park:'Ручка едет в парковку вверху справа',preview:'Ручка едет к первому штриху',stopping:'Останавливаем плоттер'}
+const phases:Record<string,string>={connect:'Проверяем подключение',circle:'Проверяем круг в воздухе',manual:'Плоттер выполняет команду',setup:'Сохраняем настройку',lift:'Проверяем подъём ручки',align:'Подводим к метке на сетке',mount:'Подводим пустой держатель',detach:'Поднимаем ручку на месте',hover:'Подводим ручку над меткой',contact:'Проверяем касание бумаги',park:'Ручка едет в парковку',preview:'Ручка едет к первому штриху',stopping:'Останавливаем плоттер'}
 const title=computed(()=>{
   if(s.value?.phase==='print'&&s.value.paused)return 'На паузе · ручка поднята'
   if(s.value?.phase==='print'&&s.value.pausePending)return 'Завершаем штрих и поднимаем ручку…'
@@ -32,11 +32,12 @@ const title=computed(()=>{
   if(finished.value&&!props.replay&&s.value?.turnPage)return 'Переверните лист'
   if(finished.value)return 'Страница '+s.value?.page+' готова'
   if(s.value?.phase==='stopped')return 'Печать остановлена'
-  if(s.value?.phase==='parkStopped')return 'Возврат в парковку остановлен'
+  if(s.value?.phase==='parkStopped')return 'Возврат ручки остановлен'
   if(s.value?.phase==='previewStopped')return 'Проверка начала остановлена'
+  if(s.value?.phase==='circleStopped')return 'Проба круга остановлена'
   if(s.value?.phase==='liftStopped')return 'Проба подъёма остановлена'
   if(s.value?.phase==='contactStopped')return 'Проба касания остановлена'
-  if(s.value?.phase==='print')return s.value.returning?'Возврат в парковку':'Печать страницы '+s.value.page+' из '+s.value.pages
+  if(s.value?.phase==='print')return s.value.returning?'Возврат ручки':'Печать страницы '+s.value.page+' из '+s.value.pages
   return phases[s.value?.phase??'']??''
 })
 const pauseError=ref('')
@@ -90,7 +91,7 @@ async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=Stri
     <template v-else>
     <div class="status-heading"><strong role="status">{{title}}</strong>
       <button v-if="canPause&&s" class="quiet" :disabled="s.pausePending" @click="pause">{{s.paused?'Продолжить':'Пауза'}}</button>
-      <button v-if="s?.busy&&['park','preview','print','lift','contact','stopping'].includes(s.phase)" class="danger-btn stop-print" :disabled="s.phase==='stopping'" @click="stop">Остановить</button>
+      <button v-if="s?.busy&&['align','park','preview','print','lift','circle','mount','detach','hover','contact','stopping'].includes(s.phase)" class="danger-btn stop-print" :disabled="s.phase==='stopping'" @click="stop">Остановить</button>
       <button v-else-if="compact&&!s?.busy" class="dismiss" aria-label="Скрыть сообщение плоттера" @click="dismiss">×</button>
     </div>
     <progress v-if="s?.busy&&s.phase==='print'&&s.strokes" :value="progress.value" :max="progress.max" aria-label="Передача задания"/>
@@ -109,7 +110,7 @@ async function stop(){try{await commands?.Stop()}catch(e){bridgeError.value=Stri
     <template v-else-if="finished&&!replay&&s?.turnPage">
       <p>Ручка в парковке. Перелистните один лист.<template v-if="s.face==='upright-right'"> Левая страница — на сетку, правая — на опору.</template><template v-else> Выровняйте новый разворот.</template><template v-if="compact"> Дальше страница {{s.page+1}}.</template></p>
     </template>
-    <p v-else-if="finished&&!compact">Ручка поднята и вернулась в парковку.</p>
+    <p v-else-if="finished&&!compact">Ручка поднята и вернулась в парковку X200 Y30.</p>
     <details v-if="!compact&&s?.page&&(finished||s.phase==='print')"><summary>Подробности задания</summary>
       <p>{{s.port==='SIM'?'Симулятор':'Порт '+s.port}} · Страница {{s.page}} из {{s.pages}}{{['upper','upright-right'].includes(s.face)?' · правая':['lower','upright-left'].includes(s.face)?' · левая':''}}</p>
       <p>Передано штрихов {{s.sent}} из {{s.strokes}}<template v-if="finished"> · X{{s.x}} Y{{s.y}} мм</template></p>

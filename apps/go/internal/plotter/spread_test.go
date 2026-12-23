@@ -35,7 +35,7 @@ func TestSpreadPreflightAndDepth(t *testing.T) {
 		t.Fatal(got)
 	}
 	var first, second, parks int
-	park := d.panel.origin.Target(*d.panel.job.Home, 0)
+	park := d.panel.origin.Target(*d.panel.job.Home, s.lift)
 	for _, m := range port.moves {
 		if m == park {
 			parks++

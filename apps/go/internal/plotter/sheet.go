@@ -14,7 +14,7 @@ func (s *sheetSession) planner() motion.Planner {
 
 func (s *sheetSession) travelTo(target grbl.Position) error {
 	path := motion.Path{Last: s.current}
-	s.planner().Travel(&path, target, true)
+	s.planner().Travel(&path, target)
 	return s.stream(path, nil)
 }
 
@@ -28,6 +28,6 @@ func (s *sheetSession) follow(job *sheet.Job, origin motion.Origin, depth float6
 		return s.stream(plan.DryRun(job, origin), progress)
 	}
 	path := plan.WritingPath(job, origin, depth)
-	plan.Travel(&path, origin.Work, true)
+	plan.Travel(&path, origin.Work)
 	return s.stream(path, progress)
 }

@@ -5,5 +5,6 @@
   "tipLeft": 8,
   "tipTop": 22,
   "tipRight": 213,
-  "tipBottom": 303
+  "tipBottom": 303,
+  "markTravelDown": 10.5
 }

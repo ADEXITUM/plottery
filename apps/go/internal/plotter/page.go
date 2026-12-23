@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 
-	"plottery.local/agent/internal/motion"
 	"plottery.local/agent/internal/sheet"
 )
 
@@ -34,6 +33,9 @@ func (d *Service) runPage(job *sheet.Job, hash [32]byte, print bool, speed strin
 	p := d.panel
 	if p == nil || !p.bound {
 		return "", errors.New("отсчёт стола недоступен")
+	}
+	if p.fittingPen() {
+		return "", errors.New("завершите установку ручки и проверьте отрыв")
 	}
 	alreadyAtStart := d.checked == hash && !p.down
 	d.checked = [32]byte{}
@@ -75,18 +77,18 @@ func (d *Service) runPage(job *sheet.Job, hash [32]byte, print bool, speed strin
 
 func (d *Service) pageDepth(face string, print bool) (float64, error) {
 	s := d.panel.s
-	depth := 0.
+	depth, confirmed := 0., false
 	if d.name == simulatorName {
-		depth, s.lift = 2, -1
+		depth, s.lift, confirmed = 2, -1, true
 	} else if s.contacts != nil {
-		depth = s.contacts[face]
+		depth, confirmed = s.contacts[face]
 	} else {
-		depth = s.trialDepth
+		depth, confirmed = s.trialDepth, s.trialDepth != 0
 	}
-	if print && depth == 0 && s.lift != 0 {
+	if print && !confirmed && s.lift != 0 {
 		return 0, errors.New("укажите измеренное касание бумаги на этапе «Печать»")
 	}
-	if s.lift == 0 || (print && depth*s.lift >= 0) {
+	if s.lift == 0 || (print && depth*s.lift > 0) {
 		return 0, errors.New("проверьте подъём ручки на этапе «Плоттер» и касание для выбранной стороны")
 	}
 
@@ -117,13 +119,9 @@ func (d *Service) publishPage(job *sheet.Job, hash [32]byte, print bool) {
 
 func (d *Service) approachStart(first sheet.Point, print bool) (string, error) {
 	p := d.panel
-	s := p.s
 	if print {
-		park := p.origin.Target(sheet.PagePark, 0)
-		if !near(s.current, park) {
-			if err := s.travelTo(park); err != nil {
-				return "", motionError(err)
-			}
+		if err := p.moveRaised(sheet.PagePark); err != nil {
+			return "", motionError(err)
 		}
 		p.at, p.down = sheet.PagePark, false
 		d.mu.Lock()
@@ -151,8 +149,7 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 	s := p.s
 	// Separate the last pen lift from the return. Each stream waits for
 	// both planner synchronization and an Idle report at the target.
-	park := motion.Origin{Grid: *job.Home, Work: p.origin.Target(*job.Home, 0)}
-	err := d.streamPage(s.planner().WritingPath(job, park, depth))
+	err := d.streamPage(s.planner().WritingPath(job, p.origin, depth))
 	if err != nil {
 		return "", motionError(err)
 	}
@@ -166,9 +163,9 @@ func (d *Service) writeAndPark(job *sheet.Job, depth float64) (string, error) {
 	d.publishPosition()
 	d.logLocked(fmt.Sprintf("Последний штрих X%.2f Y%.2f. Контроллер подтвердил подъём. Возврат в парковку.", p.at.X, p.at.Y))
 	d.mu.Unlock()
-	if err = s.travelTo(park.Work); err != nil {
+	if err = p.moveRaised(*job.Home); err != nil {
 		return "", motionError(fmt.Errorf("возврат в парковку не подтверждён: %w", err))
 	}
-	p.at, p.down = park.Grid, false
+	p.at, p.down = *job.Home, false
 	return fmt.Sprintf("Печать завершена. Штрихов %d из %d. Ручка поднята, парковка X200 Y30 подтверждена контроллером.", len(job.Strokes), len(job.Strokes)), nil
 }

@@ -2,7 +2,7 @@ import type {Records} from '../data/model'
 import {sampleHandwriting} from '../sample/draft'
 
 export interface User {id:string;email:string;admin:boolean;pro:boolean;expiresAt:number|null}
-interface Plan {days:number;amount:number;currency:string}
+export interface Plan {days:number;amount:number;currency:string}
 interface Session {
   user:User|null
   plans:Plan[]

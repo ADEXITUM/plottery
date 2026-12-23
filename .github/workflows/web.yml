@@ -15,15 +15,26 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: apps/go/go.mod
-          cache-dependency-path: apps/go/go.sum
+          cache-dependency-path: |
+            apps/go/go.sum
+            apps/server/go.sum
       - run: make install
       - run: make test
+      - run: go -C apps/server test -race ./...
+      - run: go -C apps/server build -o ../../build/plottery-api ./cmd/api
       - run: make build
       - run: node scripts/check-web-motion.mjs
       - run: npm --prefix apps/vue run test:browser
       - run: npm --prefix apps/vue run build:pilot
       - run: npm --prefix apps/vue run test:pilot
       - run: node scripts/check-docs.mjs
+      - name: Package site with Linux API and web gateway
+        run: tar -czf plottery-site.tar.gz build/pilot build/plottery-api deploy/web.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: plottery-site
+          path: plottery-site.tar.gz
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: plottery-web

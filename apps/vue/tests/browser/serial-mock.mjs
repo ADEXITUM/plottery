@@ -20,17 +20,17 @@ export function serialMock() {
         const line = new TextDecoder().decode(chunk).trim()
         t.writes.push(line)
         if (line === '?') return reply('<' + (hold ? 'Hold:0' : 'Idle') + '|WPos:' + Object.values(position).map(n => n.toFixed(3)).join(',') + '|Pn:XY>')
-        if (line === '$I') return reply((t.machine?'[MSG:Using machine:'+t.machine+']\n':'')+'[VER:' + (t.wrong ? '0.9' : '1.3a.20221114') + ':]\nok')
-        if (line === '$$') return reply('$3=7\n$5=1\n$13=0\n$20=0\n$21=0\n$22=0\n$100=80\n$101=80\n$102=100\nok')
+        if (line === '$I') return reply((t.machine?'[MSG:Using machine:'+t.machine+']\n':'')+'[VER:' + (t.wrong ? '0.9' : t.version??'1.3a.20221114') + ':]\nok')
+        if (line === '$$') return reply('$3=7\n$5=1\n$13=0\n$20=0\n$21=0\n$22=0\n$100=80\n$101=80\n$102='+(t.steps??100)+'\nok')
         if (line === '!') { hold = true; return }
         if (line === '\x18') { hold = false; return reply('Grbl 1.3a') }
         if (line === 'G4 P0') return reply('ok')
         if (!/^G(21 G90 G94 G)?1 /.test(line)) throw Error('Unexpected command ' + line)
         if(t.slow)await new Promise(resolve=>setTimeout(resolve,14))
         if (t.fail) throw Error('write failed')
-        if (t.disconnect || (t.dropRight && line.includes("Z1.2"))) return incoming.error(Error('unplugged'))
+        if (t.disconnect || (t.dropRight && line.includes("Z2.2"))) return incoming.error(Error('unplugged'))
         for (const [, axis, value] of line.matchAll(/([XYZ])(-?[\d.]+)/g)) position[axis] = Number(value)
-        if (t.badPark && position.X === -13 && position.Y === 8) {
+        if (t.badPark && ((position.X === -13 && (position.Y === 8 || position.Y === 10.5)) || (position.X === 0 && position.Y === 0 && / [XY]/.test(line)))) {
           t.missedPark = true
           position.X += 2
         }

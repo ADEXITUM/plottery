@@ -3,16 +3,15 @@ import {strokeLength} from '../rendering/image-strokes.ts'
 
 export type PrintSpeed='standard'|'fast'
 
-// Same legs as motion.Planner. Preview assumes a typical 5 mm contact and
-// 1.5 mm clearance. Actual acceleration and USB latency vary with the device.
+// Full gap from transport height to paper, measured at the trial mark.
+// The uncalibrated preview assumes 5 mm. Acceleration and latency vary.
 export function motionTime(lines:PenPoint[][],speed:PrintSpeed,scale=1,contact=5,park:PenPoint=[200,30]){
   const fast=speed==='fast'
-  let ink=0,travel=0,clearances=0,count=0
+  let ink=0,travel=0,count=0
   let x=park[0],y=park[1]
   for(const line of lines){
     if(!line.length)continue
     const distance=Math.hypot(line[0][0]*scale-x,line[0][1]*scale-y)
-    if(distance>=20||(!count&&distance>=.001))clearances++
     travel+=distance
     ink+=strokeLength(line)*scale
     const end=line.at(-1)!
@@ -21,7 +20,7 @@ export function motionTime(lines:PenPoint[][],speed:PrintSpeed,scale=1,contact=5
   }
   if(!count)return {seconds:0,lifts:0,verticalSeconds:0,travelSeconds:0}
   travel+=Math.hypot(park[0]-x,park[1]-y)
-  const vertical=2*(count*contact+(clearances+1)*1.5)
+  const vertical=2*count*contact
   const minutes=ink/(fast?5000:1800)+travel/(fast?5000:3000)+vertical/(fast?1200:600)
   return {seconds:minutes*60*1.12,lifts:count,travelSeconds:travel/(fast?5000:3000)*60*1.12,verticalSeconds:vertical/(fast?1200:600)*60*1.12}
 }

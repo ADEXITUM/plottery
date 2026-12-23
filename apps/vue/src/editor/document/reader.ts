@@ -2,7 +2,7 @@ import {appendRun,listBreaks,marker,markerOnly,type TextRow} from './selection'
 import type {PenPoint} from '../../data/model'
 
 export interface Rect {x:number;y:number;w:number;h:number}
-export interface Region extends Rect {text?:string;rows?:TextRow[];kind:'text'|'table'|'image';lines?:PenPoint[][]}
+export interface Region extends Rect {text?:string;rows?:TextRow[];continuations?:Set<number>;kind:'text'|'table'|'image';lines?:PenPoint[][]}
 export interface Sheet {
   width:number;height:number
   regions:Region[]
@@ -34,7 +34,7 @@ export function paragraphs(runs:Region[]):Region[]{
   // Sort by baseline bands before stitching runs. Numbers, bullets and
   // neighbouring spans may have slightly different baselines or fonts.
   for(const r of runs.sort((a,b)=>Math.abs(a.y-b.y)<Math.min(a.h,b.h)*.3?a.x-b.x:a.y-b.y)){
-    const row=lastNear(lines,r.y,l=>Math.abs(l.y-r.y)<r.h*.32&&r.x>=l.x-1&&r.x-l.x-l.w<r.h*(markerOnly.test(l.text!)?3:1.25))
+    const row=lastNear(lines,r.y,l=>Math.abs(l.y-r.y)<r.h*.32&&r.x>=l.x-1&&r.x-l.x-l.w<r.h*(markerOnly.test(l.text!)?4:2.5))
     if(row){
       const space=r.x-row.x-row.w>.11*r.h||markerOnly.test(row.text!)
       row.text+=(space?' ':'')+r.text
@@ -46,11 +46,20 @@ export function paragraphs(runs:Region[]):Region[]{
   for(const line of lines){
     const p=lastNear(result,line.y,r=>{
       const dx=line.x-r.x
-      const aligned=Math.abs(dx)<line.h*.9||(marker.test(r.text!)&&dx>=0&&dx<line.h*2.6)
-      return aligned&&line.y>=r.y+r.h-line.h*.3&&line.y-r.y-r.h<line.h*.56
+      const previous=r.rows?.at(-1)?.[0]
+      const gap=line.y-r.y-r.h
+      if(gap<-.3*line.h||gap>=.85*line.h||previous&&Math.abs(previous.h-line.h)>.25*line.h)return false
+      // A first-line indent shifts back to the margin. A hanging indent
+      // shifts forward under the item text. Require horizontal overlap.
+      const overlap=Math.min(r.x+r.w,line.x+line.w)-Math.max(r.x,line.x)
+      return overlap>0&&(Math.abs(dx)<line.h*.9||
+        (dx<0&&r.rows?.length===1&&-dx<=line.h*4)||
+        (dx>0&&dx<=line.h*5&&marker.test(r.text!))||
+        (previous!==undefined&&Math.abs(previous.x-line.x)<line.h*.5))
     })
     if(p){
-      const separate=marker.test(line.text!)||/[:：-]$/.test(p.text!)
+      const separate=marker.test(line.text!)||/[:：]$/.test(p.text!)
+      if(!separate&&p.rows)(p.continuations??=new Set()).add(p.rows.length)
       p.text+=(separate?'\n':' ')+line.text
       if(line.rows)p.rows?.push(...line.rows)
       Object.assign(p,bounds(p,line))

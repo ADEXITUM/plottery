@@ -31,7 +31,7 @@ onMounted(()=>modal.value?.showModal())
         <span><strong>Модели на устройстве</strong><small>Речь, текст и место в браузере</small></span>
         <Icon name="next"/>
       </button>
-      <a :href="pilot?'/':'?sample'" target="_blank" rel="noopener">Проба почерка на плоттере ↗</a>
+      <a :href="pilot?'/studio/?sample':'?sample'" target="_blank" rel="noopener">Проба почерка на плоттере ↗</a>
       <button class="link-btn" @click="emit('tour')">Повторить знакомство со студией</button>
     </template>
   </dialog>

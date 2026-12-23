@@ -153,10 +153,12 @@ const contactFace=computed(()=>props.doc.notebookLayout==='upright'
 const editingFirst=ref(false)
 const plotterBusy=computed(()=>!!plotter.value?.busy)
 const settingReference=computed(()=>props.printing&&tab.value==='manual'&&!!plotter.value?.port&&!plotter.value.bound)
-const penPosition=computed(()=>plotter.value?.bound?{x:plotter.value.x,y:plotter.value.y}:upperRightStop)
+const byStop=ref(false)
+const stopGuide=computed(()=>!!plotter.value?.candidate||byStop.value)
+const penPosition=computed(()=>plotter.value?.bound?{x:plotter.value.x,y:plotter.value.y}:stopGuide.value?upperRightStop:upperRightPark)
 const atParking=computed(()=>plotter.value?.bound&&!plotterBusy.value&&penPosition.value.x===upperRightPark.x&&penPosition.value.y===upperRightPark.y)
-const penNote=computed(()=>!plotter.value?.bound?'Исходная точка ручки — верхний правый упор':
-  plotterBusy.value?'Ручка в движении':atParking.value?'Ручка в парковке':'Текущее положение ручки')
+const penNote=computed(()=>!plotter.value?.bound?(stopGuide.value?'Правый верхний упор':'Метка старта и возврата'):
+  plotterBusy.value?'Ручка в движении':atParking.value?'На метке возврата':'Положение ручки по расчёту контроллера')
 const deviceSetup=computed(()=>props.printing&&tab.value==='manual'&&printStep.value==='device'&&!advanced.value)
 const guidePen=computed(()=>settingReference.value&&!plotterBusy.value)
 const fieldInset=1.5
@@ -534,7 +536,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
         <g v-if="guidePen" class="placement-label" aria-hidden="true">
           <path d="M-54 0h43m-6-4 6 4-6 4M0 45v-34m-4 6 4-6 4 6" fill="none" stroke="#17645b" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
           <rect x="-174" y="-28" width="149" height="20" rx="4" fill="#19383e"/>
-          <text x="-99" y="-14" text-anchor="middle" fill="#f0faf8" font-size="11" font-weight="600">Верхний правый упор</text>
+          <text x="-99" y="-14" text-anchor="middle" fill="#f0faf8" font-size="11" font-weight="600">{{stopGuide?'Верхний правый упор':'Старт и возврат'}}</text>
         </g>
         <circle r="5.3" fill="#a3e6d9" fill-opacity=".55" stroke="#216c69" stroke-width="1" :class="{'pen-pulse':guidePen}"/>
         <circle r="1.3" fill="#163d42"/>
@@ -573,7 +575,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           :pages="pages" :single-page="singlePage" :strokes="preparedJob?.strokes" :make-job="printRequest" :right-job="rightJob" :contact-probe="contactProbe" :same-job="sameJob" :paper-ready="paperReady" :print-held="printHeld"
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :turned-spread="turnedSpread"
           @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed,right)=>emit('requested',job,speed,right)" @started="emit('started')" @rejected="emit('rejected')"
-          @confirm-paper="confirmPaper" @guide="guideOpen=true" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event">
+          @confirm-paper="confirmPaper" @guide="guideOpen=true" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event" @use-stop="byStop=$event">
           <template v-if="pageSide&&hasOffset&&problem">
             <p>Проверьте поправку печати для этой стороны.</p>
             <PrintAlignment :doc="doc" :side="pageSide" :profile="paperProfile" expanded/>
@@ -611,7 +613,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <p v-if="placementNotice" class="meta" role="status">{{placementNotice}}</p>
         </template>
         <label v-if="doc.format==='notebook'&&!placement.rotated" class="field">Красная линия X по сетке стола, мм<input type="number" step=".1" :disabled="!!paperProfile" :value="mm(redLineX)" @change="setRedLine"></label>
-        <p v-if="doc.format==='notebook'&&!placement.rotated" class="meta">Для текста оставляется 1,5 мм перед полем. Верхние {{topReach}} мм стола вне хода ручки.</p>
+        <p v-if="doc.format==='notebook'&&!placement.rotated" class="meta">Для текста оставляется 1,5 мм перед полем. Верхние {{topReach}} мм стола оставляем свободными.</p>
         <p v-if="!placement.rotated" class="meta">Левый край листа — на X{{mm(placement.x)}}. {{pageGrid(pageDoc)?'Первую полную горизонталь совместите с Y'+mm(placement.y+pageGrid(pageDoc)!.top)+'.':'Верхний край — на Y'+mm(placement.y)+'.'}}</p>
         <label class="field">Что выставить по линейке<select :value="placement.anchor??'paper'" @change="changeAnchor"><option value="paper">Угол листа</option><option value="firstLine">Начало первой строки</option></select></label>
         <p class="meta">{{enteringStart?(pageGrid(pageDoc)?'Координаты начала строки сдвигают весь лист.':'Координаты начала строки меняют поля текста.'):'Отсчёт от верхнего левого угла сетки.'}}</p>

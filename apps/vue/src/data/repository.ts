@@ -81,7 +81,10 @@ export function writeDrafts(tx:IDBTransaction,records:Records){
 
 function migrated<K extends Kind>(kind:K):Records[K] {
   const state=blankState()
-  if(hasOwner())return state[kind]
+  if(hasOwner()){
+    state.user.theme='tide'
+    return state[kind]
+  }
   if(kind==='handwriting') {
     state.handwriting.hand=window.PocherkProfile.read(state.handwriting.hand)
     const old=JSON.parse(localStorage.getItem('roscherk.notebook.v1') || 'null')

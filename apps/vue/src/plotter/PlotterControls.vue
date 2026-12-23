@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import {computed,inject,nextTick,onUnmounted,ref,watch} from 'vue'
-import {travel,upperRightPark,upperRightStop} from './bed'
+import {markTravelDown,travel,upperRightPark,upperRightStop} from './bed'
 import {penOrigin} from './instructions'
+import PenReference from './PenReference.vue'
 import {usbSupported} from './web'
 import {useController} from './controller'
 import type {BedProfile,PenPoint} from '../data/model'
@@ -10,20 +11,23 @@ import {printSpeed as studioSpeed} from './print-speed'
 import {approximate,estimateSeconds} from './timing'
 import PrintStatus from './PrintStatus.vue'
 import {track} from '../pilot/track'
+import HelpRequest from '../pilot/HelpRequest.vue'
 import Icon from '../components/Icon.vue'
 const {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun}=useController()
-const props=defineProps<{sample?:boolean;replaySpeed?:'standard'|'fast';archivePage?:(job:string,speed:'standard'|'fast',right?:string)=>Promise<void>;advanced:boolean;singlePage?:boolean;makeJob:()=>string;rightJob?:{error?:string;raw?:string;strokes?:PenPoint[][]};strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:Pick<DocumentPages,'count'>;
+const props=defineProps<{sample?:boolean;discover?:boolean;replaySpeed?:'standard'|'fast';archivePage?:(job:string,speed:'standard'|'fast',right?:string)=>Promise<void>;advanced:boolean;singlePage?:boolean;makeJob:()=>string;rightJob?:{error?:string;raw?:string;strokes?:PenPoint[][]};strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:Pick<DocumentPages,'count'>;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
 const api=commands,error=ref(''),pending=ref(false)
 const width=ref(travel.width),height=ref(travel.height)
-const parkReachable=computed(()=>width.value>upperRightStop.x-upperRightPark.x&&height.value>upperRightPark.y-upperRightStop.y)
+const parkReachable=computed(()=>width.value>upperRightStop.x-upperRightPark.x+.08&&height.value>markTravelDown+.08)
 const requireCheck=!!props.sample||!!props.replaySpeed
 const internalSim=import.meta.env.VITE_INTERNAL_SIM==='1'&&!requireCheck
 const simulate=ref(internalSim)
 const printSpeed=props.sample?ref<'standard'>('standard'):props.replaySpeed?ref(props.replaySpeed):studioSpeed
+const pilot=import.meta.env.VITE_EDITION==='demo'||import.meta.env.VITE_EDITION==='pro'
+const refused=ref(false),clearance=ref(false)
 const modelConfirmed=ref(false),tableConfirmed=ref(false)
-const canConnect=computed(()=>!busy.value&&parkReachable.value&&(!props.sample||(modelConfirmed.value&&tableConfirmed.value)))
-const emit=defineEmits<{pending:[active:boolean];problem:[detail:string];checking:[];next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast',right?:string];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean]}>()
+const canConnect=computed(()=>!busy.value&&parkReachable.value&&(!props.sample||props.discover||(modelConfirmed.value&&tableConfirmed.value)))
+const emit=defineEmits<{pending:[active:boolean];problem:[detail:string];checking:[];next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast',right?:string];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean];useStop:[on:boolean]}>()
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
@@ -40,7 +44,10 @@ const busy=computed(()=>pending.value||plotter.value?.busy)
 watch(pending,active=>emit('pending',active),{flush:'sync'})
 watch(error,message=>emit('problem',message))
 watch(()=>plotter.value?.port,(port,last)=>{
-  if(last&&!port)modelConfirmed.value=tableConfirmed.value=false
+  if(last&&!port){
+    clearance.value=modelConfirmed.value=tableConfirmed.value=false
+    liftDistance.value=1
+  }
 })
 function connect(){
   if(canConnect.value)return run(()=>api.connectUSB(width.value,height.value))
@@ -53,10 +60,24 @@ function checkStart(event:MouseEvent){
     return api.CheckStart(job)
   })
 }
+const byStop=ref(false),emptyPath=ref(false)
+watch([byStop,()=>plotter.value?.port],()=>{emptyPath.value=false})
+watch(()=>plotter.value?.phase,phase=>{if(phase==='align')byStop.value=false})
+function approachMark(event:MouseEvent){
+  if(!byStop.value||!emptyPath.value||event.detail>1||props.printHeld)return
+  emptyPath.value=false
+  return run(()=>api.ApproachMark(props.profile.edge,props.profile.depth))
+}
+watch(byStop,value=>emit('useStop',value))
+watch(()=>plotter.value?.port,()=>{byStop.value=false})
+const fromPark=computed(()=>plotter.value?.bound&&plotter.value.x===upperRightPark.x&&plotter.value.y===upperRightPark.y&&!plotter.value.candidate)
 const liftDistance=ref<number>(1)
 const liftReady=computed(()=>!!plotter.value?.liftReady)
 const trial=computed(()=>plotter.value?.liftTrial??0)
-const validLift=computed(()=>liftDistance.value>=.1&&liftDistance.value<=5)
+const editedTrialRun=ref<number>()
+const editingLift=computed(()=>editedTrialRun.value!==undefined&&editedTrialRun.value===plotter.value?.run)
+watch(()=>plotter.value?.port,()=>{editedTrialRun.value=undefined})
+const validLift=computed(()=>liftDistance.value>=.1&&liftDistance.value<=(plotter.value?.candidate?1:5))
 const workflow=ref<HTMLElement>()
 watch([()=>plotter.value?.port,()=>plotter.value?.bound,liftReady,()=>props.paperReady],async()=>{
   if(!workflow.value?.contains(document.activeElement))return
@@ -82,16 +103,26 @@ watch([()=>!!props.rightJob,()=>plotter.value?.port,canSetContact,()=>plotter.va
 },{immediate:true})
 const waitingContact=computed(()=>canSetContact.value&&savedContact.value===undefined)
 const needsContact=computed(()=>canSetContact.value&&savedContact.value===0)
-const parkAfterStop=computed(()=>requireCheck&&plotter.value?.bound&&plotter.value.phase.toLowerCase().endsWith('stopped'))
+const parkAfterStop=computed(()=>!plotter.value?.simulated&&plotter.value?.bound&&plotter.value.phase.toLowerCase().endsWith('stopped'))
 const showContact=computed(()=>canSetContact.value&&!finished.value&&(!props.sample||props.paperReady)&&(contactOpen.value||
   (props.step==='print'&&props.ready&&props.paperReady&&needsContact.value)))
-const validContact=computed(()=>typeof contact.value==='number'&&contact.value>=.1&&contact.value<=10)
+const minGap=computed(()=>Math.round(Math.abs(plotter.value?.liftMm??0)*10+1)/10)
+const emptyHolder=ref(false),fitRun=ref<number>(),fitted=ref(false)
+const fitting=computed(()=>fitRun.value!==undefined&&plotter.value?.run===fitRun.value&&!plotter.value.busy?plotter.value.phase:'')
+const validContact=computed(()=>typeof contact.value==='number'&&contact.value>0&&contact.value<=10&&
+  (fitted.value?contact.value===Math.abs(plotter.value?.liftMm??0):contact.value>=minGap.value))
 const probePlaced=computed(()=>props.paperReady&&props.step==='print'&&!!props.contactProbe)
+const hoverRun=ref<number>()
+const atMark=computed(()=>hoverRun.value!==undefined&&plotter.value?.run===hoverRun.value&&
+  plotter.value.phase==='hover'&&!plotter.value.busy&&probePlaced.value)
 const probeRun=ref<number>()
 const probeResult=computed(()=>probeRun.value!==undefined&&plotter.value?.run===probeRun.value&&
   plotter.value.phase==='contact'&&!plotter.value.busy)
 watch(()=>showContact.value&&probePlaced.value,open=>emit('contactPanel',open),{immediate:true})
-watch(()=>props.contactProbe,()=>{probeRun.value=undefined})
+watch([()=>props.contactProbe,probePlaced,()=>plotter.value?.port,canSetContact],()=>{
+  probeRun.value=hoverRun.value=fitRun.value=undefined
+  emptyHolder.value=fitted.value=false
+})
 onUnmounted(()=>emit('contactPanel',false))
 const paperLabel=computed(()=>props.face==='upright-left'?'Левая страница тетради А4':props.face==='upright-right'?'Правая страница тетради А4':
   props.face==='lower'?'Левая страница обычной тетради':props.face==='upper'?'Правая страница обычной тетради':'Отдельный лист')
@@ -112,9 +143,30 @@ watch([()=>plotter.value?.port,()=>props.face,canSetContact,()=>plotter.value?.b
     if(current){savedContact.value=0;contactNote.value=String(e)}
   }
 },{immediate:true})
+function fitPen(step:'mount'|'detach'|'fitted',event:MouseEvent){
+  const probe=props.contactProbe
+  if(!probePlaced.value||!probe||props.printHeld||event.detail>1||!canSetContact.value)return
+  if(step==='mount'?!emptyHolder.value:fitting.value!==(step==='detach'?'mount':'detach'))return
+  emptyHolder.value=false
+  return run(async()=>{
+    await api.FitPen(probe,step)
+    const state=await api.Status()
+    if(props.contactProbe!==probe)return
+    savedContact.value=0
+    contact.value=hoverRun.value=probeRun.value=undefined
+    fitted.value=step==='fitted'
+    if(fitted.value){
+      contact.value=Math.abs(state.liftMm)
+      probeRun.value=state.run
+    }
+    fitRun.value=state.run
+    acceptStatus(state)
+  })
+}
+watch(fitting,phase=>{if(phase==='mount'||phase==='detach')emit('holdPrint')})
 async function saveContact(){
   const port=plotter.value?.port,face=props.face,value=contact.value
-  if(!port||!value)return
+  if(!port||!value||!probeResult.value||!probePlaced.value||!validContact.value)return
   await run(async()=>{
     await api.SavePaperContact(port,face,value)
     if(plotter.value?.port===port&&props.face===face){
@@ -128,22 +180,39 @@ function newPen(){
   return run(async()=>{
     await api.Manual(JSON.stringify({action:'pen'}))
     savedContact.value=0
-    probeRun.value=undefined
+    emptyHolder.value=fitted.value=false
+    contact.value=probeRun.value=hoverRun.value=fitRun.value=undefined
+  })
+}
+function prepareContact(event:MouseEvent){
+  const probe=props.contactProbe
+  if(!probePlaced.value||!probe||props.printHeld||event.detail>1)return
+  return run(async()=>{
+    emptyHolder.value=fitted.value=false
+    fitRun.value=undefined
+    await api.PreparePaperContact(probe)
+    const state=await api.Status()
+    if(props.contactProbe!==probe)return
+    savedContact.value=0
+    contact.value=probeRun.value=undefined
+    hoverRun.value=state.run
+    acceptStatus(state)
   })
 }
 function probeContact(event:MouseEvent){
   const probe=props.contactProbe,value=contact.value
-  if(!probePlaced.value||!probe||value===undefined||!validContact.value||props.printHeld||event.detail>1)return
+  if(!atMark.value||!probe||value===undefined||!validContact.value||props.printHeld||event.detail>1)return
   return run(async()=>{
     await api.ProbePaperContact(probe,value)
     const state=await api.Status()
+    if(props.contactProbe!==probe)return
     probeRun.value=state.run
     acceptStatus(state)
   })
 }
 function probeLift(reverse=false){
   if(!validLift.value)return
-  const direction=reverse?(trial.value<0?1:-1):-1
+  const direction=(trial.value>0?1:-1)*(reverse?-1:1)
   return run(()=>api.ProbePenLift(direction*liftDistance.value))
 }
 async function run(fn:()=>Promise<unknown>){
@@ -152,7 +221,7 @@ async function run(fn:()=>Promise<unknown>){
   try{await fn();acceptStatus(await api.Status())}catch(e){error.value=e instanceof Error?e.message:String(e)}
   finally{pending.value=false}
 }
-function manual(action:'bind'|'close'|'forget'){
+function manual(action:'bindPark'|'bind'|'close'|'forget'|'circle'|'confirmCircle'){
   return run(()=>api.Manual(JSON.stringify({action})))
 }
 function nextPage(){
@@ -200,51 +269,95 @@ function preventHeldActivation(event:KeyboardEvent){
   <section class="device-workflow" aria-label="Печать страницы">
     <PrintStatus :hide-finished="!finished||step!=='print'" :replay="!!replaySpeed"/>
     <div v-if="!plotter?.busy" ref="workflow" class="workflow-main">
-      <template v-if="step==='device'&&!plotter?.port">
-        <h3 tabindex="-1">{{internalSim?'Как печатать?':'Подключите BtWriter'}}</h3>
+      <template v-if="refused">
+        <h3>Пока не удалось подтвердить совместимость</h3>
+        <p>Остановимся здесь. Опишите, что сделала ручка, и укажите модель, чтобы мы могли проверить её поддержку.</p>
+        <HelpRequest v-if="pilot"/>
+        <button class="quiet" :disabled="busy" @click="refused=false">Выбрать порт заново</button>
+      </template>
+      <template v-else-if="step==='device'&&!plotter?.port">
+        <h3 tabindex="-1">{{internalSim?'Как печатать?':'Подключите плоттер'}}</h3>
         <div v-if="internalSim" class="section-switch" role="group" aria-label="Способ печати">
           <button :aria-pressed="!simulate" :disabled="busy" @click="simulate=false">Плоттер USB</button>
           <button :aria-pressed="simulate" :disabled="busy" @click="simulate=true">Симулятор</button>
         </div>
         <template v-if="simulate">
-          <p class="hint">Проверьте укладку, печать и парковку без подключения плоттера. Результат появится в истории с пометкой «Симуляция».</p>
+          <p class="hint">Проверьте укладку, печать и возврат ручки без подключения плоттера. Результат появится в истории с пометкой «Симуляция».</p>
           <button class="primary" :disabled="busy" @click="run(()=>api.connectSimulator())">Подключить симулятор</button>
         </template>
         <template v-else>
           <p v-if="!usbSupported()" role="alert">Нет доступа к Web Serial. Откройте студию в Chrome или Edge на компьютере через HTTPS или localhost.</p>
           <template v-else>
-            <template v-if="sample">
-              <p>Подключите плоттер по USB. При выборе порта проверим прошивку 1.3a.20221114 без движения.</p>
-              <label class="confirm"><input type="checkbox" v-model="modelConfirmed" :disabled="busy">На корпусе или в паспорте указан BtWriter. Ход от правого верхнего упора — {{travel.width}} мм влево и {{travel.height}} мм вниз.</label>
-              <label class="confirm"><input type="checkbox" v-model="tableConfirmed" :disabled="busy">Зажим снят. Путь каретки свободен, в том числе до парковки вверху справа.</label>
+            <p v-if="discover">Подключите питание и USB-кабель. В окне браузера выберите порт плоттера. Сначала прочитаем настройки без движения ручки.</p>
+            <template v-else-if="sample">
+              <p>Выберите USB-порт плоттера. Проверим ответ контроллера без движения ручки.</p>
+              <label class="confirm"><input type="checkbox" v-model="modelConfirmed" :disabled="busy">Мой плоттер с продольной кареткой. Ход от правого верхнего упора — {{travel.width}} мм влево и {{travel.height}} мм вниз.</label>
+              <label class="confirm"><input type="checkbox" v-model="tableConfirmed" :disabled="busy">Зажим снят. Путь каретки свободен.</label>
             </template>
-            <p v-else>Выберите BtWriter в Chrome или Edge на компьютере. Проверим контроллер без движения. Привязка и настройки ручки действуют до отключения.</p>
+            <p v-else>Выберите порт плоттера в Chrome или Edge на компьютере. Проверим контроллер без движения. Привязка и настройки ручки действуют до отключения.</p>
             <details v-if="!sample" class="travel-options">
               <summary>Настроить ход каретки</summary>
               <label class="field">Ход влево от упора, мм<input type="number" min="1" step=".1" v-model.number="width" :disabled="busy"></label>
               <label class="field">Ход вниз от упора, мм<input type="number" min="1" step=".1" v-model.number="height" :disabled="busy"></label>
             </details>
-            <p v-if="!parkReachable" role="alert">При таком ходе парковка недоступна. Проверьте размеры от правого верхнего упора.</p>
+            <p v-if="!parkReachable" role="alert">При таком ходе верхний правый угол недоступен. Проверьте размеры от правого верхнего упора.</p>
             <button class="primary" :disabled="!canConnect" @click="connect">Выбрать USB-порт</button>
           </template>
         </template>
       </template>
-      <template v-else-if="step==='device'&&!plotter?.bound">
-        <h3 tabindex="-1">Исходное положение ручки</h3>
-        <p>{{penOrigin}}</p>
-        <button class="primary" :disabled="busy" @click="manual('bind')">Запомнить положение</button>
+      <template v-else-if="step==='device'&&!plotter?.bound&&plotter?.candidate">
+        <h3 tabindex="-1">Этой версии пока нет в списке</h3>
+        <p>Проверьте, что выбрали порт пишущего плоттера. Настройки осей совпали. Можно проверить подъём ручки и круг в воздухе.</p>
+        <p>{{penOrigin}} Уберите бумагу и зажимы.</p>
+        <label class="confirm"><input type="checkbox" v-model="clearance">Это мой пишущий плоттер. Ручка свободно движется на 1 мм вверх и вниз, каретка — на 13 мм влево и вниз.</label>
+        <button class="primary" :disabled="busy||!clearance" @click="manual('bind')">Запомнить положение</button>
+        <button class="text-action" :disabled="busy" @click="manual('close')">Выбрать другой порт</button>
       </template>
-      <template v-else-if="step==='device'&&!liftReady">
-        <h3 tabindex="-1">Проверьте подъём ручки</h3>
-        <template v-if="trial">
-          <p>Ручка вернулась на исходную высоту. Она сначала поднялась?</p>
-          <button class="primary" :disabled="busy" @click="run(()=>api.SavePenLift(trial))">Да, сохранить подъём</button>
-          <button class="text-action" :disabled="busy" @click="probeLift(true)">Проверить обратное направление</button>
+      <template v-else-if="step==='device'&&!plotter?.bound">
+        <p v-if="sample" class="hint">Плоттер распознан. Профиль подходит для пробной печати.</p>
+        <template v-if="!byStop">
+          <h3 tabindex="-1">Одна метка для старта и возврата</h3>
+          <PenReference :advanced="advanced"/>
+          <p v-if="plotter?.phase==='align'">Сверьте кончик сбоку. Если он точно над пересечением, запомните положение. При расхождении совместите его с меткой без усилия.</p>
+          <p v-else>Освободите стол. Совместите поднятый кончик с меткой без усилия. Если он уже там, оставьте каретку на месте. Кнопка ничего не двигает.</p>
+          <button class="primary" :disabled="busy" @click="manual('bindPark')">Запомнить положение</button>
+          <button v-if="plotter?.phase!=='align'" class="text-action" :disabled="busy" @click="byStop=true">Не вижу метку · выставить по упору</button>
         </template>
         <template v-else>
-          <p>Уберите бумагу из-под пера. Укажите ход, свободный в обе стороны, и посмотрите, куда ручка сначала движется.</p>
-          <label class="field">Ход пробы, мм<input v-model.number="liftDistance" type="number" min=".1" max="5" step=".1" :disabled="busy"></label>
-          <button class="primary" :disabled="busy||!validLift" @click="probeLift()">Проверить подъём</button>
+          <h3 tabindex="-1">Восстановите положение по упору</h3>
+          <p>Освободите стол. Поднимите ручку высоко над сеткой. Без усилия доведите свободную каретку вправо и вверх до конца хода. При сопротивлении остановитесь.</p>
+          <label class="confirm"><input type="checkbox" v-model="emptyPath" :disabled="busy">Каретка у правого верхнего упора. Кончик поднят, путь влево и вниз свободен.</label>
+          <button class="primary" :disabled="busy||printHeld||!emptyPath" @keydown="preventHeldActivation" @click="approachMark">Подвести к метке на столе</button>
+          <button class="text-action" @click="byStop=false">Показать метку</button>
+        </template>
+      </template>
+      <template v-else-if="step==='device'&&plotter?.circleReady&&!liftReady">
+        <h3 tabindex="-1">2 из 2 · Круг в воздухе</h3>
+        <template v-if="plotter.circleDone">
+          <p>Ручка описала круг, не коснувшись стола?</p>
+          <button class="primary" :disabled="busy" @click="manual('confirmCircle')">Да, круг получился</button>
+          <button class="text-action" :disabled="busy" @click="refused=true;manual('close')">Нет, произошло другое</button>
+        </template>
+        <template v-else>
+          <p>Ручка поднимется и опишет круг диаметром 8 мм. Убедитесь, что первые 13 мм влево и вниз свободны.</p>
+          <button class="primary" :disabled="busy" @keydown="preventHeldActivation" @click="$event.detail<2&&manual('circle')">Проверить круг</button>
+        </template>
+      </template>
+      <template v-else-if="step==='device'&&!liftReady">
+        <h3 tabindex="-1">{{plotter?.candidate?'1 из 2 · Подъём ручки':'Проверьте подъём ручки'}}</h3>
+        <template v-if="trial&&!editingLift">
+          <p>Ход {{Math.abs(trial)}} мм. {{fromPark?'Держатель сначала опустился, затем поднялся обратно?':'Держатель сначала поднялся, затем опустился обратно?'}}</p>
+          <button class="primary" :disabled="busy" @click="run(()=>api.SavePenLift(trial))">Да, сохранить подъём</button>
+          <button class="text-action" :disabled="busy" @click="liftDistance=Math.abs(trial);editedTrialRun=plotter?.run">Изменить ход или повторить</button>
+          <button v-if="plotter?.candidate" class="text-action" :disabled="busy" @click="refused=true;manual('close')">Нет, произошло другое</button>
+        </template>
+        <template v-else>
+          <p>Уберите бумагу. Снимите ручку, не сдвигая каретку, или закрепите её высоко. Проверьте свободный ход держателя вверх и вниз. {{fromPark?'Он должен опуститься и вернуться вверх.':'Он должен подняться и вернуться вниз.'}}</p>
+          <details :open="advanced||editingLift"><summary>Ход проверки · {{liftDistance}} мм</summary>
+          <label class="field">Ход пробы, мм<input v-model.number="liftDistance" type="number" min=".1" :max="plotter?.candidate?1:5" step=".1" :disabled="busy"></label>
+          </details>
+          <button class="primary" :disabled="busy||!validLift" @keydown="preventHeldActivation" @click="$event.detail<2&&probeLift()">{{trial?'Повторить пробу':'Проверить подъём'}}</button>
+          <button v-if="trial&&!plotter?.candidate" class="text-action" :disabled="busy||!validLift" @keydown="preventHeldActivation" @click="$event.detail<2&&probeLift(true)">Проверить обратное направление</button>
         </template>
       </template>
       <template v-else-if="step==='device'">
@@ -252,7 +365,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <button class="primary" :disabled="busy" @click="emit('step','paper')">К укладке бумаги</button>
       </template>
       <template v-else-if="parkAfterStop">
-        <h3 tabindex="-1">Освободите путь к парковке</h3>
+        <h3 tabindex="-1">Освободите путь в парковку</h3>
         <p>Не сдвигайте бумагу. Убедитесь, что ручка может подняться и вернуться вправо вверх. Если каретку сдвигали, отключите плоттер и подключитесь заново.</p>
         <button class="primary" :disabled="busy||!liftReady||printHeld" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
       </template>
@@ -296,8 +409,9 @@ function preventHeldActivation(event:KeyboardEvent){
       <template v-else>
         <h3 tabindex="-1">{{showContact?'Замена ручки и проба':requireCheck&&!checked?'Проверьте начало строки':'Готово к печати'}}</h3>
         <slot v-if="sample&&!showContact" name="start" :checked="checked"/>
-        <button v-if="canSetContact&&!sample" class="quiet" @click="newPen">Новая ручка · сбросить все касания</button>
-        <button v-if="canSetContact&&!sample" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Сменить ручку · проверить касание'}}</button>
+        <button v-if="canSetContact&&!sample" class="quiet" @click="newPen">Другая тетрадь или ручка · сбросить касания</button>
+        <button v-if="canSetContact&&!sample" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Проверить касание этой стороны'}}</button>
+        <p v-if="canSetContact&&!showContact&&savedContact" class="meta"><template v-if="advanced">{{paperLabel}} · зазор {{savedContact}} мм. </template>Если изменилась толщина бумаги под ручкой, проверьте касание заново.</p>
         <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}}</p>
         <div v-if="!showContact" class="print-actions">
           <button v-if="!requireCheck||checked" class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
@@ -308,7 +422,7 @@ function preventHeldActivation(event:KeyboardEvent){
           <p v-if="rightJob.error" role="alert">Правая страница {{page+1}} · {{rightJob.error}}</p>
           <p v-else-if="canSetContact&&!rightContact">Для разворота сначала выберите страницу {{page+1}}, проверьте касание справа и вернитесь к странице {{page}}.</p>
           <template v-else>
-            <p><template v-if="canSetContact">Пробный режим. </template>Страницы {{page}} и {{page+1}} · {{spreadEstimate}}. После парковки слева плоттер сам начнёт справа. Не сдвигайте тетрадь.</p>
+            <p><template v-if="canSetContact">Пробный режим. </template>Страницы {{page}} и {{page+1}} · {{spreadEstimate}}. Закончив слева, плоттер сам начнёт справа. Не сдвигайте тетрадь.</p>
             <button class="quiet" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage($event,true)">Печатать разворот</button>
           </template>
         </div>
@@ -321,22 +435,50 @@ function preventHeldActivation(event:KeyboardEvent){
       </template>
     </div>
     <form v-if="showContact&&!plotter?.busy" class="contact-form" @submit.prevent="saveContact">
-      <p>{{paperLabel}}. Измерьте зазор от поднятого кончика до бумаги. После замены ручки проверьте новое значение, прежде чем печатать.</p>
-      <label class="field">Ход до касания, мм<input v-model.number="contact" type="number" min=".1" max="10" step=".1" :disabled="busy" @input="contactNote='';probeRun=undefined"></label>
-      <p v-if="probePlaced">{{sample?'Слева внизу на листе останется пробный кружок диаметром 2 мм.':'На бумаге у метки на схеме останется кружок диаметром 2 мм.'}}</p>
-      <p v-else-if="!paperReady||step!=='print'">Для пробы подтвердите укладку бумаги и перейдите к печати.</p>
-      <p v-else>Для пробы нужно свободное место на листе и доступная парковка.</p>
-      <button type="button" :class="sample&&!probeResult?'primary':'quiet'" :disabled="busy||printHeld||!validContact||!probePlaced" @keydown="preventHeldActivation" @click="probeContact">Проверить касание</button>
-      <p v-if="probeResult" role="status">{{plotter?.message}}</p>
-      <button v-if="!sample||probeResult" type="submit" class="primary" :disabled="busy||!validContact||!probeResult">Сохранить касание</button>
+      <p v-if="!paperReady||step!=='print'">Для пробы подтвердите укладку бумаги и перейдите к печати.</p>
+      <p v-else-if="!probePlaced">Для пробы нужно свободное место на листе и свободная парковка.</p>
+      <template v-else-if="fitting==='mount'">
+        <h3>Закрепите ручку</h3>
+        <p>Держатель остановился. Вставьте ручку до лёгкого касания черновика. Затяните винт без нажима, не сдвигая каретку. Уберите руки.</p>
+        <button type="button" class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="fitPen('detach',$event)">Поднять ручку на месте</button>
+      </template>
+      <template v-else-if="fitting==='detach'">
+        <h3>Кончик полностью оторвался?</h3>
+        <p>Проверьте просвет над всей страницей и сгибом. Если пути нет, снимите ручку и повторите установку. При сдвиге каретки заново задайте положение.</p>
+        <button type="button" class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="fitPen('fitted',$event)">Да, путь свободен · нарисовать кружок</button>
+        <button type="button" class="quiet" :disabled="busy" @click="fitRun=undefined">Повторить установку</button>
+      </template>
+      <template v-else-if="atMark">
+        <p>{{paperLabel}}. После остановки измерьте весь зазор от кончика до черновика прямо у метки. Подъём уже учтён. Уберите мерку.</p>
+        <label class="field">Ход до касания, мм<input v-model.number="contact" type="number" :min="minGap" max="10" step=".1" :disabled="busy" @input="contactNote=''"></label>
+        <p v-if="typeof contact==='number'&&!validContact" role="alert">Зазор вне диапазона {{minGap}}–10 мм. Не округляйте вверх. Проверьте крепление и заново настройте подъём.</p>
+        <p>Ручка нарисует кружок диаметром 2 мм и вернётся в парковку.</p>
+        <button type="button" class="primary" :disabled="busy||printHeld||!validContact" @keydown="preventHeldActivation" @click="probeContact">Проверить касание</button>
+      </template>
+      <template v-else-if="probeResult">
+        <p role="status">{{plotter?.message}}</p>
+        <p>Сохраните касание, только если круг замкнут, без борозды и следа на обратном пути.</p>
+        <button type="submit" class="primary" :disabled="busy||!validContact" @keydown="preventHeldActivation">Сохранить касание</button>
+        <button v-if="fitted" type="button" class="quiet" :disabled="busy" @click="probeRun=undefined">Повторить установку</button>
+        <button v-else type="button" class="quiet" :disabled="busy||printHeld" @click="prepareContact">Подвести к метке ещё раз</button>
+      </template>
+      <template v-else>
+        <p>{{paperLabel}}. Положите черновик на той же высоте, что и страница. Освободите путь над сгибом и зажимами.</p>
+        <template v-if="!plotter?.candidate">
+          <label class="confirm"><input type="checkbox" v-model="emptyHolder" :disabled="busy">Ручка снята. Пустой держатель может пройти над листом и опуститься у метки. Касания обеих сторон сбросятся.</label>
+          <button type="button" class="primary" :disabled="busy||printHeld||!emptyHolder" @keydown="preventHeldActivation" @click="fitPen('mount',$event)">Подвести пустой держатель</button>
+        </template>
+        <p v-if="!emptyHolder">Если ручка уже закреплена и поднята, можно измерить зазор вручную. Сначала убедитесь, что кончик пройдёт над всей тетрадью.</p>
+        <button v-if="!emptyHolder" type="button" :class="plotter?.candidate?'primary':'quiet'" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="prepareContact">Подвести к метке без касания</button>
+      </template>
       <p v-if="contactNote" class="warning" role="alert">{{contactNote}}</p>
     </form>
     <p v-if="error" class="warning" role="alert">{{error}}</p>
     <p v-if="plotter?.phase==='park'&&!plotter.busy" role="status">{{plotter.message}}</p>
-    <details v-if="plotter?.port" class="device-options">
-      <summary><span class="connection-dot" aria-hidden="true"/>{{sample?'BtWriter · Настройки и отключение':plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
+    <details v-if="plotter?.port&&!refused" class="device-options">
+      <summary><span class="connection-dot" aria-hidden="true"/>{{sample?'Плоттер · Настройки и отключение':plotter.simulated?'Симулятор · без USB':'Плоттер · '+plotter.port}}</summary>
       <div class="device-menu">
-        <button v-if="!parkAfterStop&&plotter.bound&&(advanced||plotter.checked||plotter.down||plotter.phase==='stopped')" class="menu-action" :disabled="busy||!liftReady" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
+        <button v-if="!parkAfterStop&&plotter.bound&&!['mount','detach'].includes(plotter.phase)&&(advanced||plotter.checked||atMark||plotter.down||plotter.phase==='stopped')" class="menu-action" :disabled="busy||!liftReady" @click="run(()=>api.Park(profile.edge,profile.depth))">Вернуть ручку в парковку</button>
         <button v-if="plotter.bound&&!plotter.simulated" class="menu-action" :disabled="busy" @click="manual('forget')">Каретку сдвинули вручную</button>
         <button v-if="canSetContact&&!sample&&!finished&&step!=='print'" class="menu-action" :disabled="busy" @click="contactOpen=!contactOpen">Настроить касание бумаги</button>
         <button v-if="sample&&canSetContact&&!finished&&step==='print'&&!needsContact" class="menu-action" :disabled="busy"

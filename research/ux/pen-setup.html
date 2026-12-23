@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plottery · Первое письмо в тетради</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#eceeea;color:#172e32;font:16px/1.4 "Segoe UI",Arial,sans-serif}
+main{max-width:832px;margin:2rem auto;padding:32px 42px;background:#fff}
+header,footer{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:.83em;color:#38605e}
+header{letter-spacing:.09em;font-weight:700;text-transform:uppercase}
+h1{font:500 2.3em/1.12 Georgia,serif;letter-spacing:-.025em;margin:.45em 0}
+aside{border-left:4px solid #bc572b;background:#fcf1e8;padding:10px 14px;color:#75340e}
+section{display:grid;grid-template-columns:40% 1fr;align-items:center;gap:26px;padding:18px 0;border-bottom:1px solid #cad7d5}
+svg{width:100%;font:14px "Segoe UI",Arial,sans-serif;fill:#18383b}
+h2{font-size:1.2em;line-height:1.25;margin:0}
+h2 span{font-weight:500;color:#0b7464;padding-right:.6em;font-variant-numeric:tabular-nums}
+p{margin:.4em 0 0}
+em{font-style:normal;color:#0b685d;font-weight:650}
+footer{margin-top:14px}
+@media screen and (max-width:660px){main{padding:22px;margin:0}section{grid-template-columns:1fr;gap:12px}svg{max-width:330px;margin:auto}h1{font-size:2em}}
+@page{size:A4;margin:13mm}
+@media print{main{margin:0;padding:0;background:white}body{font-size:10.7pt;background:white;print-color-adjust:exact}section{break-inside:avoid;padding:15px 0}}
+</style>
+<main>
+<header><span>Plottery &nbsp; / &nbsp; BtWriter</span><span>Студия &nbsp; · &nbsp; обычная тетрадь</span></header>
+<h1>Одна метка для старта и возврата</h1>
+<aside><b>Кончик задевает бумагу?</b> Дождитесь остановки. Снимите ручку и освободите стол. Не запускайте возврат, если каретку сдвигали рукой или путь перекрыт.</aside>
+<section>
+<svg viewBox="0 0 285 157" role="img" aria-label="Начальное пересечение слева от цифр между 3 и 4">
+<defs><pattern id="cells" x="268" y="10" width="30" height="30" patternUnits="userSpaceOnUse"><path d="M1 1H30M1 1V30" stroke-dasharray="5 4" opacity=".78" stroke="white"/></pattern></defs>
+<rect x="6" y="10" width="262" height="145" rx="3" fill="#172528"/>
+<rect x="6" y="10" width="262" height="66" fill="#50595c"/>
+<rect x="6" y="10" width="262" height="145" fill="url(#cells)"/>
+<g fill="white" font-size="18" text-anchor="middle"><text x="253" y="32">1</text><text x="253" y="62">2</text><text x="253" y="92">3</text><text x="253" y="122">4</text><text x="253" y="152">5</text></g>
+<rect x="14" y="22" width="182" height="32" rx="5" fill="#50595c"/>
+<text x="22" y="42" fill="white" font-size="13">Вне области письма</text>
+<path d="M6 76H268" stroke="#e7b47f" stroke-width="1.3"/>
+<rect x="14" y="85" width="155" height="29" rx="6" fill="#174940"/>
+<text x="25" y="104" fill="white" font-weight="600" font-size="13">Старт и возврат</text>
+<path d="M169 101H229" stroke="#7affce" stroke-width="2"/>
+<circle cx="239" cy="101" r="9" fill="none" stroke="#7affce" stroke-width="2"/>
+<circle cx="239" cy="101" r="3.5" fill="#7affce"/>
+</svg>
+<div><h2><span>01</span>Найдите пересечение</h2>
+<p>Первый пунктир слева от цифр, на границе рядов 3 и 4. Совместите с ним поднятый кончик. Если он уже там, оставьте каретку на месте. Нажмите <em>«Запомнить положение»</em>.</p>
+<p>Не видно метки? Выберите <em>«Не вижу метку»</em>. Поднимите кончик, освободите путь. Выставьте каретку в правый верхний упор без усилия. Нажмите <em>«Подвести к метке на столе»</em>. Сверьте сбоку.</p></div>
+</section>
+<section>
+<svg viewBox="0 0 300 184" role="img" aria-label="Вставьте ручку до касания. После подъёма должен появиться просвет.">
+<defs><marker id="arrow" orient="auto-start-reverse" markerWidth="5" markerHeight="5" refX="2.5" refY="2.5"><path d="M0 0L5 2.5L0 5Z" fill="#0b7464"/></marker>
+<g id="pen"><path d="M0 0H36V60L18 92L0 60Z" fill="#eaf2ef" stroke="#274a48" stroke-width="2"/><path d="M0 60H36" stroke="#274a48" stroke-width="2"/><rect x="-16" y="15" width="68" height="20" rx="4" fill="#3a5757"/></g></defs>
+<use href="#pen" x="49" y="57"/><use href="#pen" x="201" y="29"/>
+<rect x="14" y="151" width="272" height="12" fill="#e7e1d4"/>
+<path d="M14 151H286M14 158H286" stroke="#a3977d"/>
+<path d="M219 146V127" stroke="#0b7464" stroke-width="2" marker-end="url(#arrow)"/>
+<text x="67" y="27" text-anchor="middle">Касание</text><text x="219" y="19" text-anchor="middle">Отрыв</text>
+</svg>
+<div><h2><span>02</span>Установите без линейки</h2>
+<p>Не сдвигая каретку, снимите ручку. Без бумаги проверьте свободный ход держателя в обе стороны. На метке он должен опуститься и вернуться вверх.</p>
+<p>Положите черновик на высоте страницы. Убедитесь, что путь свободен. <em>«Подвести пустой держатель»</em> сбросит прежние касания. После остановки вставьте ручку до лёгкого касания и закрепите без нажима.</p></div>
+</section>
+<section>
+<svg viewBox="0 0 300 164" role="img" aria-label="Годится отдельный замкнутый круг без борозды. Линия от кружка означает касание при переезде.">
+<rect x="13" y="12" width="129" height="133" rx="8" fill="#eaf5f0"/><rect x="156" y="12" width="130" height="133" rx="8" fill="#fcf1e8"/>
+<g fill="none" stroke="#295d94" stroke-width="2.2"><circle cx="77" cy="65" r="26"/><circle cx="212" cy="65" r="26"/><path d="M238 65L277 34"/></g>
+<text x="77" y="123" text-anchor="middle" fill="#0b685d" font-weight="bold">Сохранить</text><text x="221" y="123" text-anchor="middle" fill="#9d4018" font-weight="bold">Остановиться</text>
+</svg>
+<div><h2><span>03</span>Осмотрите пробный круг</h2>
+<p>Уберите руки. Нажмите <em>«Поднять ручку на месте»</em>. Только если кончик полностью оторвался и пройдёт над сгибом, запустите кружок. Дождитесь возврата.</p>
+<p>Сохраните замкнутый круг без борозды и лишней линии. Если остался след, повторите установку. Для другой стороны нужна своя проба.</p></div>
+</section>
+<section>
+<svg viewBox="0 0 300 201" role="img" aria-label="При развороте верх тетради смотрит влево. Правая страница сверху, левая снизу.">
+<rect x="30" y="5" width="240" height="190" rx="6" fill="#ebf0ee"/>
+<path d="M82 13H249V187H82Z" fill="#fff" stroke="#8aa6a2"/>
+<path d="M82 100H249" stroke="#77928d" stroke-width="2" stroke-dasharray="5 3"/>
+<path d="M82 28H249M82 172H249" stroke="#d99488"/>
+<path d="M73 100H24" stroke="#0b7464" stroke-width="3" marker-end="url(#arrow)"/>
+<text x="48" y="88" text-anchor="middle" fill="#0b685d">Верх</text>
+<text x="165" y="64" text-anchor="middle" font-weight="bold">Правая</text>
+<text x="165" y="145" text-anchor="middle" font-weight="bold">Левая</text>
+</svg>
+<div><h2><span>04</span>Сверьте первую точку</h2>
+<p>При укладке по корпусу поверните верх тетради влево. Нижний срез страниц идёт вдоль правой линии сетки, внешний край левой страницы — у нижнего края корпуса.</p>
+<p>Нажмите <em>«Подвести к началу без касания»</em>. Сравните кончик со схемой. Начните с обычной скорости и короткой строки. Между страницами каретку руками не двигайте.</p></div>
+</section>
+<footer><span>После сдвига каретки заново проверьте метку, подъём и касание.</span><span>Схемы условные</span></footer>
+</main>
+</html>

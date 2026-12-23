@@ -12,7 +12,7 @@
 
 [План развития и критерии готовности](roadmap.md) · [OpenSpec и Codex](openspec.md) · [Принятые сценарии](../openspec/specs)
 
-[Структура для UX](product/structure.md) · [Воронка и мониторинг](technical/monitoring.md) · [Локальный стенд и откат](technical/pilot.md) · [Учёт Pro](technical/access.md) · [Панель владельца](flows/owner-console.md) · [Приёмка на бумаге](flows/paper-acceptance.md)
+[Go API](../apps/server/README.md) · [Структура для UX](product/structure.md) · [Воронка и мониторинг](technical/monitoring.md) · [Локальный стенд и откат](technical/pilot.md) · [Учёт Pro](technical/access.md) · [Панель владельца](flows/owner-console.md) · [Приёмка на бумаге](flows/paper-acceptance.md)
 
 ## Сценарии работы
 
@@ -47,6 +47,7 @@
 ## Проверочные материалы и память проекта
 
 - [Печать в браузере и конкуренты](../research/ux/web-and-competition.md) разбирает опыт Go WASM в Chrome, границы Web Serial, writing-plotter и публичные возможности Basuratti.
+- [Почему ручка царапает тетрадь](../research/ux/pen-clearance.md) связывает реальные показания BtWriter, фотографии Basuratti, упор и парковку, высоту пера, попадание в клетку и стоимость подъёмов. [Памятка на один лист](../research/ux/pen-setup.html).
 
 - [Проверка интерфейса](ux-review.md) описывает прохождение сценариев новичками, проблемы, исправления и запуск браузерного теста.
 - [Устройство Go](technical/go.md) показывает, как пройти от точки входа до движения, добавить команду, изменить расчёт и проверить обмен сообщениями с Worker.

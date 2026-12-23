@@ -36,7 +36,7 @@ async function page(sample=true,unavailable=false){
 }
 async function consent(p){
   assert.ok(await button(p,'Выбрать USB-порт').isDisabled())
-  await p.getByLabel(/На корпусе или в паспорте/).check()
+  await p.getByLabel(/Мой плоттер с продольной кареткой/).check()
   assert.ok(await button(p,'Выбрать USB-порт').isDisabled())
   await p.getByLabel(/Зажим снят/).check()
   assert.ok(await button(p,'Выбрать USB-порт').isEnabled())
@@ -102,11 +102,12 @@ async function ready(withName=false){
   await click(p,'Проверить подъём')
   await click(p,'Да, сохранить подъём')
   await click(p,'Показать укладку по шагам')
-  await p.getByRole('dialog',{name:'Как уложить лист A5'}).waitFor()
+  await p.getByRole('dialog',{name:'Как уложить лист'}).waitFor()
   await click(p,'Закрыть подсказку по укладке')
   assert.equal(await button(p,'Проверить касание').count(),0)
   await paper(p)
-  await p.getByLabel('Ход до касания, мм').fill('1')
+  await click(p,'Подвести к метке без касания')
+  await p.getByLabel('Ход до касания, мм').fill('2')
   assert.equal(await button(p,'Сохранить касание').count(),0)
   await click(p,'Проверить касание')
   await click(p,'Сохранить касание')
@@ -142,7 +143,7 @@ async function pauseStopRepeat(){
     const before=(await moves(p)).length
     await launch(p)
     await completed(p)
-    await wait(p,'Ручка поднята и вернулась в парковку.')
+    await wait(p,'Ручка поднята и вернулась в парковку X200 Y30.')
     const job=(await moves(p)).slice(before)
     assert.ok(job.length>100)
     assert.ok(job.some(line=>line.includes('F1800')))

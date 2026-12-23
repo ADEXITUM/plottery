@@ -7,13 +7,15 @@ import {typeset,makePage} from '../rendering/pages'
 import PrintEstimate from '../plotter/PrintEstimate.vue'
 import Icon from '../components/Icon.vue'
 import {readFile,type Reader} from './document/reader'
+import {readBatch} from './document/batch'
 import {readWhole,type Material} from './document/whole'
 import type {Fragment} from './document/fragments'
 import {fingerprint,saveCopy} from './document/shelf'
-import {planNotes,fitNotes,parseNotes,type Options} from './notes'
+import {planSections,fitNotes,joinSections,type Options} from './notes'
 
-export interface Origin {name:string;text?:string;reader?:Reader;fileId?:string;queue?:Fragment[];audio?:boolean}
-const props=defineProps<{origin:Origin;hand:RenderHand;save:(doc:LetterDocument)=>Promise<void>}>()
+export type NotesDestination='insert'|'new'|'print'
+export interface Origin {name:string;files?:File[];full?:boolean;text?:string;reader?:Reader;fileId?:string;queue?:Fragment[];audio?:boolean}
+const props=defineProps<{origin:Origin;hand:RenderHand;atCaret:boolean;canPrint:boolean;save:(doc:LetterDocument,destination:NotesDestination)=>Promise<void>}>()
 const emit=defineEmits<{close:[];audio:[]}>()
 const store=useStudio(),base=store.state.document
 const modal=ref<HTMLDialogElement>(),file=ref<HTMLInputElement>(),page=ref<HTMLElement>()
@@ -21,10 +23,17 @@ const source=ref(props.origin.text??''),name=ref(props.origin.name),title=ref(''
 const material=shallowRef<Material>(),pictures=ref<number[]>([]),wrap=ref(true)
 const step=ref(0),active=ref(0),busy=ref(''),error=ref(''),notice=ref(''),saving=ref(false)
 const options=ref<Options>({keepLists:true,definitions:true,terms:'',style:'structured'})
-const limit=ref(6),draft=ref(''),confirmed=ref(false)
+const limit=ref(6),draft=ref<string[]>([]),confirmed=ref(false)
+const separatePages=ref(false),fileTexts=shallowRef<string[]>([])
+const sections=computed(()=>separatePages.value&&fileTexts.value.length>1?fileTexts.value:[source.value])
+const complete=computed(()=>draft.value.length>0&&draft.value.every(part=>part.trim()))
+const batch=ref<File[]>([...props.origin.files??[]])
+const full=ref(!!props.origin.full)
+const direct=ref(!!props.origin.full)
 const steps=['Материал','Настройки','Проверка']
 const target=computed(()=>Math.max(1,Math.min(100,Math.floor(Number(limit.value)||1))))
-const ready=ref(false),wide=ref(false),generated=ref('')
+const ready=ref(false),wide=ref(false),generated=shallowRef<string[]>([])
+const modified=computed(()=>draft.value.some((text,i)=>text!==generated.value[i]))
 let job:AbortController|undefined
 onMounted(()=>{
   modal.value?.showModal()
@@ -35,11 +44,22 @@ onBeforeUnmount(()=>job?.abort())
 function cancel(){
   if(saving.value)return
   if(job){job.abort();return}
-  if(ready.value&&draft.value!==generated.value&&!confirm('Закрыть без сохранения исправленного конспекта?'))return
+  if(ready.value&&modified.value&&!confirm('Закрыть без сохранения исправленного конспекта?'))return
   emit('close')
 }
 function change(n:number){
-  if(busy.value||saving.value)return
+  if(saving.value)return
+  if((n===0||full.value&&n===1)&&ready.value&&modified.value&&!confirm('Вернуться к материалу и сбросить правки?'))return
+  if(n===0||full.value&&n===1){
+    ready.value=false;full.value=false
+    if(n===0)notice.value=''
+  }
+  if(n===0&&batch.value.length){
+    fileTexts.value=[]
+    source.value=name.value=title.value=''
+    material.value=undefined
+    pictures.value=[]
+  }
   step.value=n;error.value='';active.value=0
   nextTick(()=>{if(modal.value)modal.value.scrollTop=0})
 }
@@ -63,22 +83,57 @@ async function collect(input:File|Reader){
     }
     const data=await readWhole(fresh?own!:input,label,id,signal,(n,total)=>{
       busy.value='Читаем страницы · '+n+' из '+total
-    },fresh?[]:props.origin.queue)
+    },fresh?[]:props.origin.queue,full.value)
     material.value=data;source.value=data.text;name.value=label;title.value=label.replace(/\.(pdf|docx)$/i,'')
     pictures.value=!fresh&&props.origin.queue?.some(p=>p.drawing)?data.images.map((_,i)=>i):[]
-    ready.value=false
-    step.value=1
-  }catch(e){if(!signal.aborted)error.value=(e as Error).message}
-  finally{own?.close();job=undefined;busy.value=''}
+    if(full.value)reviewFull()
+    else {ready.value=false;step.value=1}
+  }catch(e){
+    if(!signal.aborted)error.value=(e as Error).message
+    full.value=direct.value=false
+  }finally{own?.close();job=undefined;busy.value=''}
 }
 function pickFile(){
   const input=file.value!
-  const f=input.files?.[0]
+  const files=Array.from(input.files??[])
   input.value=''
-  if(f)void collect(f)
+  if(!files.length)return
+  if(files.length===1&&!batch.value.length)void collect(files[0])
+  else {notice.value=error.value='';batch.value.push(...files)}
 }
-function documentFor(value:string):LetterDocument{
-  const {text,paragraphStyles}=parseNotes(value)
+function moveFile(i:number,by:number){
+  const [item]=batch.value.splice(i,1)
+  batch.value.splice(i+by,0,item)
+}
+function reviewFull(){
+  full.value=true
+  generated.value=sections.value
+  draft.value=[...sections.value]
+  ready.value=true
+  change(2)
+}
+async function collectBatch(whole:boolean){
+  if(job||!batch.value.length)return
+  const current=job=new AbortController()
+  error.value=notice.value=''
+  try{
+    const data=await readBatch([...batch.value],current.signal,message=>busy.value=message)
+    current.signal.throwIfAborted()
+    fileTexts.value=data.texts
+    material.value=data.result
+    source.value=data.result.text
+    pictures.value=[]
+    notice.value=data.notice
+    name.value=batch.value.map(f=>f.name).join(' · ')
+    title.value=data.result.name.replace(/\.(pdf|docx)$/i,'')+(batch.value.length>1?' и ещё '+(batch.value.length-1):'')
+    ready.value=false
+    if(whole)reviewFull()
+    else change(1)
+  }catch(e){if(!current.signal.aborted)error.value=(e as Error).message}
+  finally{job=undefined;busy.value=''}
+}
+function documentFor(value:string[]):LetterDocument{
+  const {text,paragraphStyles}=joinSections(value,full.value)
   const lines=text.split('\n').filter(s=>s.trim()).length
   const images=material.value?.images.filter((_,i)=>pictures.value.includes(i))??[]
   const pageCount=(material.value?.sources.length??0)+(material.value?.skipped.length??0)
@@ -89,20 +144,20 @@ function documentFor(value:string):LetterDocument{
   const sources=[...material.value?.sources??[],...images.map(i=>i.source)]
   return {...base,title:title.value.trim()||'Конспект',text,paragraphStyles,blocks,alignments:undefined,marks:undefined,sources}
 }
-const measure=(value:string)=>typeset(documentFor(value),props.hand,store.state.user.bed)
+const measure=(value:string[])=>typeset(documentFor(value),props.hand,store.state.user.bed)
 async function build(){
   if(!source.value.trim()||job)return
-  if(ready.value&&draft.value!==generated.value&&!confirm('Собрать заново? Ручные правки заменятся.'))return
+  if(ready.value&&modified.value&&!confirm('Собрать заново? Ручные правки заменятся.'))return
   const current=job=new AbortController()
   error.value='';busy.value='Выбираем ключевые предложения…'
   try{
     await new Promise(resolve=>setTimeout(resolve,20))
     current.signal.throwIfAborted()
-    const plan=planNotes(source.value,options.value)
+    const plan=planSections(sections.value,options.value)
     const result=await fitNotes(plan,target.value,s=>measure(s).count,current.signal,n=>{
       busy.value='Проверяем раскладку · проход '+n
     })
-    generated.value=result;draft.value=result;ready.value=true;step.value=2;active.value=0
+    generated.value=result;draft.value=[...result];ready.value=true;step.value=2;active.value=0
     if(modal.value)modal.value.scrollTop=0
   }catch(e){if(!current.signal.aborted)error.value=(e as Error).message}
   finally{job=undefined;busy.value=''}
@@ -112,27 +167,28 @@ let timer:ReturnType<typeof setTimeout>
 watch([draft,step],()=>{
   clearTimeout(timer)
   confirmed.value=false;preview.value=undefined
-  if(step.value!==2||!draft.value.trim())return
+  if(step.value!==2||!complete.value)return
   timer=setTimeout(()=>{
     try{
       preview.value=measure(draft.value)
       active.value=Math.min(active.value,preview.value.count-1)
     }catch{error.value='Не удалось показать результат. Сократите текст.'}
   },160)
-},{immediate:true})
+},{immediate:true,deep:true})
 onBeforeUnmount(()=>clearTimeout(timer))
 watchEffect(()=>{
   const host=page.value,pages=preview.value,i=active.value
   if(host&&pages&&i<pages.count)host.replaceChildren(makePage(pages,i,pages.paper(i),'write',store.state.user.theme,true))
 },{flush:'post'})
-const overflow=computed(()=>!!preview.value&&preview.value.count>target.value)
-async function save(){
-  if(saving.value||!preview.value||!draft.value.trim()||(overflow.value&&!confirmed.value))return
+const overflow=computed(()=>!full.value&&!!preview.value&&preview.value.count>target.value)
+const cannotSave=computed(()=>saving.value||!preview.value||!complete.value||(overflow.value&&!confirmed.value))
+async function save(destination:NotesDestination){
+  if(cannotSave.value)return
   saving.value=true;error.value=''
   try{
     const doc=documentFor(draft.value)
     doc.blocks.forEach(b=>b.id=crypto.randomUUID())
-    await props.save(doc)
+    await props.save(doc,destination)
   }catch{error.value='Не удалось сохранить конспект. Проверьте свободное место. Текст доступен для копирования.'}
   finally{saving.value=false}
 }
@@ -140,21 +196,40 @@ async function save(){
 
 <template>
   <dialog ref="modal" class="notes" aria-labelledby="notes-heading" @cancel.prevent="cancel">
-    <header><h2 id="notes-heading"><Icon name="page"/>Умный конспект</h2>
+    <header><h2 id="notes-heading"><Icon name="page"/>{{full?'Весь текст':batch.length&&step===0?'Порядок файлов':'Умный конспект'}}</h2>
       <button class="icon-button" aria-label="Закрыть конспект" :disabled="saving" @click="cancel">×</button></header>
-    <div class="steps" role="group" aria-label="Шаги конспекта">
+    <div v-if="!full" class="steps" role="group" aria-label="Шаги конспекта">
       <button v-for="(s,i) in steps" :key="i" :aria-current="step===i?'step':undefined" :class="{done:i<step}" :disabled="i>step||!!busy||saving" @click="change(i)"><b>{{i<step?'✓':i+1}}</b>{{s}}</button>
     </div>
     <div v-if="busy" class="busy" role="status"><progress/>{{busy}}<button class="quiet" @click="cancel">Остановить</button></div>
     <template v-else-if="step===0">
+      <input hidden type="file" ref="file" multiple accept=".pdf,.docx" @change="pickFile">
+      <template v-if="batch.length">
+        <p>Соберём текст из PDF и DOCX в одну работу. Для печати выберите «Собрать весь текст». Рисунки и сканы можно добавить отдельно через «PDF и Word».</p>
+        <label class="check"><input type="checkbox" v-model="separatePages" :disabled="batch.length<2">Каждый документ с новой страницы</label>
+        <ol class="batch">
+          <li v-for="(item,i) in batch" :key="i">
+            <span>{{i+1}}. {{item.name}}</span>
+            <button class="quiet" :disabled="!i" :aria-label="'Выше · '+item.name" @click="moveFile(i,-1)">↑</button>
+            <button class="quiet" :disabled="i===batch.length-1" :aria-label="'Ниже · '+item.name" @click="moveFile(i,1)">↓</button>
+            <button class="quiet" :aria-label="'Убрать · '+item.name" @click="batch.splice(i,1)">×</button>
+          </li>
+        </ol>
+        <div class="batch-actions">
+          <button class="quiet" @click="file?.click()">Добавить файлы</button>
+          <button class="quiet" :disabled="batch.length<2" @click="batch.sort((a,b)=>a.name.localeCompare(b.name,'ru',{numeric:true}))">По имени</button>
+        </div>
+      </template>
+      <template v-else>
       <div class="inputs">
-        <button class="tile" @click="file?.click()"><Icon name="pages"/><strong>PDF или Word</strong><small>Все страницы с текстом</small></button>
+        <button class="tile" @click="file?.click()"><Icon name="pages"/><strong>PDF или Word</strong><small>Один или несколько файлов</small></button>
         <button v-if="!origin.reader&&!origin.audio" class="tile" @click="emit('audio')"><Icon name="mic"/><strong>Речь в текст</strong><small>Файл или микрофон</small></button>
         <button v-if="base.text.trim()" class="tile" @click="source=base.text;name=base.title||'Текущий лист';material=undefined;pictures=[];title=''"><Icon name="pen"/><strong>С листа</strong><small>Взять весь текст</small></button>
       </div>
-      <input hidden type="file" ref="file" accept=".pdf,.docx" @change="pickFile">
+
       <label class="field">{{name||'Исходный текст'}}<textarea v-model="source" rows="8" placeholder="Вставьте лекцию или готовую расшифровку…"/></label>
-      <p>Выберите материал и задайте объём. Получится отдельная работа с вашим почерком. Обработка на устройстве. Для отсканированных страниц выберите «PDF и Word» → «Скан в текст».</p>
+      <p>Выберите материал и задайте объём. Можно вставить результат в текущую работу или создать отдельную. Обработка на устройстве. Для отсканированных страниц выберите «PDF и Word» → «Скан в текст».</p>
+      </template>
     </template>
     <div v-else-if="step===1" class="split">
       <section>
@@ -176,8 +251,11 @@ async function save(){
       <div class="split result">
         <section>
           <label class="field">Название<input v-model="title" placeholder="Конспект" maxlength="100"></label>
-          <label class="field">Текст конспекта<textarea rows="13" v-model="draft" :readonly="saving"/></label>
-          <p>Для заголовка поставьте # и пробел в начале строки. При новой сборке ручные правки заменятся.</p>
+          <label class="field" v-for="(_,i) in draft" :key="i">
+            {{draft.length>1?(i+1)+'. '+batch[i].name:full?'Текст для вставки':'Текст конспекта'}}
+            <textarea :rows="draft.length>1?5:13" v-model="draft[i]" :readonly="saving"/>
+          </label>
+          <p v-if="!full">Для заголовка поставьте # и пробел в начале строки. При новой сборке ручные правки заменятся.</p>
           <details><summary>Сверить с исходником</summary><p class="source">{{source}}</p></details>
         </section>
         <section v-if="preview">
@@ -190,7 +268,7 @@ async function save(){
           <PrintEstimate v-if="!preview.issues.length&&!preview.absent.length" :pages="preview" :index="active"/>
           <p v-else role="alert">Проверьте начертания и вставки до печати. {{preview.absent.join(' ')}} {{preview.issues.join(' ')}}</p>
         </section>
-        <p v-else>{{draft.trim()?'Пересчитываем страницы…':'Добавьте текст.'}}</p>
+        <p v-else>{{complete?'Пересчитываем страницы…':'Добавьте текст в каждый документ.'}}</p>
       </div>
       <label v-if="overflow" class="check caution"><input type="checkbox" v-model="confirmed">Получилось {{preview?.count}} стр. при лимите {{target}}. Сохранить с превышением</label>
     </template>
@@ -200,14 +278,25 @@ async function save(){
       <label class="check"><input type="checkbox" v-model="wrap">Разместить рядом с текстом</label>
     </section>
     <p v-if="step===1&&material?.extra">Ещё {{material.extra}} изображений можно выбрать вручную в «PDF и Word».</p>
+    <p v-if="step===2&&material?.skipped.length" role="alert">Нет текста на страницах {{material.skipped.join(', ')}}. Они пропущены.</p>
     <p v-if="notice">{{notice}}</p>
     <p v-if="error" role="alert">{{error}}</p>
     <footer v-if="!busy">
-      <button v-if="step" class="quiet" :disabled="saving" @click="change(step-1)">Назад</button>
-      <button v-if="step===0" class="primary" :disabled="!source.trim()" @click="change(1)">Настроить конспект</button>
+      <button v-if="step" class="quiet" :disabled="saving" @click="direct?cancel():change(full&&batch.length?0:step-1)">Назад</button>
+      <template v-if="step===0&&batch.length">
+        <button class="quiet" @click="collectBatch(false)">Сделать конспект</button>
+        <button class="primary" @click="collectBatch(true)">Собрать весь текст</button>
+      </template>
+      <button v-if="step===0&&!batch.length" class="primary" :disabled="!source.trim()" @click="change(1)">Настроить конспект</button>
+      <button v-if="step===1&&!ready" class="quiet" :disabled="!source.trim()" @click="reviewFull">Весь текст без сокращений</button>
       <button v-if="step===1&&ready" class="quiet" @click="change(2)">К правкам</button>
       <button v-if="step===1" class="primary" :disabled="!source.trim()||limit!==target" @click="build">{{ready?'Собрать заново':'Собрать конспект'}}</button>
-      <button v-if="step===2" class="primary" :disabled="saving||!preview||!draft.trim()||(overflow&&!confirmed)" @click="save">{{saving?'Сохраняем…':'Создать отдельный документ'}}</button>
+      <template v-if="step===2">
+        <p class="destination">{{atCaret?'Вставим текст у курсора или после выделения.':'Добавим текст в конец текущего документа.'}} На листе показан только новый материал. Для печати откроем мастер с отдельным документом.</p>
+        <button class="quiet" :disabled="cannotSave" @click="save('new')">Создать отдельный документ</button>
+        <button class="quiet" :disabled="cannotSave||!canPrint||!!preview?.issues.length||!!preview?.absent.length" @click="save('print')">Создать и перейти к печати</button>
+        <button class="primary" :disabled="cannotSave" @click="save('insert')">Вставить в текущий документ</button>
+      </template>
     </footer>
   </dialog>
 </template>
@@ -231,6 +320,12 @@ label.field{display:grid;gap:6px;margin:0}
 .notes input:not([type=checkbox]),textarea,select{padding:9px 12px;width:100%;font-weight:400;font-size:.92rem}
 textarea{resize:vertical}
 .inputs{align-items:stretch}
+.batch{padding:0;margin:0;display:grid;gap:6px}
+.batch li,.batch-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.batch li{border-bottom:1px solid var(--line);padding:6px 0}
+.batch span{flex:1;min-width:70px;overflow-wrap:anywhere}
+.batch button{padding:7px 11px}
+.destination{width:100%}
 .tile{align-content:start;flex:1;padding:18px 8px;border:1px solid var(--line);border-radius:12px;display:grid;justify-items:center;gap:4px}
 .tile:hover{background:var(--tint)}
 .tile .icon{width:24px;height:24px;color:var(--accent);margin-bottom:5px}

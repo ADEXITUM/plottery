@@ -26,7 +26,7 @@ func (d *Service) connectWithLimits(name string, limits cornerProfile) error {
 		if err != nil {
 			return "", err
 		}
-		s, err := bindSheet(ctx, port)
+		s, err := identifySheet(ctx, port, name == "Web Serial")
 		if err != nil {
 			port.Close()
 			return "", err
@@ -35,10 +35,19 @@ func (d *Service) connectWithLimits(name string, limits cornerProfile) error {
 		s.corners = cornerProfile{sheet.Bed.TipRight - sheet.Bed.TipLeft, sheet.Bed.TipBottom - sheet.Bed.TipTop}
 		if name != simulatorName {
 			if limits.valid() {
+				if !s.candidate {
+					// The measured stop is above the conservative ink limit.
+					// Reserve that extra travel even for a custom short bed.
+					limits.Height -= max(0, sheet.Bed.MarkTravelDown-(sheet.PagePark.Y-sheet.Bed.TipTop))
+					if !limits.valid() || !limits.inside(sheet.PagePark) {
+						d.release()
+						return "", errors.New("ход каретки недостаточен для метки возврата")
+					}
+				}
 				s.corners = limits
 				s.contacts = make(map[string]float64)
 			}
-			return "BtWriter отвечает. Подтвердите положение ручки.", nil
+			return "Плоттер отвечает. Подтвердите положение ручки.", nil
 		}
 		// The simulated machine has a defined absolute frame, independent of its starting position.
 		d.liftReady = true

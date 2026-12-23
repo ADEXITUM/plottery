@@ -71,7 +71,7 @@ async function sheet(page:PDFPageProxy):Promise<Sheet>{
     const row=words(measure,item.str,box)
     if(!row.length)continue
     const first=row[0],last=row.at(-1)!
-    runs.push({...box,x:first.x,w:last.x+last.w-first.x,text:item.str.trim(),kind:'text',rows:[row]})
+    runs.push({...box,x:first.x,w:last.x+last.w-first.x,text:row.map(word=>word.text).join(' '),kind:'text',rows:[row]})
   }
   const text=paragraphs(runs)
   const images=await illustrations(page,transform)

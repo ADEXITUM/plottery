@@ -2,7 +2,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import {cpSync,createReadStream} from 'node:fs'
 import {resolve} from 'node:path'
-import {lectureAPI} from './server/lecture.mjs'
+import {lectureAPI} from './scripts/lecture.mjs'
 import {lecturePrompt} from './src/editor/lecture-format'
 
 const edition=process.env.PLOTTERY_EDITION
@@ -44,5 +44,5 @@ export default defineConfig({
       if(studio)cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts',resolve(options.dir!,'excalidraw/fonts'),{recursive:true})
     },
   }],
-  base: './',
+  base: edition==='demo'?'/':'./',
 })

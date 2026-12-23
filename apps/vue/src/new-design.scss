@@ -1,3 +1,5 @@
+@use '@fontsource-variable/manrope/index.css';
+
 @media(max-width:900px) {
   .user-tools .user-button {width:34px;height:34px;padding:0}
   .user-tools .user-button span,.guide-trigger span {display:none}
@@ -13,22 +15,41 @@
 }
 
 :root {
-  font-family:"Segoe UI Variable", "Segoe UI", sans-serif;
+  font-family:"Manrope Variable", "Segoe UI Variable", "Segoe UI", sans-serif;
+  font-weight:500;
+  --start:#5ce8ca;--end:#92b6ff;--aqua:#67ecd2;
   --bg:#f3f5fa; --surface:#fff; --tint:#e9efff; --text:#17223c; --muted:#596780; --line:#d9dfeb;
   --accent:#214fc8; --board:#e6ebf4; --dot:#b5c1d6; --btn:#275aed; --btn-text:#fff;
   --shadow:0 2px 5px #0c1b3c08,0 8px 22px #0c1b3c05;
   &[data-theme=tide] {
-    --bg:#101625; --surface:#192239; --tint:#283d69; --text:#eff4ff; --muted:#b0bfd9; --line:#354561;
-    --accent:#9ebfff; --board:#141d31; --dot:#334668; --btn:#96baff; --btn-text:#0d1c38;
+    --bg:#0c1220; --surface:#151f31; --tint:#1b3444; --text:#f1f5ff; --muted:#a8b8d1; --line:#2a3951;
+    --accent:#78e8d3; --board:#0e1829; --dot:#2d405b; --btn:#69ecd2; --btn-text:#0a2030;
+    --shadow:0 5px 18px #0308141a;
+    .topbar{background:#0e1626;border-color:#263249;--surface:#1a283d;--line:#30405b;--tint:#1c3046;--muted:#bccce2}
+    .hand-example{border:0}
+    .sheet-frame{box-shadow:0 15px 28px #03080f55}
+    .primary{font-weight:750;box-shadow:0 3px 16px #45e6cc10}
+    .primary:hover:enabled{background:#94f5de;filter:none}
+    .quiet:hover:enabled,.icon-button:hover,.user-button:hover{background:var(--tint);filter:none}
+    .editor-tabs button[aria-pressed=true]{color:var(--accent)}
+    .board{background-color:var(--board)}
+    .link-btn{font-weight:650}
+    input{accent-color:var(--btn)}
+    dialog{box-shadow:0 25px 90px #0007}
+    dialog::backdrop{background:#030911a6;backdrop-filter:blur(5px)}
+    scrollbar-color:#354965 transparent;
   }
+  button,a{transition:background-color .17s,border-color .17s,color .17s,box-shadow .17s,transform .17s}
+  .primary:enabled:active,.quiet:enabled:active{transform:translateY(1px)}
+  dialog[open]{animation:open-window .22s ease-out}
   .topbar {
     background:#13213f;color:#fff;border-color:#273452;
     --start:#67ecce;--end:#93b8ff;--surface:#203253;--line:#3b4e72;--muted:#d1dcf3;--text:#fff;--tint:#24385e;--accent:#66eed5;
     .user-button {border-radius:9px}
   }
-  .brand {letter-spacing:-.04em}
+  .brand {letter-spacing:-.045em;font-weight:800}
   .work-heading h1 {letter-spacing:-.035em}
-  .quiet,.primary,.small-action,.ink-bar button {border-radius:8px}
+  .quiet,.primary,.small-action,.ink-bar button {border-radius:10px}
   .document-actions .quiet {padding-block:11px}
   .print-trigger {box-shadow:0 3px 7px #193a8a26}
   .panel,.preview {box-shadow:var(--shadow);border-radius:14px}
@@ -42,8 +63,8 @@
   .sheet-frame {box-shadow:0 1px 3px #12224921,0 8px 20px #12224917}
   .editor-tabs {
     border:0;padding:0;gap:0;border-radius:0;background:var(--surface);
-    button {border-radius:0;border-bottom:2px solid var(--line);padding:7px 2px}
-    button[aria-pressed=true] {background:var(--tint);border-color:var(--accent);box-shadow:none}
+    button {border-radius:9px;border:1px solid transparent;padding:9px 2px}
+    button[aria-pressed=true] {background:var(--tint);color:var(--accent);box-shadow:none}
   }
   .editor-panel {padding:16px}
   .editor-panel.collapsed {padding:0}
@@ -80,4 +101,8 @@
     .editor-tabs button {flex-direction:column}
     .editor-tabs .icon {width:20px;height:20px}
   }
+}
+@keyframes open-window{from{opacity:0}to{opacity:1}}
+@media(prefers-reduced-motion:reduce){
+  :root :is(button,a,dialog[open]){transition:none;animation:none}
 }

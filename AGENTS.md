@@ -16,7 +16,7 @@
 
 | Запрос | Ищи в коде | Сначала прочитай |
 | --- | --- | --- |
-| Локальный пилот, email, тарифы, панель, автономный повтор | `pilot/` → `admin/Admin.vue` → `apps/vue/server/pilot.mjs` → `server/access/` | [Пилот](docs/technical/pilot.md) и [Учёт](docs/technical/access.md) |
+| Локальный пилот, email, тарифы, панель, автономный повтор | `pilot/` → `admin/Admin.vue` → `deploy/web.mjs` → `apps/server/internal/httpapi/` → `service/` → `store/` | [Пилот](docs/technical/pilot.md) и [Учёт](docs/technical/access.md) |
 | Первый вход, профиль, документ исчез, импорт | `App.vue` → `data/store.ts` → `repository.ts` или `document-file.ts` | [Данные](docs/technical/data.md) |
 | Курсор, перенос, вставки, отмена | `editor/SheetWriting.vue` → `data/paragraphs.ts` → `rendering/document-layout.ts`, `editor/document-history.ts` → `editor/history.ts` | [Раскладка](docs/technical/rendering.md) |
 | Почерк, начертания, мастерская | `handwriting/HandDropdown.vue`, `handwriting/engine.ts`, `runtime/pen.js`, `ProfilePanel.vue`, `workshop.ts` | [Редактор](docs/flows/editor.md) |
@@ -45,7 +45,7 @@
 - Обычный запуск печатает одну страницу. «Печатать разворот» отдельно подтверждает пару lower → upper на неподвижной тетради. Проверка обеих сторон до движения, переход только после парковки левой внутри одного запуска Go. При ошибке или остановке продолжение запрещено. Подтверждение укладки, проверка старта и запуск различаются. Прогресс `sent === strokes` ещё допускает движение. Успех требует подтверждённой парковки. При `paused` запуск остаётся активным. После парковки `reminder` напоминает о готовности страницы или всей пары. `turnPage` просит перелистнуть после правой при наличии следующей страницы. Одиночная печать сохраняет номер и сторону, `page.single` в задании и `singlePage` в статусе исключают переход дальше.
 - Для сопоставления статуса и архива используется SHA-256 точных байтов задания. Сверяй `run`, `phase`, `busy` и `jobDigest`.
 - Загруженные через `import.meta.glob` скрипты, `go:embed`, файлы с тегами сборки и суффиксами ОС, данные CLI и исследовательские импорты проверяй до удаления. Не редактируй сгенерированные `dist/`, `build/` вручную.
-- Для проверки кода используй временный профиль, SIM или файлы без порта. `scripts/plottery-sheet.cmd` по умолчанию открывает COM3. Физические пробы выполняются по отдельному запросу с оператором. Не удаляй пользовательские работы, калибровки и личные файлы из `local/`.
+- Для проверки кода используй временный профиль, SIM или файлы без порта. `scripts/plottery-sheet.cmd` по умолчанию открывает COM3. Для согласованных проб на устройстве используй указанное в задаче положение каретки и состояние пера. Не запрашивай повторное подтверждение уже разрешённой пробы. Не удаляй пользовательские работы, калибровки и личные файлы из `local/`.
 
 ## Проверки из корня
 
@@ -57,6 +57,8 @@ npm --prefix apps/vue run build:pilot
 npm --prefix apps/vue run test:pilot
 go -C apps/go test ./...
 go -C apps/go vet ./...
+go -C apps/server test ./...
+go -C apps/server vet ./...
 node scripts/check-docs.mjs
 ```
 

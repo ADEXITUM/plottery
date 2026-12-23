@@ -7,7 +7,7 @@ export interface Material {
 }
 
 export async function readWhole(reader:Reader,file:string,fileId:string|undefined,signal:AbortSignal,
-  progress:(page:number,total:number)=>void,selected:Fragment[]=[]):Promise<Material>{
+  progress:(page:number,total:number)=>void,selected:Fragment[]=[],textOnly=false):Promise<Material>{
   const sources:SourceFragment[]=[],skipped:number[]=[]
   const images=selected.filter(s=>s.drawing)
   const manual=images.length>0
@@ -22,7 +22,7 @@ export async function readWhole(reader:Reader,file:string,fileId:string|undefine
     const text=sheet.regions.map(r=>r.text?.trim()).filter(Boolean).join('\n')
     if(text)sources.push({file,fileId,page,text})
     else skipped.push(page)
-    if(manual)continue
+    if(manual||textOnly)continue
     const eligible=(r:Region)=>r.kind==='image'&&r.w*r.h>sheet.width*sheet.height*.012&&r.w*r.h<sheet.width*sheet.height*.8
     const regions=sheet.regions.filter(eligible)
     if(!regions.length)continue

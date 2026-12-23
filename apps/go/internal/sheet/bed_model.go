@@ -14,6 +14,7 @@ var bedModelJSON []byte
 type bedGeometry struct {
 	GridWidth, GridHeight, GridPitch     int
 	TipLeft, TipTop, TipRight, TipBottom float64
+	MarkTravelDown                       float64 // measured inward leg, independent of the conservative ink boundary
 }
 
 var Bed = func() bedGeometry {

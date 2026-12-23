@@ -152,7 +152,13 @@ function changeQuery(){
 }
 function selectFile(){
   const input=fileInput.value!
-  void load(input.files?.[0]);input.value=''
+  selectFiles(input.files);input.value=''
+}
+function selectFiles(list?:FileList|null){
+  if(!list?.length)return
+  if(list.length===1){void load(list[0]);return}
+  reset()
+  emit('notes',{name:'',files:Array.from(list)})
 }
 async function show(i:number,hit?:Region,source?:SourceFragment){
   const doc=reader.value
@@ -346,10 +352,10 @@ defineExpose({open,close})
         <button class="dismiss" aria-label="Закрыть импорт" @click="close">×</button>
       </header>
       <p v-if="notice" class="error" role="status">{{notice}}</p>
-      <input ref="fileInput" hidden type="file" accept=".pdf,.docx" @change="selectFile">
+      <input ref="fileInput" hidden type="file" multiple accept=".pdf,.docx" @change="selectFile">
       <section v-if="!reader" class="start">
-        <button class="drop" @click="fileInput?.click()" @dragover.prevent @drop.prevent="load($event.dataTransfer?.files[0])">
-          <strong>Выберите PDF или DOCX</strong><span>или перетащите файл сюда</span>
+        <button class="drop" @click="fileInput?.click()" @dragover.prevent @drop.prevent="selectFiles($event.dataTransfer?.files)">
+          <strong>Выберите PDF или DOCX</strong><span>Можно выбрать или перетащить несколько файлов и задать порядок</span>
         </button>
         <div v-if="files.length" class="shelf">
           <h3>Мои файлы</h3>
@@ -497,6 +503,7 @@ defineExpose({open,close})
       <p class="error" role="alert" v-if="error">{{error}}</p>
       <footer v-if="reader">
         <button class="quiet" @click="reset">Мои файлы</button>
+        <button class="quiet" :disabled="!!target||progress!==undefined" @click="emit('notes',{reader,name:file,fileId,full:true})">Весь текст без сокращений</button>
         <button class="quiet whole" :disabled="!!target||progress!==undefined" title="Текст всех страниц и выбранные рисунки" @click="emit('notes',{reader,name:file,fileId,queue})">Конспект по всему файлу</button>
         <button class="primary" :disabled="!queue.length||!!target||progress!==undefined" @click="apply">Вставить в тетрадь</button>
       </footer>
@@ -509,6 +516,7 @@ defineExpose({open,close})
 .loaded[open]{display:flex;flex-direction:column;width:min(1360px,96vw);height:94dvh}
 header,footer,.tools,.row,.modes,form{display:flex;align-items:center;gap:6px}
 header,footer,.tools{justify-content:space-between;padding:14px 20px}
+footer{flex-wrap:wrap}
 header div{min-width:0}
 h2{font-size:1.2rem;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 small,.start p,.queue p,summary{color:var(--muted);font-size:.85rem}

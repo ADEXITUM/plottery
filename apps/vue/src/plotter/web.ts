@@ -1,5 +1,7 @@
 import {openSerial,writeSerial,readPort,closeSerial} from './serial.js'
 import Engine from './engine.worker.js?worker'
+import {serial,usbSupported} from './usb-support'
+export {usbSupported}
 import type {PlotterCommands,PlotterStatus} from './protocol'
 
 interface SerialSession {
@@ -10,11 +12,6 @@ interface SerialSession {
   moving:boolean
   lastActivity:number
   opening?:Promise<void>
-}
-type SerialNavigator=Navigator & {serial?:{requestPort():Promise<unknown>}}
-const serial=()=> (navigator as SerialNavigator).serial
-export function usbSupported(){
-  return !!(window.isSecureContext&&serial()?.requestPort&&navigator.locks)
 }
 async function claimPort(){
   if(!usbSupported())throw Error('Нужен Chrome или Edge на компьютере и защищённое соединение.')
@@ -58,9 +55,11 @@ function bell(){
   tone.stop(audio.currentTime+.5)
 }
 
-export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void,interrupted=usbMarker):PlotterCommands & {disposeSimulator():void}{
+export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:string)=>void,interrupted=usbMarker):PlotterCommands & {disposeSimulator():void;disconnectForUpdate():Promise<void>}{
   let worker:Worker|undefined,last:PlotterStatus|undefined,offset=0,id=0
   let usb:SerialSession|undefined,connecting=false
+  let released=Promise.resolve(true)
+  let onClosed:(()=>void)|undefined
   function beforeUnload(e:BeforeUnloadEvent){
     if(usb?.moving){e.preventDefault();e.returnValue=true}
   }
@@ -76,20 +75,22 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
       const session=usb
       usb=undefined
       session.closed=true
-      void closeSerial(session).then(closed=>{
+      released=closeSerial(session).then(closed=>{
         if(closed)session.release()
         else problem('Закрытие USB не подтверждено. Проверьте плоттер и закройте вкладку.')
+        return closed
       })
     }
     worker?.terminate()
     worker=undefined
     for(const request of requests.values())request.reject(Error(reason))
     requests.clear()
+    onClosed?.()
   }
   function fail(message:string){
     close(message)
     if(last){
-      last={...last,phase:'error',message,busy:false,port:'',bound:false,checked:false,liftReady:false,reminder:false,paused:false}
+      last={...last,phase:'error',message,busy:false,port:'',bound:false,checked:false,liftReady:false,candidate:false,circleReady:false,circleDone:false,reminder:false,paused:false}
       publish(last)
     }
     problem(message)
@@ -137,7 +138,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
           const status:PlotterStatus=JSON.parse(m.state)
           status.run+=offset
           if(usb){
-            const moving=status.busy&&['lift','park','preview','print','contact','stopping'].includes(status.phase)
+            const moving=status.busy&&['lift','circle','align','park','preview','print','mount','detach','hover','contact','stopping'].includes(status.phase)
             if(usb.moving!==moving)markMotion(moving,interrupted)
             usb.moving=moving
           }
@@ -171,7 +172,7 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
   function call<T>(method:'Connect'|Exclude<keyof PlotterCommands,'connectUSB'|'connectSimulator'|'Status'>,...args:unknown[]){
     return new Promise<T>((resolve,reject)=>{
       if(!worker)return reject(Error('Подключите плоттер'))
-      if(usb&&['ProbePenLift','Park','ProbePaperContact','CheckStart','PrintPageAtSpeed','PrintSpread'].includes(method)){
+      if(usb&&((method==='Manual'&&args[0]==='{"action":"circle"}')||['ProbePenLift','ApproachMark','Park','FitPen','PreparePaperContact','ProbePaperContact','CheckStart','PrintPageAtSpeed','PrintSpread'].includes(method))){
         usb.moving=true
         usb.lastActivity=Date.now()
         markMotion(true,interrupted)
@@ -181,11 +182,30 @@ export function webPlotter(publish:(s:PlotterStatus)=>void,problem:(message:stri
     })
   }
   return {
+    async disconnectForUpdate(){
+      if(connecting||requests.size||last?.busy||usb?.moving)throw Error('Дождитесь завершения операции плоттера.')
+      if(last?.port){
+        // Manual can acknowledge before the final status releases the Worker.
+        const closed=new Promise<void>(resolve=>{onClosed=resolve})
+        let timer:ReturnType<typeof setTimeout>|undefined
+        try{
+          await Promise.race([
+            Promise.all([call('Manual','{"action":"close"}'),closed]),
+            new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(Error('Плоттер не ответил. Проверьте подключение в мастере печати.')),5000)}),
+          ])
+        }finally{clearTimeout(timer);onClosed=undefined}
+        if(worker||last?.port||last?.phase==='error')throw Error('Не удалось отключить плоттер. Проверьте подключение в мастере печати.')
+      }
+      if(!await released)throw Error('Закрытие USB не подтверждено. Проверьте плоттер и закройте вкладку.')
+    },
     disposeSimulator(){if(worker&&!usb)close('Симулятор закрыт')},
     Status:async()=>{if(!last)throw Error('Нет статуса плоттера');return last},
     connectSimulator:()=>connect('SIM'),connectUSB:(w,h)=>connect('Web Serial',w,h),Manual:r=>call('Manual',r),Park:(edge,depth)=>call('Park',edge,depth),
     ProbePenLift:n=>call('ProbePenLift',n),SavePenLift:n=>call('SavePenLift',n),
     PaperContact:(port,face)=>call('PaperContact',port,face),
+    ApproachMark:(edge,depth)=>call('ApproachMark',edge,depth),
+    FitPen:(raw,step)=>call('FitPen',raw,step),
+    PreparePaperContact:raw=>call('PreparePaperContact',raw),
     ProbePaperContact:(raw,n)=>call('ProbePaperContact',raw,n),
     SavePaperContact:(port,face,n)=>call('SavePaperContact',port,face,n),
     CheckStart:job=>call('CheckStart',job),

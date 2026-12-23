@@ -7,6 +7,10 @@ if /i "%~1"=="test-go" (
   go -C ..\go test ./...
   if errorlevel 1 exit /b 1
   go -C ..\go vet ./...
+  if errorlevel 1 exit /b 1
+  go -C ..\server test ./...
+  if errorlevel 1 exit /b 1
+  go -C ..\server vet ./...
   exit /b
 )
 where npm.cmd >nul 2>nul
@@ -41,7 +45,7 @@ if /i "%~1"=="web" (
   exit /b
 )
 if "%~1"=="" (
-  call npm run dev
+  call npm start
 ) else (
   call npm run "%~1"
 )

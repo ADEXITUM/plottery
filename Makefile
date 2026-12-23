@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install dev preview check test test-web test-go build build-web run
+.PHONY: help install dev preview check test test-web test-go build build-web run run-studio
 
 ifeq ($(OS),Windows_NT)
 SHELL := cmd.exe
@@ -11,7 +11,7 @@ endif
 
 
 help:
-	@echo make install dev check test build run
+	@echo make install dev check test build run run-studio
 
 install:
 ifeq ($(OS),Windows_NT)
@@ -33,13 +33,18 @@ ifeq ($(OS),Windows_NT)
 else
 	go -C apps/go test ./...
 	go -C apps/go vet ./...
+	go -C apps/server test ./...
+	go -C apps/server vet ./...
 endif
 
 build: build-web
 build-web:
 	$(WEB) build
 
-run: build
+run:
+	$(WEB) start
+
+run-studio: build
 ifeq ($(OS),Windows_NT)
 	$(WEB) web
 else

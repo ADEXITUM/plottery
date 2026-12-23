@@ -81,8 +81,36 @@ export function parseNotes(draft:string){
   return {text,paragraphStyles}
 }
 
-export async function fitNotes(plan:ReturnType<typeof planNotes>,limit:number,
-  measure:(draft:string)=>number,signal:AbortSignal,progress:(i:number)=>void){
+// Keep at least one selection per file even when the page target is too small.
+export function planSections(texts:string[],options:Options){
+  const plans=texts.map(text=>planNotes(text,options))
+  const count=plans.reduce((sum,p)=>sum+p.count,0)
+  function compose(take:number){
+    let remaining=take,available=count
+    return plans.map(plan=>{
+      const share=available?Math.round(remaining*plan.count/available):0
+      remaining-=share
+      available-=plan.count
+      return plan.compose(Math.max(plan.required?0:1,share))
+    })
+  }
+  return {compose,count,required:plans.some(p=>p.required)?1:0}
+}
+
+export function joinSections(parts:string[],full:boolean){
+  if(full&&parts.length===1)return {text:parts[0].trim(),paragraphStyles:undefined}
+  const paragraphStyles:ParagraphStyle[]=[]
+  const text=parts.map(part=>{
+    const section=full?{text:part.trim(),paragraphStyles:part.trim().split('\n').map(():ParagraphStyle=>({}))}:parseNotes(part)
+    if(parts.length>1)section.paragraphStyles[0].pageBreakBefore=true
+    for(const style of section.paragraphStyles)paragraphStyles.push(style)
+    return section.text
+  }).join('\n')
+  return {text,paragraphStyles}
+}
+
+export async function fitNotes<T>(plan:{count:number;required:number;compose:(take:number)=>T},limit:number,
+  measure:(draft:T)=>number,signal:AbortSignal,progress:(i:number)=>void){
   let low=plan.required?0:Math.min(1,plan.count),high=plan.count,best=plan.compose(low)
   // The first probe is bounded by the target size, so a book needn't be laid out in full.
   let n=Math.min(high,Math.max(low,limit*22)),i=0

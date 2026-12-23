@@ -2,11 +2,11 @@
 import {computed,onMounted,ref} from 'vue'
 import type {BedPlacement,LetterDocument} from '../data/model'
 import {type PageSide,pageGrid,redMargin,rulingStep} from '../data/notebook-paper'
-import {bed,type Rect} from './bed'
+import {bed,upperRightPark,type Rect} from './bed'
 import {housingBottomY} from './notebook-layout'
 
 const props=defineProps<{
-  page:LetterDocument;placement:BedPlacement;active:Rect;other?:Rect;side?:PageSide
+  sample?:boolean;page:LetterDocument;placement:BedPlacement;active:Rect;other?:Rect;side?:PageSide
   heading:string;steps:string[]
 }>()
 const emit=defineEmits<{close:[]}>()
@@ -14,8 +14,8 @@ const dialog=ref<HTMLDialogElement>(),replay=ref(0)
 onMounted(()=>dialog.value?.showModal())
 const cols=bed.w/bed.grid,rows=bed.h/bed.grid
 const turn=computed(()=>!props.placement.rotated?0:props.placement.turn==='left'?-90:90)
-const title=computed(()=>props.side?'Как уложить тетрадь':'Как уложить лист '+props.page.format.toUpperCase())
-const label=computed(()=>props.side?(props.side==='left'?'Левая':'Правая')+' страница':props.page.format.toUpperCase())
+const title=computed(()=>props.side?'Как уложить тетрадь':props.sample?'Как уложить лист':'Как уложить лист '+props.page.format.toUpperCase())
+const label=computed(()=>props.side?(props.side==='left'?'Левая':'Правая')+' страница':props.sample?'Лист':props.page.format.toUpperCase())
 const upright=computed(()=>props.page.notebookLayout==='upright')
 const pages=computed(()=>{
   const result=[{rect:props.active,side:props.side,active:true}]
@@ -35,7 +35,7 @@ const area=computed(()=>{
 })
 const pitch=computed(()=>rulingStep(props.page))
 const cell=computed(()=>pageGrid(props.page)?.width??pitch.value)
-const sideName=(side?:PageSide)=>side==='left'?'Левая':side==='right'?'Правая':props.page.format.toUpperCase()
+const sideName=(side?:PageSide)=>side==='left'?'Левая':side==='right'?'Правая':props.sample?'Лист':props.page.format.toUpperCase()
 function margin(side:PageSide,r:Rect){
   const width=redMargin(props.page,side)
   if(!width)return
@@ -81,8 +81,7 @@ function margin(side:PageSide,r:Rect){
           <rect x="-20" y="-21" width="6" :height="bed.h+26" rx="3" fill="#96acb7"/>
           <rect x="-27" y="-26" width="22" height="29" rx="3" fill="#293f51"/>
           <rect x="-14" y="-23" :width="bed.w+34" height="16" rx="2" fill="url(#frame-metal)" stroke="#485e6d"/>
-          <rect :x="bed.w-25" y="-28" width="29" height="26" rx="4" fill="#42596c"/>
-          <rect :x="bed.w-15" y="-34" width="8" height="27" rx="2" fill="#1f3040"/>
+          <rect x="-14" :y="bed.h+10" :width="bed.w+34" height="12" rx="2" fill="url(#frame-metal)" stroke="#485e6d"/>
           <circle cx="-16" cy="-13" r="3.5" fill="#95efcd"/>
         </svg>
         <svg class="paper" :style="{transformOrigin:area.origin,'--turn':-turn+'deg'}" :viewBox="area.view" aria-hidden="true">
@@ -111,9 +110,25 @@ function margin(side:PageSide,r:Rect){
             <text fill="#126e63" y="11" text-anchor="middle" font-size="9" font-weight="700">ВЕРХ</text>
           </g>
         </svg>
+        <svg class="gantry" :viewBox="area.view" aria-hidden="true">
+          <g :transform="'translate('+upperRightPark.x+' 0)'">
+            <g class="frame">
+              <rect data-guide-rail x="-21" y="-19" width="14" :height="bed.h+38" rx="3" fill="#344859"/>
+              <path :d="'M-17 -15V'+(bed.h+15)+'M-11 -15V'+(bed.h+15)" stroke="#aabecb" stroke-width="2"/>
+              <rect v-for="y in [-24,bed.h+9]" :key="y" x="-26" :y="y" width="24" height="14" rx="3" fill="#243644"/>
+              <g :transform="'translate(0 '+upperRightPark.y+')'">
+                <rect x="-25" y="-10" width="29" height="20" rx="4" fill="#42596c" stroke="#243644"/>
+                <circle r="6" fill="#d9e5eb" stroke="#203547" stroke-width="2"/>
+                <circle r="2" fill="#203547"/>
+              </g>
+            </g>
+          </g>
+          <path d="M48 -31H162m-6 -5 6 5-6 5M54 -36l-6 5 6 5" stroke="#29495d" stroke-width="2" fill="none"/>
+        </svg>
       </div>
     </div>
     <div class="legend"><span>{{label}} · на сетке</span><span>Сетка {{cols}} × {{rows}} см</span></div>
+    <p class="axis">Рама движется влево и вправо по оси X. Держатель ручки ходит вдоль рамы.</p>
     <h3>{{heading}}</h3>
     <ol><li v-for="step in steps" :key="step">{{step}}</li></ol>
     <footer>
@@ -131,7 +146,13 @@ h2{font-size:1.12rem}
 .scene{position:relative;display:grid;place-items:center;margin-top:10px;background:radial-gradient(ellipse at center,#fafcfe,#dae4ed);height:clamp(215px,45dvh,417px);border-radius:12px;overflow:hidden;perspective:1100px;container-type:size}
 .camera{position:relative;width:min(100cqw,calc(100cqh * var(--ratio)));transform-style:preserve-3d;transform:rotateX(13deg);animation:angle 5s ease both}
 .camera svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+:global([data-theme=tide] .placement-guide .scene){background:radial-gradient(ellipse at center,#274762,#0c182b)}
+:global([data-theme=tide] .placement-guide .legend span:first-child::before){background:var(--accent)}
 .machine{filter:drop-shadow(3px 6px 5px #22344444)}
+.gantry{transform:translateZ(9px);pointer-events:none;filter:drop-shadow(2px 3px 2px #12325240)}
+.frame{animation:travel 2.6s ease-in-out 4.3s}
+@keyframes travel{50%{transform:translateX(-158px)}}
+.axis{font-size:.85rem;margin:6px 0}
 .paper{animation:place 5s ease both;transform:translateZ(3px);filter:drop-shadow(1px 2px 1px #12325240)}
 .legend{margin-top:6px;font-size:.79rem;color:var(--muted);flex-wrap:wrap}
 .legend span:first-child{display:flex;align-items:center;gap:6px}
@@ -157,6 +178,6 @@ footer button{font-size:.86rem}
   65%{transform:translate3d(0,2%,45px) rotateX(-7deg) rotateZ(0deg);filter:drop-shadow(4px 9px 6px #22344d50)}
   85%,100%{opacity:1;transform:translate3d(0,0,3px) rotateX(0deg) rotateZ(0deg);filter:drop-shadow(1px 2px 1px #12325240)}
 }
-@media(prefers-reduced-motion:reduce){.camera,.paper,.page-badge{animation:none}}
+@media(prefers-reduced-motion:reduce){.camera,.paper,.page-badge,.frame{animation:none}}
 @media(max-width:460px){.paper{--lift-scale:.83}.placement-guide{padding:12px}.legend{font-size:.74rem}footer button{font-size:.8rem;padding:6px 9px}}
 </style>

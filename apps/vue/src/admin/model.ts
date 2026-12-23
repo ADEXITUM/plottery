@@ -51,9 +51,16 @@ export interface Event {
   reason:string|null
 }
 
-export type Period=Record<'visit'|'style'|'usb'|'printed'|'plans'|'ordered'|'paid'|'renewed'|'converted'|'cancelled'|'usbError'|'studioUsbError'|'appError'|'gross'|'refunded',number>
+export type Period=Record<'visit'|'studio'|'style'|'photo'|'usb'|'start'|'printed'|'satisfied'|'retry'|'plans'|'ordered'|'paid'|'renewed'|'converted'|'cancelled'|'usbError'|'studioUsbError'|'appError'|'gross'|'refunded',number>
+export interface Daily {at:number;studio:number;printed:number;paid:number}
 export interface Overview {
-  insights:{service:{last_backup_day_seconds:number;free_disk_ratio:number;open_incidents:number;telegram:boolean}|null;today:Period;month:Period;health:Record<'delivery'|'internal'|'invalidCodes'|'waiting'|'missing'|'usbErrors',number>}
+  support:{id:number;email:string;model:string;message:string;createdAt:number}[]
+  partners:{email:string;model:string;quantity:number;language:string;createdAt:number}[]
+  insights:{
+    service:{last_backup_day_seconds:number;free_disk_ratio:number;open_incidents:number;incidents:string[];telegram:boolean}|null
+    today:Period;month:Period;daily:Daily[]
+    health:Record<'delivery'|'internal'|'invalidCodes'|'waiting'|'missing'|'usbErrors',number>
+  }
   summary:Record<'accounts'|'active'|'pending'|'paid'|'refunded'|'net'|'redeemed'|'available'|'errors',number>
   accounts:Account[]
   orders:Order[]
@@ -71,7 +78,7 @@ export type Change =
 export const orderStatus = {pending:'Ждёт сверки',paid:'Подтверждён',refunded:'Возврат',cancelled:'Отменён'}
 export const codeStatus = {available:'Свободен',redeemed:'Активирован',revoked:'Отозван'}
 export const actions:Record<string,string> = {
-  observe:'Измерение этапа',request:'Запрос кода входа',verify:'Вход по почте',logout:'Выход',orders:'Создание заказа',
+  support:'Запрос поддержки',partner:'Заявка продавца',observe:'Измерение этапа',request:'Запрос кода входа',verify:'Вход по почте',logout:'Выход',orders:'Создание заказа',
   cancel:'Отмена заказа',redeem:'Активация кода',confirm:'Подтверждение заказа',refund:'Возврат',
   batch:'Выпуск партии',revoke:'Отзыв кода',extend:'Выдача Pro',terminate:'Завершение Pro',
   admin:'Доступ к панели',pro:'Проверка Pro'

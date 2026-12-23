@@ -1,4 +1,4 @@
-﻿import {engine,type Pages,type RenderHand,type PenLine} from '../handwriting/engine'
+import {engine,type Pages,type RenderHand,type PenLine} from '../handwriting/engine'
 import type {DocumentBlock,LetterDocument,ObjectBox,PaperMargins} from '../data/model'
 import {pageGrid,size} from '../data/notebook-paper'
 import type {PagePaper} from '../plotter/notebook-layout'
@@ -172,7 +172,7 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
     const narrowed=room.width<w-margins.left-margins.right-.001
     const indent=Math.min(room.width*.28,Math.max(0,Math.min(3,style?.indent??0))*6)
     room.width-=indent;room.x+=indent
-    if(style?.heading&&(first===0||pen.chars[first-1]==='\n')&&y>baseline+.001&&rawLines[paragraph+1]?.trim()){
+    if(style?.heading&&(first===0||pen.chars[first-1]==='\n')&&y>baseline+.001&&rawLines[paragraph+1]?.trim()&&!doc.paragraphStyles?.[paragraph+1]?.pageBreakBefore){
       let at=first,needed=0
       while(at<pen.chars.length&&needed<4){
         const part=pen.take(at,room.width/scale)
@@ -198,6 +198,8 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
         ordinal++;sheet(page).sites.push({after:ordinal,row:(y-baseline)/pitch+.4});place(ordinal)
       }
       paragraph++
+      // Apply once at the paragraph boundary, before testing the next row's fit.
+      if(hardBreak&&doc.paragraphStyles?.[paragraph]?.pageBreakBefore&&rawLines[paragraph]?.trim()&&ordinal)nextPage()
     }
     if(!hardBreak && segment.end===pen.chars.length) break
     first=segment.next

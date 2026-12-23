@@ -2,6 +2,7 @@
 import type {Hand} from '../data/model'
 import {axes,axisValue} from './fit'
 const draft=defineModel<Hand>({required:true})
+defineProps<{basic?:boolean}>()
 const emit=defineEmits<{reset:[]}>()
 function setAxis(key:typeof axes[number]['key'],event:Event){
   const value=(event.target as HTMLInputElement).valueAsNumber
@@ -11,17 +12,17 @@ function setAxis(key:typeof axes[number]['key'],event:Event){
 
 <template>
   <div class="axis-list">
-    <label v-for="axis in axes" :key="axis.key">
+    <label v-for="axis in basic?axes.slice(0,2):axes" :key="axis.key">
       <span>{{axis.name}}</span><output>{{axisValue(draft,axis)}}{{axis.unit}}</output>
       <input type="range" :aria-label="axis.name" :min="axis.min" :max="axis.max" :value="axisValue(draft,axis)" @input="setAxis(axis.key,$event)">
     </label>
-    <label>Форма соединений
+    <label v-if="!basic">Форма соединений
       <select aria-label="Форма соединений" :value="draft.connection??'balanced'" @change="draft={...draft,connection:($event.target as HTMLSelectElement).value as Hand['connection']}">
         <option value="balanced">Смешанные</option><option value="flat">Прямые</option>
         <option value="wave">Волной</option><option value="arch">Дугой</option>
       </select>
     </label>
-    <button class="link-btn" @click="emit('reset')">Сбросить параметры</button>
+    <button v-if="!basic" class="link-btn" @click="emit('reset')">Сбросить параметры</button>
   </div>
 </template>
 

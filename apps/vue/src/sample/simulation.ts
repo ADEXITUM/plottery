@@ -118,7 +118,7 @@ export function useSimulation(card:()=>{job?:string}|undefined,bridge=webPlotter
         phase.value='stopped'
         return
       }
-      if(!parked(s,job))throw Error('Печать всей страницы и парковка не подтверждены.')
+      if(!parked(s,job))throw Error('Печать всей страницы и возврат ручки не подтверждены.')
       phase.value='done'
       if(s.reminder)void api.AcknowledgePage(s.run).catch(fail)
     }catch(e){fail(e)}
@@ -161,7 +161,7 @@ export function useSimulation(card:()=>{job?:string}|undefined,bridge=webPlotter
     if(s?.phase==='stopping')return 'Останавливаем печать…'
     if(s?.paused)return 'На паузе · ручка поднята'
     if(s?.pausePending)return 'Заканчиваем штрих…'
-    if(s?.returning)return 'Возврат в парковку'
+    if(s?.returning)return 'Возврат ручки'
     return 'Печатаем образец в SIM'
   })
   return reactive({phase,status,error,title,percent,canPause,canStop,held,prepare,start,pause,stop,reset})

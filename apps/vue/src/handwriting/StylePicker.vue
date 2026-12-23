@@ -16,17 +16,17 @@ import HandReview from './HandReview.vue'
 
 const props=defineProps<{
   doc:LetterDocument;bed?:BedProfile;selection:string;pageCount:number
-  welcome:boolean;adding?:boolean;editing?:boolean;target?:SavedHand
+  welcome:boolean;adding?:boolean;editing?:boolean;target?:SavedHand;start?:'photo'|'adjust'
 }>()
 const emit=defineEmits<{close:[];apply:[handwriting:Records['handwriting']]}>()
 const store=useStudio()
-const mode=ref<'examples'|'photo'>('examples')
+const mode=ref<'examples'|'photo'>(props.start==='photo'?'photo':'examples')
 const modal=ref<HTMLDialogElement>(),body=ref<HTMLElement>()
 const original=snapshot(props.target?.handwriting??store.state.handwriting)
 const initial=savedRenderHand(original)
 const comparison=ref<InstanceType<typeof HandComparison>>()
 const steps=['Подбор','Параметры','Буквы','Проверка']
-const step=ref(props.editing?2:0),reached=ref(step.value)
+const step=ref(props.editing?2:props.start==='adjust'?1:0),reached=ref(step.value)
 const source=props.selection.trim()||props.doc.text.trim()
 const {base,draft,letter,drawings,lines,newHand,connected,record,chooseBasis,chooseLetter,
   changeNodes,resetAxes,faster,restore,canRestore}=useWorkshop(original,source)

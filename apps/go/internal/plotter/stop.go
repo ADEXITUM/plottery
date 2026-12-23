@@ -121,7 +121,7 @@ func (d *Service) recoverStop(frozen grbl.Position) bool {
 func (p *manualPanel) adoptPosition(pos grbl.Position) {
 	p.s.current = pos
 	p.at = sheet.Point{X: p.origin.Grid.X + pos[0] - p.origin.Work[0], Y: p.origin.Grid.Y + pos[1] - p.origin.Work[1]}
-	p.down = (pos[2]-p.origin.Work[2])*p.s.lift < 0
+	p.down = (pos[2]-p.origin.Work[2])*p.s.lift <= 0
 }
 
 func (d *Service) stop() <-chan struct{} {
@@ -135,7 +135,7 @@ func (d *Service) stop() <-chan struct{} {
 }
 
 func isMovement(phase string) bool {
-	return phase == "preview" || phase == "print" || phase == "park" || phase == "lift" || phase == "contact"
+	return phase == "align" || phase == "circle" || phase == "preview" || phase == "print" || phase == "park" || phase == "lift" || phase == "contact" || phase == "hover" || phase == "mount" || phase == "detach"
 }
 
 func (d *Service) StopMotion() {
@@ -160,11 +160,15 @@ func (d *Service) interruptedResult(phase string, interrupted bool, err error) (
 		frozen, haltErr := d.halt()
 		if haltErr != nil {
 			err = errors.Join(fmt.Errorf("остановка не подтверждена. Проверьте питание и кабель: %w", haltErr), err)
-		} else if cleanCancel && motion && phase != "lift" && frozen != nil && d.panel.bound {
+		} else if cleanCancel && motion && phase != "lift" && phase != "circle" && phase != "mount" && phase != "detach" && frozen != nil && d.panel.bound {
 			kept = d.recoverStop(*frozen)
 		}
 	}
 	d.checked = [32]byte{}
+	if d.panel != nil {
+		d.panel.s.probeRaw, d.panel.s.probeStep, d.panel.s.trialReady = "", "", false
+		d.panel.s.trialDepth = 0
+	}
 	if !kept {
 		d.release()
 	}
@@ -189,10 +193,18 @@ func stoppedState(phase string) (string, string) {
 		return "parkStopped", "Возврат в парковку остановлен."
 	case "preview":
 		return "previewStopped", "Переезд к первому штриху остановлен."
+	case "align":
+		return "parkStopped", "Подвод к метке остановлен. Проверьте положение и подключитесь заново."
+	case "circle":
+		return "circleStopped", "Проба круга остановлена. Подключитесь заново."
 	case "lift":
 		return "liftStopped", "Проба подъёма остановлена. Проверьте высоту ручки перед новой привязкой."
 	case "contact":
 		return "contactStopped", "Проба касания остановлена."
+	case "mount", "detach":
+		return "contactStopped", "Установка остановлена. Снимите ручку после полной остановки и проверьте положение."
+	case "hover":
+		return "contactStopped", "Подвод к метке остановлен."
 	default:
 		return "cancelled", "Подключение закрыто."
 	}

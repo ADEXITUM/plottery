@@ -8,6 +8,7 @@ import '../studio.scss'
 import '../new-design.scss'
 import Archive from './Archive.vue'
 
+document.documentElement.dataset.theme='tide'
 monitorClient()
 document.title='Готовые страницы · Plottery'
 async function start(){

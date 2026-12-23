@@ -21,7 +21,7 @@ export interface CellGrid {width:number;height:number;left:number;top:number;rig
 export interface BedPlacement extends PointMm {rotated:boolean;turn?:'left';anchor?:'firstLine'}
 export interface ObjectBox {x:number;y:number;width:number;height:number;page:number}
 export interface InkMark {start:number;end:number;kind:'underline'|'accent'}
-export interface ParagraphStyle {heading?:boolean;underline?:boolean;accent?:boolean;indent?:number}
+export interface ParagraphStyle {pageBreakBefore?:boolean;heading?:boolean;underline?:boolean;accent?:boolean;indent?:number}
 type Placement = {autoWrap?:boolean;id:string; after:number|null; mode?:ObjectMode; width?:number; height?:number; position?:{page:number;x:number;y:number}}
 export type MathBlock = Placement & (
   {kind:'fraction'; numerator:string; denominator:string} |

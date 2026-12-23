@@ -28,6 +28,9 @@ function stubPrintWorker(){
       publish({run:1,phase:'connect',port:window.calibrated?"test-only":port,bound:true,simulated:!window.calibrated,liftReady:true})
     },
     PaperContact:async()=>3,
+    async PreparePaperContact(){
+      publish({run:status.run+1,phase:'hover',liftMm:-1})
+    },
     async ProbePaperContact(probe,value){
       if(!JSON.parse(probe))throw Error('Empty contact probe')
       window.contactActions.push(['probe',value])
@@ -411,6 +414,19 @@ async function placement(page,side){
   await guide.waitFor()
   assert.equal(await guide.locator('[data-guide-grid] path').count(),22+31)
   assert.deepEqual(await guide.locator('[data-guide-ruler] text').allTextContents(),Array.from({length:30},(_,n)=>String(n+1)))
+  const rail=await guide.locator('[data-guide-rail]').evaluate(el=>{
+    const frame=el.parentElement
+    const box=el.getBBox()
+    const [motion]=frame.getAnimations()
+    motion.pause()
+    const {delay,duration}=motion.effect.getTiming()
+    motion.currentTime=delay
+    const start=frame.getCTM()
+    motion.currentTime=delay+duration/2
+    const middle=frame.getCTM()
+    return {vertical:box.height>15*box.width,dx:middle.e-start.e,dy:middle.f-start.f}
+  })
+  assert.ok(rail.vertical&&rail.dx<0&&Math.abs(rail.dy)<.01)
   assert.equal(await guide.locator('[data-active=true]').getAttribute('data-guide-side'),side)
   await guide.getByRole('button',{name:/Повторить анимацию/}).click()
   await page.keyboard.press('Escape')
@@ -619,7 +635,7 @@ async function printing(){
     await start.waitFor()
     assert.equal((await sent()).length,number-1)
     await start.click()
-    await page.getByText('Возврат в парковку',{exact:true}).waitFor()
+    await page.getByText('Возврат ручки',{exact:true}).waitFor()
     assert.equal(await button('Напечатать ещё раз').count(),0)
     await page.evaluate(()=>window.finishParking())
     if(number===1)await click('К правой странице 2')
@@ -642,7 +658,7 @@ async function printing(){
   await click('Только страницу 2')
   await click('Тетрадь уложена')
   await click('Напечатать страницу 2')
-  await page.getByText('Возврат в парковку',{exact:true}).waitFor()
+  await page.getByText('Возврат ручки',{exact:true}).waitFor()
   await page.evaluate(()=>window.finishParking())
   await button('Готово').waitFor()
   assert.equal(await page.getByText('Переверните лист',{exact:true}).count(),0)
@@ -857,9 +873,11 @@ async function changePen(){
   await click('Подключить симулятор')
   await placement(page,'sheet')
   await click('Бумага уложена · к печати')
-  await click('Сменить ручку · проверить касание')
+  await click('Проверить касание этой стороны')
+  await click('Подвести к метке без касания')
   const depth=page.getByLabel('Ход до касания, мм')
-  assert.equal(await depth.inputValue(),'3')
+  await depth.waitFor()
+  assert.equal(await depth.inputValue(),'')
   await depth.fill('2.5')
   assert.equal(await button('Напечатать страницу 1').count(),0)
   await click('Проверить касание')

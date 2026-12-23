@@ -15,7 +15,7 @@ const emit=defineEmits<{close:[];created:[];opened:[];paper:[];print:[];handwrit
 const steps=[
   {title:'Подготовьте текст',body:'Пишите на листе или выберите, с чего хотите начать. Все эти инструменты есть в меню «Добавить».',tip:''},
   {title:'Выберите бумагу',body:'Нажмите название бумаги под заголовком документа. Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
-  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите USB-порт BtWriter в Chrome или Edge на компьютере. '+penOrigin,tip:'Если нужен только файл, в редакторе откройте «Экспорт».'},
+  {title:'Подключите плоттер',body:'Откройте «Печать на плоттере». Выберите USB-порт плоттера в Chrome или Edge на компьютере. '+penOrigin,tip:'Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
 ]
 const examples=[
@@ -59,7 +59,7 @@ const routes=[
 async function start(action:Action){
   if(busy.value)return
   if(hasText.value&&!window.confirm('Перейти без сохранения введённого текста?'))return
-  if(!props.firstVisit||action==='notes'){emit('choose',action);return}
+  if(!props.firstVisit){emit('choose',action);return}
   busy.value=true
   try{
     await store.newDocument()
@@ -87,7 +87,7 @@ onMounted(()=>modal.value?.showModal())
 
 <template>
   <dialog ref="modal" class="studio-guide" :class="{covered:choosingHandwriting,welcome:index<0}" aria-labelledby="guide-title" @cancel.prevent="close">
-    <div class="guide-top"><span id="guide-title">{{index<0?'Добро пожаловать в Plottery':'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" :disabled="busy" @click="close">×</button></div>
+    <div class="guide-top"><span id="guide-title">{{index<0?(pilot?'Студия Plottery Pro':'Добро пожаловать в Plottery'):'От текста до печати'}}</span><button class="dismiss" aria-label="Закрыть знакомство" :disabled="busy" @click="close">×</button></div>
     <div v-if="index>0" class="guide-illustration" aria-hidden="true">
       <svg viewBox="0 0 220 104" fill="none">
         <g v-if="index===1" stroke-linecap="round" stroke-linejoin="round">
@@ -112,7 +112,7 @@ onMounted(()=>modal.value?.showModal())
     <template v-if="index<0">
       <div class="launch"><section>
       <div class="welcome-sample" aria-hidden="true"><div ref="greeting"></div></div>
-      <h2 ref="heading" tabindex="-1">Попробуйте свой текст</h2>
+      <h2 ref="heading" tabindex="-1">{{pilot?'Что напишем?':'Попробуйте свой текст'}}</h2>
       <textarea v-model="draft" aria-label="Ваш текст" placeholder="Напишите пару слов или вставьте целую лекцию" rows="3" :disabled="busy" @input="problem=''" @keydown.ctrl.enter.prevent="create" @keydown.meta.enter.prevent="create"/>
       <label v-if="formatted" class="check"><input type="checkbox" v-model="plain" :disabled="busy" @change="problem=''">Оставить исходный текст без разбора разметки</label>
       <p v-if="problem" role="alert" class="warning">{{problem}}</p>
@@ -130,10 +130,10 @@ onMounted(()=>modal.value?.showModal())
         <button v-for="r in routes" :key="r.id" :disabled="busy" :aria-label="r.name" @click="start(r.id)">
           <Icon :name="r.icon"/><span>{{r.name}}<small>{{r.hint}}</small></span><Icon name="next"/>
         </button>
-        <p>Потом можно сменить почерк, выбрать бумагу и сохранить PDF или печатать на плоттере.</p>
+        <p>{{pilot?'Почерк можно подобрать по фото на вкладке «Текст». Бумагу и поля настройте перед печатью.':'Потом можно сменить почерк, выбрать бумагу и сохранить PDF или печатать на плоттере.'}}</p>
       </section></div>
       <footer v-if="!hasText&&!busy">
-        <a class="link-btn" :href="pilot?'/':'?sample'" target="_blank" rel="noopener">Проба почерка ↗</a>
+        <a class="link-btn" :href="pilot?'/studio/?sample':'?sample'" target="_blank" rel="noopener">Проба почерка ↗</a>
         <button class="link-btn" @click="turn(0,$event)">Как это работает</button>
         <button v-if="readyToPrint" class="link-btn" @click="emit('print')">К печати примера</button>
       </footer>
@@ -180,7 +180,11 @@ onMounted(()=>modal.value?.showModal())
 @media(max-width:710px){.launch{grid-template-columns:1fr;gap:14px}.routes{padding:8px}.routes button{padding:5px 8px}.routes p{display:none}.studio-guide.welcome{width:min(460px,calc(100vw - 20px));margin-block-start:4dvh}}
 .studio-guide.covered::backdrop {background:transparent}
 .guide-top,.guide-progress,.studio-guide>footer {display:flex;align-items:center;justify-content:space-between;gap:12px}
-.guide-top {font-size:.92rem;font-weight:650}
+.guide-top {font-size:.96rem;font-weight:720;letter-spacing:-.02em}
+.routes button:hover .icon:last-child{transform:translateX(2px)}
+.routes button .icon:last-child{width:15px;transition:transform .2s}
+.welcome .routes{border:1px solid var(--line)}
+.welcome .routes button{font-weight:670}
 .welcome-sample {display:grid;place-items:center;overflow:hidden;margin:0 0 12px;height:clamp(94px,16dvh,134px);background:radial-gradient(var(--dot) .85px,transparent 1px) 0 0/14px 14px,var(--board);border-radius:12px}
 .welcome-sample>div {width:83%;transform:rotate(-4deg);padding:8px 0 8px 5%;border-radius:4px;box-shadow:0 5px 14px #0c284e22;background:linear-gradient(90deg,transparent 8%,#faadb4 8% calc(8% + 1px),transparent calc(8% + 1px)),repeating-linear-gradient(#fffefa 0 21px,#d3e3f7 21px 22px)}
 .welcome-sample :deep(svg) {display:block;width:100%;height:clamp(48px,10dvh,76px)}

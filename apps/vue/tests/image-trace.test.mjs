@@ -7,7 +7,7 @@ import {suggestTraces} from '../src/editor/image/suggest.ts'
 import {validRecipe} from '../src/data/image-recipe.ts'
 import {imageScale} from '../src/rendering/figure-size.ts'
 import {traceLabels,crossesBox} from '../src/editor/image/labels.ts'
-import {estimateSeconds,approximate,duration} from '../src/plotter/timing.ts'
+import {estimateSeconds,approximate,duration,motionTime} from '../src/plotter/timing.ts'
 import {routeImageStrokes,joinNearby,groupStrokes} from '../src/rendering/image-strokes.ts'
 
 function image(width,height,ink) {
@@ -273,6 +273,15 @@ test('a higher resolution crop restores a missing letter bar and dot in original
   for(const [x,y] of drawing.strokes.flat()){
     assert.ok(x+offset[0]>=2&&x+offset[0]<8)
     assert.ok(y+offset[1]>=5&&y+offset[1]<11)
+  }
+})
+test('short and long transfers both cost one full measured gap up and down per stroke',()=>{
+  for(const x of [2,40]){
+    const lines=[[[0,0],[1,0]],[],[[x,0],[x+1,0]]]
+    const {verticalSeconds,lifts}=motionTime(lines,'standard',1,2)
+    assert.equal(lifts,2)
+    assert.ok(Math.abs(verticalSeconds-2*2*2/10*1.12)<1e-9)
+    assert.equal(motionTime(lines,'fast',1,2).verticalSeconds,verticalSeconds/2)
   }
 })
 test('estimated print time charges for each lift, length, speed, and long travel',()=>{

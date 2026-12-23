@@ -8,7 +8,7 @@
 
 ## Пилот с аккаунтами
 
-[Запуск стенда, четыре сборки и восстановление](pilot.md) · [Доступ и SQLite](access.md). Нужен Node 24. Автономная студия и локальный стенд запускаются раздельно.
+[Запуск стенда, четыре сборки и восстановление](pilot.md) · [Доступ и SQLite](access.md). Нужен Node 24. Основная команда `.\scripts\studio.cmd` без аргументов или `make run` собирает и запускает весь стенд на 4320. Для разработки фронтенда используйте `.\scripts\studio.cmd dev`. Автономная студия на 4317 запускается отдельно через `.\scripts\studio.cmd web` или `make run-studio`.
 
 ## Веб-сборка и SIM
 
@@ -30,7 +30,7 @@ node scripts/check-web-motion.mjs
 node scripts/check-docs.mjs
 ```
 
-[CI](../../.github/workflows/web.yml) собирает веб-артефакт. Сравнение нативного и WASM SIM проверяет SHA-256 и команды на проводе. `.\tests\plotter\run.cmd -Check` проверяет файлы без порта. [Валидация OpenSpec](../openspec.md) выполняется отдельно.
+[CI](../../.github/workflows/web.yml) сохраняет полный комплект сайта для Linux с API и шлюзом в `plottery-site`, автономную студию в `plottery-web`. Сравнение нативного и WASM SIM проверяет SHA-256 и команды на проводе. `.\tests\plotter\run.cmd -Check` проверяет файлы без порта. [Валидация OpenSpec](../openspec.md) выполняется отдельно.
 
 Для [браузерных тестов](../../apps/vue/tests/browser/) нужен установленный Chrome. Пакет `playwright-core` входит в зависимости разработки. После сборки запустите `npm --prefix apps/vue run test:browser` из корня. [Сценарий](../../apps/vue/tests/browser/run.mjs) запускает собственный preview на свободном порту и временные профили. Сначала sample-usb проверяет обычный dist. Затем скрипт собирает dist-internal с VITE_INTERNAL_SIM=1 и отдельным офлайн-манифестом. Для отдельных сценариев ниже используйте этот каталог, например npm --prefix apps/vue run preview -- --outDir dist-internal --port 4317 при свободном порте. Обычная сборка скрывает SIM, URL и настройки профиля его не включают. Проверка автономной HTML-пробы запускается отдельно.
 

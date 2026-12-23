@@ -25,5 +25,5 @@ await suite('dist',['sample-usb'])
 process.env.VITE_INTERNAL_SIM='1'
 await build({logLevel:'warn',build:{outDir:'dist-internal',reportCompressedSize:false}})
 await run('../../scripts/build-offline.mjs','--internal')
-await suite('dist-internal',['first-session','web-print','web-data','offline','fragments','transforms','notes','studio','web-series','web-usb',
+await suite('dist-internal',['first-session','web-print','web-data','offline','fragments','document-batch','transforms','notes','studio','web-series','web-usb',
   'sample-workshop','sample-geometry','sample-data','sample-sim'])

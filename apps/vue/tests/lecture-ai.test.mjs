@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import {once} from 'node:events'
 import {ask} from '../src/editor/lecture-ai.ts'
-import {lectureAPI} from '../server/lecture.mjs'
+import {lectureAPI} from '../scripts/lecture.mjs'
 import {lecturePrompt} from '../src/editor/lecture-format.ts'
 
 async function app(t,options){

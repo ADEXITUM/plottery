@@ -8,8 +8,11 @@ import (
 	"plottery.local/agent/internal/sheet"
 )
 
-// A paper change only updates the contact distance. The physical lift direction
-// comes from the previously tested setup of this pen holder.
+// Expose the full measured gap in Studio. Zero still means uncalibrated.
+func (s *sheetSession) contactGap(depth float64) float64 {
+	return math.Round(math.Abs(depth-s.lift)*1e6) / 1e6
+}
+
 func (d *Service) PaperContact(port, face string, distance *float64) (float64, error) {
 	if d.Status().Busy {
 		return 0, errors.New("дождитесь завершения команды плоттера")
@@ -28,12 +31,16 @@ func (d *Service) PaperContact(port, face string, distance *float64) (float64, e
 		return 0, errors.New("подтвердите положение и подъём")
 	}
 	if distance == nil {
-		return math.Abs(s.contacts[face]), nil
+		depth, ok := s.contacts[face]
+		if !ok {
+			return 0, nil
+		}
+		return s.contactGap(depth), nil
 	}
-	if d.Status().Phase != "contact" || face != s.trialFace || *distance != math.Abs(s.trialDepth) || s.trialDepth == 0 {
+	if d.Status().Phase != "contact" || face != s.trialFace || *distance != s.contactGap(s.trialDepth) || !s.trialReady {
 		return 0, errors.New("проверьте кружок для этой стороны и высоты")
 	}
 	s.contacts[face] = s.trialDepth
-	s.trialDepth = 0
+	s.trialReady, s.trialDepth = false, 0
 	return *distance, nil
 }

@@ -5,6 +5,9 @@ dist/
 .env.*
 !.env.example
 /apps/go/*.exe
+/apps/server/local/
+/apps/server/api
+/apps/server/api.exe
 /build/
 /local/
 /token

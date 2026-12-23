@@ -60,7 +60,7 @@ func TestServicePrintAndPark(t *testing.T) {
 	if !ordered {
 		t.Fatal(d.Status().OperationLog)
 	}
-	if got := d.port.(*simulatedPort).pos; got != (grbl.Position{}) {
+	if got := d.port.(*simulatedPort).pos; got != (grbl.Position{0, 0, -1}) {
 		t.Fatal("unexpected final WPos", got)
 	}
 }
@@ -183,10 +183,11 @@ func TestRepeatFromParkFollowsSameStrokesAndReturnsRaised(t *testing.T) {
 	bindSim(t, d)
 	const job = `{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":0},"paper":[[9,147.5],[210,310.5]],"home":[200,30],"face":"lower","strokes":[[[21,289],[22,283]]]}`
 	var first []grbl.Position
+	settle(t, d, d.Park(sheet.Clip{Edge: "none"}))
 	for i := 0; i < 2; i++ {
 		port.moves = nil
 		s := settle(t, d, d.PrintPage(job, "standard"))
-		if s.Phase != "print" || s.Down || port.pos != (grbl.Position{}) {
+		if s.Phase != "print" || s.Down || port.pos != (grbl.Position{0, 0, -1}) {
 			t.Fatal(s, port.pos)
 		}
 		if i == 0 {
@@ -194,7 +195,7 @@ func TestRepeatFromParkFollowsSameStrokesAndReturnsRaised(t *testing.T) {
 		} else if !slices.Equal(first, port.moves) {
 			t.Fatalf("repeat differs: %v; %v", first, port.moves)
 		}
-		tail := []grbl.Position{{-178, 253, 2}, {-178, 253, 0}, {-178, 253, -1}, {0, 0, -1}, {0, 0, 0}}
+		tail := []grbl.Position{{-178, 253, 2}, {-178, 253, -1}, {0, 0, -1}}
 		if len(port.moves) < len(tail) || !slices.Equal(port.moves[len(port.moves)-len(tail):], tail) {
 			t.Fatal(port.moves)
 		}
@@ -311,13 +312,15 @@ func TestServiceCalibratesPenFromFreshProfile(t *testing.T) {
 	if s := settle(t, d, d.PrintPage(referenceJob, "standard")); s.Phase != "error" || len(port.moves) != before {
 		t.Fatal("print started without paper contact", s)
 	}
-	distance := 2.0
-	settle(t, d, d.ProbePaperContact(`{"face":"upper",`+trialCircle[1:], distance))
+	distance := 3.5
+	probe := `{"face":"upper",` + trialCircle[1:]
+	settle(t, d, d.PreparePaperContact(probe))
+	settle(t, d, d.ProbePaperContact(probe, distance))
 	before = len(port.moves)
 	if _, err := d.PaperContact(name, "upper", &distance); err != nil {
 		t.Fatal(err)
 	}
-	if d.panel.s.contacts["upper"] != -distance || len(port.moves) != before {
+	if d.panel.s.contacts["upper"] != -2 || len(port.moves) != before {
 		t.Fatal("contact must use the opposite direction and avoid motion")
 	}
 
@@ -457,9 +460,10 @@ func TestPaperContactTrialDrawsOnlyCircleAndParks(t *testing.T) {
 	}
 	const probe = `{"center":[13,295]` + geometry
 	start := d.panel.origin
-	status := settle(t, d, d.ProbePaperContact(probe, 1.4))
+	settle(t, d, d.PreparePaperContact(probe))
+	status := settle(t, d, d.ProbePaperContact(probe, 2.4))
 	if status.Phase != "contact" || !status.Bound || status.Down || status.TurnPage ||
-		status.X != sheet.PagePark.X || status.Y != sheet.PagePark.Y || port.pos != start.Target(sheet.PagePark, 0) {
+		status.X != sheet.PagePark.X || status.Y != sheet.PagePark.Y || port.pos != start.Target(sheet.PagePark, -1) {
 		t.Fatal(status, port.pos)
 	}
 	center := start.Target(sheet.Point{X: 13, Y: 295}, 1.4)

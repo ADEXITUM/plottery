@@ -23,6 +23,7 @@ export function isA4BodyPlacement(p:BedPlacement) {
 }
 export const upperRightStop:PointMm={x:model.tipRight,y:model.tipTop}
 export const upperRightPark:PointMm={x:200,y:30}
+export const markTravelDown=model.markTravelDown
 // The optional corner-relative SVG uses the tip at the upper-left limit.
 export const btWriterOffset={x:-model.tipLeft,y:-model.tipTop}
 export interface Size {w:number;h:number}

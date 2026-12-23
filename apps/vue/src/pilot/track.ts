@@ -1,4 +1,4 @@
-type Stage='visit'|'style'|'usb'|'start'|'printed'|'plans'|'usbError'|'studioUsbError'|'appError'
+type Stage='visit'|'studio'|'style'|'photo'|'usb'|'start'|'printed'|'satisfied'|'retry'|'plans'|'usbError'|'studioUsbError'|'appError'
 const sent=new Map<Stage,number>()
 export function track(stage:Stage){
   if(import.meta.env.VITE_EDITION==='local'||import.meta.env.VITE_INTERNAL_SIM==='1')return
@@ -11,7 +11,8 @@ export function track(stage:Stage){
     .catch(()=>{})
 }
 export function monitorClient(){
-  if(import.meta.env.VITE_EDITION==='demo'&&new URLSearchParams(location.search).get('account')!=='admin')track('visit')
+  if(import.meta.env.VITE_EDITION==='demo'&&!new URLSearchParams(location.search).has('account'))
+    track(location.pathname==='/studio/'||new URLSearchParams(location.search).has('sample')?'studio':'visit')
   window.addEventListener('error',()=>track('appError'))
   window.addEventListener('unhandledrejection',()=>track('appError'))
 }

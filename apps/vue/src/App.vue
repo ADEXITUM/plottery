@@ -43,7 +43,7 @@ import {plotter} from './plotter/controller'
 import DocumentImport from './editor/document/DocumentImport.vue'
 import LectureImport from './editor/LectureImport.vue'
 import AddMaterial,{type Action} from './editor/AddMaterial.vue'
-import SmartNotes,{type Origin} from './editor/SmartNotes.vue'
+import SmartNotes,{type Origin,type NotesDestination} from './editor/SmartNotes.vue'
 import TransformSelection from './editor/TransformSelection.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
 import PageNavigation from './editor/PageNavigation.vue'
@@ -77,7 +77,7 @@ const saveProblem=computed(()=>store.documentSaveError||store.saveError)
 const editTarget=shallowRef<SavedHand>()
 const hideStart=ref(false)
 const profileOpen=ref(false), current=ref(0), selected=ref(''), guideOpen=ref(false), guideStep=ref(0)
-const styleSource=ref<'editor'|'add'|'welcome'|null>(null)
+const styleSource=ref<'editor'|'add'|'welcome'|'photo'|'adjust'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
 const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
@@ -165,14 +165,40 @@ const lectureDialog=ref<InstanceType<typeof LectureImport>>()
 const documents=ref<InstanceType<typeof DocumentImport>>()
 const blocksPanel=ref<InstanceType<typeof BlockEditor>>()
 const notes=shallowRef<Origin>()
-async function saveNotes(document:LetterDocument){
+function insertNotes(document:LetterDocument){
+  const at=hasCaret.value?range.value.end:doc.text.length
+  const before=doc.text.slice(0,at),after=doc.text.slice(at)
+  const prefix=before&&!before.endsWith('\n')?'\n':''
+  const suffix=after&&!after.startsWith('\n')?'\n':''
+  const start=before+prefix,end=start+document.text
+  const offset=before.split('\n').filter(row=>row.trim()).length
+  const first=start.split('\n').length-1
+  changeText(end+suffix+after,'insertReplacementText',false)
+  if(document.paragraphStyles||doc.paragraphStyles){
+    const count=document.text.split('\n').length
+    doc.paragraphStyles=doc.text.split('\n').map((_,i)=>i>=first&&i<first+count
+      ?document.paragraphStyles?.[i-first]??{}:doc.paragraphStyles?.[i]??{})
+  }
+  for(const block of document.blocks)doc.blocks.push({...block,after:offset+(block.after??0)})
+  if(document.sources?.length)doc.sources=[...doc.sources??[],...document.sources]
+  separateEdit()
+  nextTick(()=>{
+    preview.value?.focusWriting()
+    preview.value?.setWritingRange(end.length,end.length)
+  })
+}
+async function saveNotes(document:LetterDocument,destination:NotesDestination){
   if(printLocked.value)throw Error('Идёт печать')
   if(notes.value?.audio&&!lectureDialog.value?.allowNotes())return
-  await store.openDocument({...store.state,document})
-  if(notes.value?.reader)documents.value?.close()
+  if(destination==='insert')insertNotes(document)
+  else await store.openDocument({...store.state,document})
+  if(notes.value?.reader||notes.value?.files)documents.value?.close()
   if(notes.value?.audio)lectureDialog.value?.finish()
   notes.value=undefined
+  if(destination==='insert')return
   onDocumentOpened()
+  await nextTick()
+  if(destination==='print'&&canOutput.value&&!plotter.value?.busy)await printCurrent('document')
 }
 async function addMaterial(action:Action){
   if(printLocked.value)return
@@ -251,7 +277,7 @@ async function clipboardPaste() {
 }
 const scan=shallowRef<HTMLCanvasElement|null>(null), exporting=ref(false), progress=ref(''), error=ref('')
 const renderHand=computed(()=>({...handwriting.hand,personalForms:store.activeDrawings}))
-const selectedText=computed(()=>(styleSource.value==='editor'||styleSource.value==='add')&&!libraryView.value?doc.text.slice(range.value.start,range.value.end):'')
+const selectedText=computed(()=>styleSource.value&&styleSource.value!=='welcome'&&!libraryView.value?doc.text.slice(range.value.start,range.value.end):'')
 const pages=computed(()=>typeset(doc,renderHand.value,user.bed))
 const sheetDescription=computed(()=>`${doc.format==='notebook'?(notebookSide(doc,pageIndex.value)==='left'?'Левая страница · ':'Правая страница · '):''}${sheetSize.value.w} × ${sheetSize.value.h} мм`)
 const pageIndex=computed(()=>Math.min(Math.max(0,current.value),pages.value.count-1))
@@ -263,7 +289,7 @@ const sheetSize=computed(()=>size(pageDoc.value))
 const paperProfile=computed(()=>selectedNotebook(doc,user.notebooks))
 const paperKinds=[
   {id:'a4',name:'Лист A4',hint:'210 × 297 мм'},
-  {id:'a5',name:'Лист A5',hint:'148 × 210 мм'},
+  {id:'a5',name:'Малый лист',hint:'148 × 210 мм'},
   {id:'notebook',name:'Обычная тетрадь',hint:'Разворот боком'},
   {id:'a4-notebook',name:'Тетрадь A4',hint:'Одна страница на сетке'}
 ] as const
@@ -385,7 +411,7 @@ watch(()=>store.ready,ready=>{if(ready&&!props.transfer&&!user.onboarded&&!print
 }})
 watch(()=>user.theme,theme=>{
   document.documentElement.dataset.theme=theme
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='tide'?'#10212d':'#fafbf9')
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='tide'?'#0c1220':'#fafbf9')
 },{immediate:true})
 function showExport() {
   editing.value=false;selected.value='';error.value='';progress.value=''
@@ -547,7 +573,7 @@ async function download(all=false) {
   <a class="brand" href="#" @click.prevent="returnToEditor" aria-label="Plottery, редактор"><Brand/></a>
   <div class="file-tools"><button class="quiet" :disabled="!store.ready" :aria-current="libraryView==='documents'||libraryView==='prints'?'page':undefined" @click="openLibrary('documents')"><Icon name="page"/>Мои документы</button></div>
   <div class="user-tools">
-    <button v-if="member" class="guide-trigger" :disabled="!!plotter?.busy" :title="member.email" aria-label="Pro" @click="leaveStudio">Pro</button>
+    <button v-if="member" class="guide-trigger pro-link" :disabled="!!plotter?.busy" :title="member.email+' · аккаунт и готовые страницы'" aria-label="Pro" @click="leaveStudio">Pro</button>
     <button class="guide-trigger" aria-label="Как начать" title="Как начать" @click="guideOpen=true" :disabled="!store.ready||printLocked"><Icon name="help"/><span>Как начать</span></button>
     <button class="icon-button" :aria-label="user.theme==='tide'?'Светлая тема Абрикос':'Тёмная тема Прилив'" :title="user.theme==='tide'?'Включить Абрикос':'Включить Прилив'" @click="user.theme=user.theme==='tide'?'apricot':'tide'"><Icon :name="user.theme==='tide'?'sun':'moon'"/></button>
     <button class="user-button" aria-label="Профиль" @click="profileOpen=true"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
@@ -643,7 +669,13 @@ async function download(all=false) {
         <div class="section-switch editor-tabs" role="group" aria-label="Инструменты"><button v-for="t in tools" :id="t.id+'-tool'" :key="t.id" :aria-pressed="toolsVisible&&tool===t.id" :aria-expanded="compact?toolsVisible&&tool===t.id:undefined" @click="chooseTool(t.id)"><Icon :name="t.icon"/>{{t.name}}</button></div>
         <div v-show="toolsVisible">
         <section v-if="tool==='text'" class="text-settings">
-          <HandDropdown @apply="applyStyle" @settings="openLibrary('hands')"/>
+          <div class="hand-controls">
+            <HandDropdown @apply="applyStyle" @settings="openLibrary('hands')"/>
+            <div class="hand-shortcuts">
+              <button class="quiet" @click="styleSource='adjust'"><Icon name="tune"/>Настроить</button>
+              <button class="quiet" @click="styleSource='photo'"><Icon name="camera"/>По фото</button>
+            </div>
+          </div>
           <HandwritingSize :doc="doc"/>
           <details class="paragraph-tools">
             <summary>Оформление текста</summary>
@@ -660,11 +692,6 @@ async function download(all=false) {
             </label>
             <p class="meta">Цвет виден на экране и в файле. Плоттер пишет установленной ручкой.</p>
           </details>
-          <div>
-            <label class="check"><input type="checkbox" v-model="doc.scanInk">Переменный нажим</label>
-            <p class="meta">Эксперимент · Только для текста в скане PNG и PDF.</p>
-          </div>
-          <fieldset><legend>Цвет в файле</legend><div class="ink-bar"><button v-for="(label,key) in inks" :key="key" :data-ink="key" :aria-pressed="doc.ink===key" @click="doc.ink=key"><i></i>{{label}}</button></div></fieldset>
           <LetterChoices v-if="selected" :letter="selected" :hand="renderHand" :own="store.drawings[selected]" @choose="pick"/>
         </section>
         <BlockEditor ref="blocksPanel" v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
@@ -749,6 +776,11 @@ async function download(all=false) {
             <span>{{option.name}}</span><small>{{option.format}}</small>
           </button>
         </fieldset>
+        <fieldset v-if="exportKind!=='paths'" class="export-ink">
+          <legend>Цвет в файле</legend>
+          <div class="ink-bar"><button v-for="(label,key) in inks" :key="key" :data-ink="key" :aria-pressed="doc.ink===key" :disabled="exporting" @click="doc.ink=key"><i></i>{{label}}</button></div>
+          <p class="meta">На бумаге цвет зависит от установленной ручки.</p>
+        </fieldset>
         <template v-if="exportKind==='scan'">
           <label class="range-label" for="strength">Эффект сканирования <output>{{doc.strength}}%</output></label>
           <input id="strength" v-model.number="doc.strength" type="range" min="0" max="100" step="1">
@@ -773,15 +805,25 @@ async function download(all=false) {
 </main>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
 <BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
-<StudioGuide @choose="action=>{if(firstVisit&&action!=='notes')onDocumentOpened();closeGuide();returnToEditor();nextTick(()=>addMaterial(action))}" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
-<SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
+<StudioGuide @choose="action=>{if(firstVisit)onDocumentOpened();closeGuide();returnToEditor();nextTick(()=>addMaterial(action))}" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :at-caret="hasCaret" :can-print="!plotter?.busy" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
-<StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
+<StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined"
+  :start="styleSource==='photo'||styleSource==='adjust'?styleSource:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
 <StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="returnToEditor();styleSource='add'" @edit="chooseHandwriting"/>
 <ProfilePanel v-if="profileOpen&&store.ready" @close="profileOpen=false" @tour="profileOpen=false;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>
 </template>
 
 <style scoped>
+.pro-link{background:var(--tint);color:var(--accent);border:1px solid var(--line);border-radius:8px;min-height:32px;padding:5px 12px}
+.hand-controls{min-width:0}
+.hand-shortcuts{display:flex;gap:7px;margin-top:10px}
+.hand-shortcuts button{flex:1;font-size:.84rem;white-space:nowrap;padding:8px 5px;color:var(--accent)}
+.hand-shortcuts .icon{width:16px;height:16px}
+.export-ink{margin:16px 0 20px}
+.export-ink p{margin-top:9px}
+.paragraph-tools{font-size:.92rem}
+@media(max-width:600px){.pro-link{padding:3px;min-width:30px}}
 .blank-help{position:absolute;top:21%;left:50%;transform:translateX(-50%);width:min(92%,420px);padding:20px 14px;text-align:center;color:#243759;border:1px solid #dde5f2;background:#f8faffed;border-radius:14px;line-height:1.4}
 .blank-help .dismiss{position:absolute;right:3px;top:3px;color:#536584;width:26px;height:26px;background:transparent}
 .blank-help strong{font-size:clamp(.86rem,2vw,1rem)}

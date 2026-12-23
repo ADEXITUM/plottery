@@ -3,11 +3,13 @@ import {computed,ref,onBeforeUnmount} from 'vue'
 import {engine} from './engine'
 import {inContext} from './fit'
 import {photoLines,matchPhoto} from './photo.js'
-import type {Hand} from '../data/model'
+import Icon from '../components/Icon.vue'
+import {blankState,type Hand} from '../data/model'
 
 const props=defineProps<{fixedText?:string}>()
 const reference='Петя прочитал четыре строчки'
 const emit=defineEmits<{choose:[hand:Hand]}>()
+const demo=engine.render(reference,engine.withFamily(blankState().handwriting.hand,'round')).page.outerHTML
 const rows=ref<{canvas:HTMLCanvasElement;src:string;checked:boolean;text:string}[]>([])
 const fitting=ref(false),firstOnly=ref(false)
 type Doubt={letter:string;choices:number[]}
@@ -40,7 +42,9 @@ async function load(event:Event){
   input.value=''
   controller.abort();controller=new AbortController()
   const {signal}=controller
-  hands.value=[];error.value='';fitting.value=true
+  rows.value=[];hands.value=[];doubts.value=[];firstDoubts.value=[]
+  baseline.value=undefined;firstOnly.value=false;progress.value=-1
+  error.value='';fitting.value=true
   try{
     for(const file of files){
       if(props.fixedText&&!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('Выберите фотографию PNG, JPEG или WebP.')
@@ -55,7 +59,7 @@ async function load(event:Event){
       }finally{bitmap.close()}
     }
   }catch(e){if(!signal.aborted)error.value=e instanceof Error?e.message:'Не удалось открыть фото'}
-  finally{fitting.value=false}
+  finally{if(!signal.aborted)fitting.value=false}
 }
 async function fit(){
   controller.abort();controller=new AbortController()
@@ -78,11 +82,16 @@ async function fit(){
 <template>
   <section class="photo">
     <template v-if="!hands.length">
-      <p>Выберите снимок нескольких ровных строк на светлой бумаге. Студия измерит наклон, интервалы и пропорции и подберёт похожие формы из библиотеки. Фотографии остаются на устройстве.</p>
-      <p class="meta">Для проверки «т», «п», «р» и «ч» напишите в своём темпе «Петя прочитал четыре строчки» и {{fixedText?'выберите':'впишите'}} эту фразу под снимком. Без подписи сравнивается общий стиль.</p>
-      <div class="inline" v-if="progress<0"><label class="pick">{{rows.length?'Добавить фото':'Выбрать фото'}}<input type="file" multiple :disabled="fitting" accept="image/png,image/jpeg,image/webp" @change="load"></label>
+      <div v-if="!rows.length" class="shoot">
+        <p>Напишите на светлом листе своим обычным почерком</p>
+        <div class="frame" aria-hidden="true"><div v-html="demo"/></div>
+        <strong>«{{reference}}»</strong>
+        <p>Держите камеру прямо над листом. Снимите строку целиком, без теней. Подойдёт и фото из вашей тетради.</p>
+      </div>
+      <div class="inline" v-if="progress<0"><label class="pick"><Icon name="camera"/>{{rows.length?'Заменить фото':'Выбрать фото'}}<input type="file" multiple :disabled="fitting" accept="image/png,image/jpeg,image/webp" @change="load"></label>
         <button v-if="rows.length" class="link-btn" :disabled="fitting" @click="rows=[];error=''">Очистить образцы</button>
       </div>
+      <small v-if="!rows.length">PNG, JPEG или WebP · Можно выбрать несколько сразу</small>
       <template v-if="rows.length">
         <p>Отметьте до шести строк одного человека, можно с разных фотографий. Точная подпись помогает подобрать отдельные буквы. <template v-if="fixedText">Если подходящей фразы нет, оставьте строку без подписи.</template></p>
         <fieldset :disabled="progress>=0">
@@ -139,6 +148,16 @@ summary{color:var(--accent);cursor:pointer;font-weight:600}
 .inline [aria-pressed=true]{background:var(--tint);color:var(--accent);border-color:var(--accent)}
 .photo>*{min-width:0;max-width:100%}
 .pick,.result{padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface);cursor:pointer}
+.pick{display:inline-flex;align-items:center;gap:9px;color:var(--accent);font-weight:700;background:var(--tint);padding:14px 18px}
+.shoot{display:grid;gap:10px;font-size:.93rem;line-height:1.5;width:100%}
+.shoot p:last-child,small{color:var(--muted)}
+.frame{position:relative;display:grid;place-items:center;padding:20px 16px;border-radius:14px;background:var(--board);overflow:hidden;perspective:420px}
+.frame div{width:100%;border-radius:5px;background:repeating-linear-gradient(white 0 19px,#d9e7ff 19px 20px);padding:9px;animation:aim 5s ease-in-out infinite}
+.frame :deep(svg){display:block;width:100%;height:55px}
+.frame:after{content:'';position:absolute;inset:12px 9px;border:2px solid var(--btn);border-radius:8px;clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,16px 0,16px 100%,calc(100% - 16px) 100%,calc(100% - 16px) 0,0 0);animation:snap 5s infinite}
+@keyframes aim{0%,100%{transform:rotateX(26deg) rotateZ(-7deg) scale(.82)}35%,82%{transform:none}}
+@keyframes snap{0%,26%,100%{opacity:0}42%,80%{opacity:1}}
+@media(prefers-reduced-motion:reduce){.frame div,.frame:after{animation:none}}
 .pick:focus-within,.result:hover{border-color:var(--accent);background:var(--tint)}
 .pick input{position:absolute;opacity:0;width:1px}
 fieldset{border:none;padding:0;width:100%;display:grid;gap:10px;max-height:38vh;overflow:auto}

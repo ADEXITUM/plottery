@@ -8,7 +8,13 @@
 
 ## С чего начать
 
-В Windows выполните `.\scripts\studio.cmd build`, затем `.\scripts\studio.cmd web`. Откройте [студию](http://localhost:4317/) в Chrome или Edge. Для других систем с Node.js 24 и Go 1.26+ подойдут `make install` и `make run`.
+Основной запуск на Windows — `.\scripts\studio.cmd` без аргументов. На других системах с Node.js 24 и Go 1.26+ выполните `make install`, затем `make run`. Оставьте терминал открытым для кодов входа в [панель владельца](http://127.0.0.1:4320/admin/) с адресом `owner@example.test`. Это локальный стенд с тестовой почтой. На [главной](http://127.0.0.1:4320/) есть [проверка совместимости](http://127.0.0.1:4320/plotters/), [предложение продавцам](http://127.0.0.1:4320/partners/) и вход в [Студию](http://127.0.0.1:4320/studio/). Для почерка и печати готового образца вход не нужен. [Путь владельца плоттера](docs/product/structure.md) · [Тестовые аккаунты и заказы](docs/technical/pilot.md)
+
+[Go API и отдельный запуск сайта](apps/server/README.md) · [Docker Compose](docs/technical/monitoring.md#репетиция-инфраструктуры)
+
+## Автономная студия
+
+В Windows выполните `.\scripts\studio.cmd build`, затем `.\scripts\studio.cmd web`. Откройте [студию](http://localhost:4317/) в Chrome или Edge. Для других систем с Node.js 24 и Go 1.26+ подойдут `make install` и `make run-studio`.
 
 Работы остаются в профиле браузера на этом адресе. Дождитесь готовности офлайн в «Мои документы → Хранилище и перенос». Там же можно скачать резервную копию и [перенести прежнюю библиотеку](docs/flows/setup.md#перенос-всей-библиотеки).
 

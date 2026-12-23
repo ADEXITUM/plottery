@@ -29,7 +29,7 @@ func TestWebSessionLimitsAndFaces(t *testing.T) {
 	}
 	d, p := open(205)
 	for i, face := range sheet.PaperFaces {
-		n := float64(i + 1)
+		n := float64(i + 2)
 		if got, err := d.PaperContact(port, face, nil); err != nil || got != 0 {
 			t.Fatal(got, err)
 		}
@@ -37,6 +37,9 @@ func TestWebSessionLimitsAndFaces(t *testing.T) {
 			t.Fatal("missing probe")
 		}
 		probe := fmt.Sprintf(`{"face":%q,`, face) + trialCircle[1:]
+		if s := settle(t, d, d.PreparePaperContact(probe)); s.Phase != "hover" || s.Down {
+			t.Fatal(s)
+		}
 		if s := settle(t, d, d.ProbePaperContact(probe, n)); s.Phase != "contact" {
 			t.Fatal(s)
 		}
@@ -49,7 +52,7 @@ func TestWebSessionLimitsAndFaces(t *testing.T) {
 		}
 	}
 	for i, face := range sheet.PaperFaces {
-		if n, err := d.PaperContact(port, face, nil); err != nil || n != float64(i+1) {
+		if n, err := d.PaperContact(port, face, nil); err != nil || n != float64(i+2) {
 			t.Fatal(n, err)
 		}
 	}
