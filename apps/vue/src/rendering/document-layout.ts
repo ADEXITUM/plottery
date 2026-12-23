@@ -99,6 +99,7 @@ function justify(segment:PenLine,chars:string[],width:number) {
   }
 }
 export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pitch:number,paperAt?:(i:number)=>PagePaper):DocumentPages {
+  const snake=doc.snakeRows===true
   const pen=engine.writer(doc.text,hand),offsets=sourceOffsets(doc.text,pen.chars)
   const rawLines=doc.text.replace(/\r\n?/g,'\n').split('\n'),nonempty=rawLines.filter(s=>s.trim()).length
   function measure(index:number) {
@@ -226,6 +227,7 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
       const flow=element('g',{fill:'none','stroke-linecap':'round','stroke-linejoin':'round'})
       const current=sheets[i]
       for(const f of current.figures) if(f.block.mode==='behind') flow.append(paintFigure(f,interactive))
+      let reverse=false
       for(const run of current.runs) {
         if('line' in run) {
           const spans=doc.marks?.filter(m=>m.start<offsets[run.segment.end]&&m.end>offsets[run.segment.first])??[]
@@ -254,8 +256,15 @@ export function compose(doc:LetterDocument,hand:RenderHand,w:number,h:number,pit
             const y=54+Math.min(12,run.line.fall/sy*.86)
             if(end>start)g.append(element('path',{d:'M'+(start+14)+' '+y+'h'+(end-start),'stroke-width':1.6,'data-underline':''}))
           }
+          if(snake&&g.querySelector('path')){
+            if(reverse)g.setAttribute('data-reverse-row','')
+            reverse=!reverse
+          }
           flow.append(g)
-        } else flow.append(paintFigure(run,interactive))
+        } else {
+          reverse=false
+          flow.append(paintFigure(run,interactive))
+        }
       }
       for(const f of current.figures) if(f.block.mode!=='behind') flow.append(paintFigure(f,interactive))
       return flow

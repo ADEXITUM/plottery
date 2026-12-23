@@ -576,6 +576,13 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           :step="printStep" :placement-heading="placementHeading" :placement-steps="placementSteps" :turned-spread="turnedSpread"
           @next="nextPrintPage" @history="emit('history')" @done="emit('close')" @settings="tab='sheet'" @requested="(job,speed,right)=>emit('requested',job,speed,right)" @started="emit('started')" @rejected="emit('rejected')"
           @confirm-paper="confirmPaper" @guide="guideOpen=true" @hold-print="holdPrint" @step="selectPrintStep($event,true)" @contact-panel="contactOpen=$event" @use-stop="byStop=$event">
+          <template #route="{busy}">
+            <label v-if="doc.text.trim()" class="check">
+              <input type="checkbox" v-model="doc.snakeRows" :disabled="busy" @change="holdPrint">
+              Печатать строки змейкой
+            </label>
+            <p v-if="doc.snakeRows" class="meta">Каждая вторая строка пишется справа налево. Проверьте на черновике, как пишет ручка при обратном ходе.</p>
+          </template>
           <template v-if="pageSide&&hasOffset&&problem">
             <p>Проверьте поправку печати для этой стороны.</p>
             <PrintAlignment :doc="doc" :side="pageSide" :profile="paperProfile" expanded/>

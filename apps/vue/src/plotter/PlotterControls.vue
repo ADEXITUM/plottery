@@ -412,6 +412,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <button v-if="canSetContact&&!sample" class="quiet" @click="newPen">Другая тетрадь или ручка · сбросить касания</button>
         <button v-if="canSetContact&&!sample" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Проверить касание этой стороны'}}</button>
         <p v-if="canSetContact&&!showContact&&savedContact" class="meta"><template v-if="advanced">{{paperLabel}} · зазор {{savedContact}} мм. </template>Если изменилась толщина бумаги под ручкой, проверьте касание заново.</p>
+        <slot v-if="!showContact" name="route" :busy="busy"/>
         <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}}</p>
         <div v-if="!showContact" class="print-actions">
           <button v-if="!requireCheck||checked" class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>

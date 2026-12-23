@@ -1,5 +1,6 @@
 import { type Pages, type RenderHand } from '../handwriting/engine'
 import {compose} from './document-layout'
+import {inkStrokes} from '../plotter/sheet-job'
 import type { LetterDocument, Mode, Theme } from '../data/model'
 import { pixels,scanPage,inkPressure } from './scanner'
 import {ascender,lineMetrics,paperMargins} from './margins'
@@ -91,7 +92,16 @@ export function drawTravel(page:SVGSVGElement) {
   if(!inverse) return
   let last:DOMPoint|undefined
   const moves=[]
-  for(const path of page.querySelectorAll<SVGPathElement>('[data-ink] path')) {
+  const ink=page.querySelector<SVGGElement>('[data-ink]')
+  if(ink?.querySelector('[data-reverse-row]')){
+    // Use physical subpaths, including joins and the direction of each row.
+    let strokes
+    try{strokes=inkStrokes(ink)}catch{return}
+    for(let i=1;i<strokes.length;i++){
+      const [x,y]=strokes[i-1].at(-1)!,[a,b]=strokes[i][0]
+      if(Math.hypot(a-x,b-y)>.1)moves.push('M'+x+' '+y+'L'+a+' '+b)
+    }
+  }else for(const path of page.querySelectorAll<SVGPathElement>('[data-ink] path')) {
     const length=path.getTotalLength()
     if(!length) continue
     const matrix=inverse.multiply(path.getScreenCTM()!)

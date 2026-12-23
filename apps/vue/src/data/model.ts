@@ -61,6 +61,7 @@ export interface LetterDocument {
   blocks: DocumentBlock[]
   alignments?:Alignment[]
   paragraphStyles?:ParagraphStyle[]
+  snakeRows?:boolean
   marks?:InkMark[]
   margins?:PaperMargins
   bedPlacement?:BedPlacement

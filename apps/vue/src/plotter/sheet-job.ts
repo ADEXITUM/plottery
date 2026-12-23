@@ -48,8 +48,22 @@ export function inkStrokes(ink:SVGGElement,validate?:(x:number,y:number)=>void) 
   if(!screen) throw Error('Откройте размещение листа на столе.')
   const inverse=screen.inverse(),strokes:PenPoint[][]=[]
   let count=0
+  // Finish all joins in source order before traversing a row backwards.
+  let reverseRow:Element|null=null,rowStart=0
+  function finishRow(){
+    if(!reverseRow)return
+    const row=strokes.splice(rowStart)
+    for(let i=row.length-1;i>=0;i--)strokes.push(row[i].reverse())
+  }
   let previousPath:SVGPathElement|undefined
   for(const path of ink.querySelectorAll('path')) {
+    const row=path.closest?.('[data-reverse-row]')??null
+    if(row!==reverseRow){
+      finishRow()
+      reverseRow=row
+      rowStart=strokes.length
+      previousPath=undefined
+    }
     const mat=path.getScreenCTM(),d=path.getAttribute('d')
     // A join is emitted between its two glyph groups. Only their bordering
     // subpaths are eligible, even when other strokes share an endpoint.
@@ -93,5 +107,6 @@ export function inkStrokes(ink:SVGGElement,validate?:(x:number,y:number)=>void) 
       if(index===subpaths.length-1) previousPath=path
     }
   }
+  finishRow()
   return strokes
 }

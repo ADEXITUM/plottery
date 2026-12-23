@@ -31,6 +31,25 @@ test('letter connectors keep the pen down only at matching ends of adjacent glyp
   assert.deepEqual(exportLengths([before,path(flow,'M110 100L111 100'),after,accent]),[2,2,2,2,2])
 })
 
+test('snake reverses joined text strokes and their points after transforms, leaving adjacent objects unchanged',()=>{
+  const matrix={a:0,b:-1,c:1,d:0,e:0,f:160,inverse(){return this},multiply(){return this}}
+  const row={},left={},right={}
+  const path=(parent,d,reverse=true)=>({
+    parentElement:parent,getAttribute:()=>d,hasAttribute:()=>false,getScreenCTM:()=>matrix,closest:()=>reverse?row:null,
+  })
+  const paths=[
+    path({},'M10 40L20 40',false),
+    path(left,'M10 50L12 50'),
+    {...path(row,'M12 50L14 50'),hasAttribute:key=>key==='data-pen-join',previousElementSibling:left,nextElementSibling:right},
+    path(right,'M14 50L16 50 M17 50L20 50'),
+    path({},'M12 60L22 60',false),
+  ]
+  const ink={ownerSVGElement:{getScreenCTM:()=>matrix},querySelectorAll:()=>paths}
+  assert.deepEqual(sheetJob(ink,{edge:'none',depth:0},{x:0,y:0,w:190,h:200}).strokes,[
+    [[40,150],[40,140]],[[50,140],[50,143]],[[50,144],[50,146],[50,148],[50,150]],[[60,148],[60,138]],
+  ])
+})
+
 test('curve thinning stays within 0.035 mm on the bed and preserves lifts and small closed marks',()=>{
   const screen={inverse(){return this},multiply(m){return m}}
   const mat={a:0,b:1.7,c:-.9,d:.12,e:70,f:75}
