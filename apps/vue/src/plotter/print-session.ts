@@ -6,6 +6,8 @@ import {savedRenderHand} from '../handwriting/engine'
 import {plotter,dismissedPlotterRun,silencePage,restoreInterruption} from './controller'
 import {usePrintArchive,printSeries} from './print-archive'
 
+export type PrintRange={first:number;last:number}
+
 export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(index:number)=>void,
   returnToEditor:()=>void,openHistory:()=>void){
   restoreInterruption()
@@ -13,7 +15,10 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   const bedOpen=ref(false)
   const printing=ref(false)
   const singlePage=ref(false)
-  function showBed(print=false,single=false){
+  const pageRange=ref<PrintRange>()
+  let sentRange:PrintRange|undefined
+  function showBed(print=false,single=false,range?:PrintRange){
+    pageRange.value=range
     singlePage.value=single
     printing.value=print
     bedOpen.value=true
@@ -39,6 +44,7 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   function rememberPrint(source?:Records){
     // A series can continue from a local snapshot after edits. Keep the link to
     // the editable original for every subsequent page, even with the wizard closed.
+    sentRange=pageRange.value
     printedEditorRecords.value=source?JSON.stringify(source):requestedPrintRecords
     requestedPrintRecords=''
   }
@@ -49,16 +55,21 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
   const editedSincePrint=computed(()=>{
     if(!printedEditorRecords.value||plotter.value?.phase!=='print'||plotter.value.busy)return false
     const sent=JSON.parse(printedEditorRecords.value) as Records
+    const s=plotter.value
+    if(sentRange&&(s.singlePage?s.page:s.page+1)>Math.min(sentRange.last,count()))return false
     return sent.document.id===doc.id&&(JSON.stringify(sent.document)!==JSON.stringify(doc)||
       JSON.stringify(sent.handwriting)!==JSON.stringify(store.state.handwriting))
   })
   function continueEdited(){
     const status=plotter.value
-    if(!status||status.busy)return
+    if(!status||status.busy||!editedSincePrint.value)return
+    printCopy.value=undefined
     dismissPrevious()
     returnToEditor()
-    turnPage(Math.min(count()-1,status.singlePage?status.page-1:status.page))
-    showBed(true,!!status.singlePage)
+    const first=status.singlePage?status.page:status.page+1
+    const last=Math.min(sentRange?.last??count(),count())
+    turnPage(Math.min(count()-1,first-1))
+    showBed(true,!!status.singlePage,sentRange&&{first,last})
   }
   function showPrintHistory(){
     silencePage()
@@ -71,13 +82,14 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     const index=(plotter.value?.page??1)-1
     const saved=printedEditorRecords.value&&printedEditorRecords.value!==JSON.stringify(store.state)
       ?reactive(JSON.parse(printedEditorRecords.value) as Records):undefined
+    pageRange.value=sentRange
     singlePage.value=!!plotter.value?.singlePage
     if(saved){
       printCopy.value=saved
       copyPage.value=index
     }else{
       turnPage(index)
-      showBed(true,singlePage.value)
+      showBed(true,singlePage.value,sentRange)
     }
   }
   const copyPages=computed(()=>{
@@ -85,18 +97,20 @@ export function usePrintSession(indexNow:()=>number,count:()=>number,turnPage:(i
     if(!r)return
     return typeset(r.document,savedRenderHand(r.handwriting),r.user.bed)
   })
-  async function printCurrent(scope:'document'|'page',selection=indexNow()) {
-    const single=scope==='page'
-    const index=single?selection:0
+  async function printCurrent(scope:'document'|'page'|'range',selection=indexNow(),last=count()) {
+    const index=scope==='document'?0:selection
+    const range=scope==='range'?{first:index+1,last}:undefined
+    if(range&&(!Number.isInteger(last)||last<range.first||last>count()))return
+    const single=scope==='page'||range?.first===last
     if(!Number.isInteger(index)||index<0||index>=count())return
     if(plotter.value?.busy){resumePrint();return}
     if(plotter.value?.phase==='print')dismissPrevious()
     resetSeries()
     turnPage(index)
-    showBed(true,single)
+    showBed(true,single,range)
   }
   return {
-    bedOpen,printing,singlePage,showBed,printCopy,copyPage,copyPages,
+    bedOpen,printing,singlePage,pageRange,showBed,printCopy,copyPage,copyPages,
     trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
     resumePrint,printCurrent,editedSincePrint,continueEdited,
   }

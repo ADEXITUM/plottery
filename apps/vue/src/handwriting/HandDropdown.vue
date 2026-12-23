@@ -21,6 +21,12 @@ function position(){
   panel.value.style.width=trigger.value.offsetWidth+'px'
   placePopover(trigger.value,panel.value,'start')
 }
+defineExpose({openMenu(){
+  trigger.value?.scrollIntoView({block:'center'})
+  trigger.value?.focus({preventScroll:true})
+  panel.value?.showPopover()
+  position()
+}})
 function close(){
   panel.value?.hidePopover()
   hovering.value=undefined

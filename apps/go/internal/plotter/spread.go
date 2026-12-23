@@ -46,7 +46,7 @@ func (d *Service) PrintSpread(left, right, speed string, onParked func(Status)) 
 		return fmt.Errorf("правая страница: %w", err)
 	}
 	if !sheet.SameOpenSpread(a, b) || a.Page == nil || b.Page == nil ||
-		a.Page.Single || b.Page.Single || a.Page.Number+1 != b.Page.Number || a.Page.Total != b.Page.Total ||
+		a.Page.Single || b.Page.Single || a.Page.Number+1 != b.Page.Number || a.Page.Total != b.Page.Total || a.Page.End != b.Page.End ||
 		a.Page.Side != "" || b.Page.Side != "" {
 		return errors.New("нужны соседние страницы одного неподвижного разворота слева направо")
 	}

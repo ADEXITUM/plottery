@@ -33,12 +33,13 @@ type Clip struct {
 type Page struct {
 	Number int    `json:"number"`
 	Total  int    `json:"total"`
+	End    int    `json:"end,omitempty"` // Inclusive selected range boundary, zero for the full document.
 	Side   string `json:"side,omitempty"`
 	Single bool   `json:"single,omitempty"` // Print just this page, preserving its document number.
 }
 
 func (job *Job) NeedsPageTurn() bool {
-	if job.Page == nil || job.Page.Single || job.Page.Number >= job.Page.Total {
+	if job.Page == nil || job.Page.Single || job.Page.Number >= job.Page.Total || (job.Page.End != 0 && job.Page.Number >= job.Page.End) {
 		return false
 	}
 	if job.Page.Side != "" {
@@ -154,7 +155,8 @@ func (job *Job) Validate() error {
 	if job.Face != "" && (job.Version != 2 || !slices.Contains(PaperFaces, job.Face)) {
 		return errors.New("неизвестная сторона разворота")
 	}
-	if job.Page != nil && (job.Version != 2 || job.Page.Number < 1 || job.Page.Number > job.Page.Total) {
+	if job.Page != nil && (job.Version != 2 || job.Page.Number < 1 || job.Page.Number > job.Page.Total ||
+		(job.Page.End != 0 && (job.Page.End < job.Page.Number || job.Page.End > job.Page.Total))) {
 		return errors.New("некорректный номер страницы документа")
 	}
 	if job.Page != nil && !slices.Contains([]string{"", "left", "right"}, job.Page.Side) {

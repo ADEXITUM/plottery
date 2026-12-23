@@ -141,4 +141,84 @@ async function series(right,upright=false,pair=false){
     throw e
   }finally{await page.close()}
 }
-try{await Promise.all(process.argv.includes('--spread')?[series(false,false,true)]:[series(false),series(true),series(false,true),series(false,false,true)])}finally{await browser.close()}
+async function range(){
+  const page=await browser.newPage({viewport:{width:390,height:844}})
+  page.setDefaultTimeout(30000)
+  const button=name=>page.getByRole('button',{name,exact:true})
+  const click=name=>button(name).click()
+  await page.addInitScript(()=>{
+    window.jobs=[]
+    window.Worker=class extends Worker{
+      postMessage(m,...rest){
+        if(m.method==='PrintPageAtSpeed')window.jobs.push(JSON.parse(m.args[0]).page)
+        return super.postMessage(m,...rest)
+      }
+    }
+  })
+  try{
+    await page.goto(url.href)
+    await click('Начать с чистого листа')
+    await page.locator('#phrase:focus').waitFor()
+    await page.keyboard.insertText(Array(65).fill('а').join('\n'))
+    await click('Бумага')
+    await page.getByRole('button',{name:/^Обычная тетрадь/}).click()
+    await page.waitForTimeout(500)
+    await page.evaluate(()=>new Promise((resolve,reject)=>{
+      const req=indexedDB.open('plottery-library')
+      req.onsuccess=()=>{
+        const tx=req.result.transaction(['drafts','hands'],'readwrite')
+        tx.objectStore('drafts').get('personal-hand').onsuccess=e=>{
+          const handwriting=e.target.result.value
+          handwriting.hand.slant=23
+          tx.objectStore('hands').add({id:'alternate',name:'Новый наклон',author:'',updatedAt:new Date().toISOString(),handwriting})
+        }
+        tx.oncomplete=()=>resolve()
+        tx.onabort=()=>reject(tx.error)
+      }
+    }))
+    await page.reload()
+    await click('Печать')
+    const from=page.getByLabel('С какой страницы'),to=page.getByLabel('По какую страницу')
+    await from.fill('2')
+    for(const value of ['','0','1','2.5','50']){
+      await to.fill(value)
+      assert.ok(await button('Печатать диапазон').isDisabled())
+    }
+    await to.fill('3')
+    await click('Печатать диапазон')
+    const picker=page.getByLabel('Печатать со страницы')
+    assert.deepEqual(await picker.locator('option').evaluateAll(opts=>opts.map(o=>o.value)),['1','2'])
+    await click('Подключить симулятор')
+    await click('Тетрадь уложена')
+    await click('Напечатать страницу 2')
+    await click('Пауза')
+    await page.getByText('На паузе · ручка поднята').waitFor()
+    await click('Сменить почерк')
+    await page.locator('.hand-list:popover-open').waitFor()
+    await click('Новый наклон')
+    await page.getByRole('button',{name:'Выбрать почерк · Новый наклон'}).waitFor()
+    await page.getByRole('button',{name:'Ускорить мой почерк'}).waitFor()
+    await click('Вернуться к печати')
+    await click('Продолжить')
+    await button('Открыть исправленную версию для печати').waitFor()
+    await click('Лист перевёрнут · к странице 3')
+    assert.equal(await button('Печатать разворот').count(),0)
+    await click('Напечатать страницу 3')
+    await button('Готово').waitFor()
+    assert.equal(await button('К правой странице 4').count(),0)
+    assert.deepEqual(await page.evaluate(()=>window.jobs.map(p=>[p.number,p.end,p.total])),[[2,3,4],[3,3,4]])
+    await click('Готово')
+    await click('Печать')
+    await from.fill('1')
+    await to.fill('2')
+    await click('Печатать диапазон')
+    await click('Тетрадь уложена')
+    await click('Печатать разворот')
+    await button('Готово').waitFor()
+    assert.equal(await page.getByText('Переверните лист',{exact:true}).count(),0)
+    console.log('Range, pause, hand menu, resume, bounded pair and final right page passed')
+  }catch(e){console.error((await page.locator('body').innerText()).slice(-700));throw e}
+  finally{await page.close()}
+}
+try{if(process.argv.includes('--range'))await range()
+else await Promise.all(process.argv.includes('--spread')?[series(false,false,true)]:[range(),series(false),series(true),series(false,true),series(false,false,true)])}finally{await browser.close()}

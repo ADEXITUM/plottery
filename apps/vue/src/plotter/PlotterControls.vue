@@ -14,7 +14,7 @@ import {track} from '../pilot/track'
 import HelpRequest from '../pilot/HelpRequest.vue'
 import Icon from '../components/Icon.vue'
 const {commands,plotter,silencePage,acceptStatus,dismissedPlotterRun}=useController()
-const props=defineProps<{sample?:boolean;discover?:boolean;replaySpeed?:'standard'|'fast';archivePage?:(job:string,speed:'standard'|'fast',right?:string)=>Promise<void>;advanced:boolean;singlePage?:boolean;makeJob:()=>string;rightJob?:{error?:string;raw?:string;strokes?:PenPoint[][]};strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:Pick<DocumentPages,'count'>;
+const props=defineProps<{sample?:boolean;discover?:boolean;replaySpeed?:'standard'|'fast';archivePage?:(job:string,speed:'standard'|'fast',right?:string)=>Promise<void>;advanced:boolean;singlePage?:boolean;lastPage?:number;makeJob:()=>string;rightJob?:{error?:string;raw?:string;strokes?:PenPoint[][]};strokes?:PenPoint[][];contactProbe?:string;side?:'left'|'right';face:string;ready:boolean;problem:string;profile:BedProfile;page:number;pages:Pick<DocumentPages,'count'>;
   sameJob:boolean;paperReady:boolean;printHeld:boolean;step:'device'|'paper'|'print';placementHeading:string;placementSteps:string[];turnedSpread:boolean}>()
 const api=commands,error=ref(''),pending=ref(false)
 const width=ref(travel.width),height=ref(travel.height)
@@ -27,11 +27,11 @@ const pilot=import.meta.env.VITE_EDITION==='demo'||import.meta.env.VITE_EDITION=
 const refused=ref(false),clearance=ref(false)
 const modelConfirmed=ref(false),tableConfirmed=ref(false)
 const canConnect=computed(()=>!busy.value&&parkReachable.value&&(!props.sample||props.discover||(modelConfirmed.value&&tableConfirmed.value)))
-const emit=defineEmits<{pending:[active:boolean];problem:[detail:string];checking:[];next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast',right?:string];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean];useStop:[on:boolean]}>()
+const emit=defineEmits<{handwriting:[];pending:[active:boolean];problem:[detail:string];checking:[];next:[];done:[];history:[];settings:[];requested:[job:string,speed:'standard'|'fast',right?:string];started:[];rejected:[];confirmPaper:[];guide:[];holdPrint:[];step:[step:typeof props.step];contactPanel:[open:boolean];useStop:[on:boolean]}>()
 const repeat=ref(false)
 watch([()=>props.page,()=>props.pages,()=>plotter.value?.run],()=>{repeat.value=false})
 const finished=computed(()=>plotter.value?.phase==='print'&&!plotter.value.busy&&props.sameJob&&!repeat.value)
-const hasNext=computed(()=>!props.singlePage&&props.page<props.pages.count)
+const hasNext=computed(()=>!props.singlePage&&props.page<(props.lastPage??props.pages.count))
 const nextLabel=computed(()=>{
   const next=' · к странице '+(props.page+1)
   if(plotter.value?.turnPage)return 'Лист перевёрнут'+next
@@ -268,6 +268,10 @@ function preventHeldActivation(event:KeyboardEvent){
 <template>
   <section class="device-workflow" aria-label="Печать страницы">
     <PrintStatus :hide-finished="!finished||step!=='print'" :replay="!!replaySpeed"/>
+    <div v-if="!requireCheck&&plotter?.busy&&plotter.phase==='print'">
+      <button class="quiet" @click="emit('handwriting')">Сменить почерк</button>
+      <p class="meta">Откроется редактор. Уже отправленная страница или пара допишется прежним почерком.</p>
+    </div>
     <div v-if="!plotter?.busy" ref="workflow" class="workflow-main">
       <template v-if="refused">
         <h3>Пока не удалось подтвердить совместимость</h3>
@@ -389,6 +393,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <button class="primary" :disabled="busy" @click="emit('step','device')">К настройке пера</button>
       </template>
       <template v-else-if="finished">
+        <slot name="edited"/>
         <p v-if="hasNext&&!plotter.turnPage">{{face==='upright-left'?'Правая страница — на сетку, левая — на опору.':face==='lower'?'Оставьте разворот на месте.':side?'Уложите следующую страницу по схеме.':'Положите следующий лист на стол.'}}</p>
         <button v-if="hasNext" class="primary" @click="nextPage">{{nextLabel}}</button>
         <button v-else class="primary" @click="silencePage();dismissedPlotterRun=plotter.run;emit('done')">Готово</button>

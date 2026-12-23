@@ -82,7 +82,7 @@ const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
 const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
 const {
-  bedOpen,printing,singlePage,showBed,printCopy,copyPage,copyPages,
+  bedOpen,printing,singlePage,pageRange,showBed,printCopy,copyPage,copyPages,
   trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
   resumePrint,printCurrent,editedSincePrint,continueEdited,
 }=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'))
@@ -487,12 +487,22 @@ function undoSpeed(){
   priorSpeed.value=undefined
 }
 function applySpeed(patch:Partial<Records['handwriting']['hand']>){
-  if(printLocked.value||plotter.value?.busy)return
+  if(printLocked.value)return
   const hand={...handwriting.hand,...patch}
   delete hand.review
   const before=snapshot(handwriting)
   applyStyle({...handwriting,hand,savedId:undefined})
   priorSpeed.value={before,after:JSON.stringify(handwriting)}
+}
+const handMenu=ref<InstanceType<typeof HandDropdown>>()
+async function changePrintingHand(){
+  bedOpen.value=false
+  printCopy.value=undefined
+  returnToEditor()
+  tool.value='text'
+  toolsExpanded.value=true
+  await nextTick()
+  handMenu.value?.openMenu()
 }
 function applyStyle(value:Records['handwriting']) {
   if(printLocked.value)return
@@ -594,7 +604,7 @@ async function download(all=false) {
 <div v-if="!bedOpen&&!printCopy" class="status-strip">
   <PrintStatus compact @resume="resumePrint">
     <template v-if="editedSincePrint">
-      <p>Есть правки. «Вернуться к печати» откроет прежнюю версию.</p>
+      <p>«Вернуться к печати» откроет прежнюю версию. После смены почерка проверьте переносы и начало следующей страницы.</p>
       <button class="quiet" :disabled="!canOutput" @click="continueEdited">Открыть исправленную версию для печати</button>
     </template>
   </PrintStatus>
@@ -606,7 +616,7 @@ async function download(all=false) {
       <h1 v-else>Экспорт документа</h1>
       <div v-if="editing" class="working-details">
         <button class="paper-shortcut" :disabled="printLocked" aria-label="Выбрать бумагу" @click="openPaper"><Icon name="page"/>{{paperName}} · {{rulings[doc.ruling]}}<span aria-hidden="true">⌄</span></button>
-        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex" :doc="doc" :bed="user.bed" :hand="printLocked||plotter?.busy?undefined:renderHand" @apply="applySpeed"/>
+        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex" :doc="doc" :bed="user.bed" :hand="printLocked?undefined:renderHand" @apply="applySpeed"/>
         <button v-if="priorSpeed&&!printLocked" class="link-btn" @click="undoSpeed">Вернуть прежний почерк</button>
       </div>
       <p v-else>{{doc.title || 'Без названия'}}</p>
@@ -670,7 +680,7 @@ async function download(all=false) {
         <div v-show="toolsVisible">
         <section v-if="tool==='text'" class="text-settings">
           <div class="hand-controls">
-            <HandDropdown @apply="applyStyle" @settings="openLibrary('hands')"/>
+            <HandDropdown ref="handMenu" @apply="applyStyle" @settings="openLibrary('hands')"/>
             <div class="hand-shortcuts">
               <button class="quiet" @click="styleSource='adjust'"><Icon name="tune"/>Настроить</button>
               <button class="quiet" @click="styleSource='photo'"><Icon name="camera"/>По фото</button>
@@ -803,8 +813,14 @@ async function download(all=false) {
     </aside>
   </div>
 </main>
-<BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
-<BedDialog :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined"/>
+<BedDialog :page-range="pageRange" @handwriting="changePrintingHand" :single-page="singlePage" @history="showPrintHistory" v-if="bedOpen&&store.ready" :doc="doc" :user="user" :pages="pages" :index="pageIndex" :printing="printing" @turn="turnPage" @requested="requestCurrentPrint" @started="rememberPrint()" @rejected="localPrinting=undefined" @close="bedOpen=false"/>
+<BedDialog :page-range="pageRange" @handwriting="changePrintingHand" :single-page="singlePage" @history="showPrintHistory" v-if="printCopy&&copyPages" :key="printCopy.document.title" :doc="printCopy.document" :user="printCopy.user" :pages="copyPages" :index="copyPage" printing @turn="copyPage=$event" @requested="(job,speed,right)=>trackPrint(job,speed,printCopy,right)" @started="rememberPrint(printCopy)" @close="printCopy=undefined">
+  <template #edited v-if="editedSincePrint">
+    <p>В редакторе есть изменения. Проверьте стык страниц после смены почерка.</p>
+    <button class="quiet" :disabled="!canOutput" @click="continueEdited">Открыть исправленную версию для печати</button>
+    <p class="meta">Для продолжения прежним почерком выберите переход ниже.</p>
+  </template>
+</BedDialog>
 <StudioGuide @choose="action=>{if(firstVisit)onDocumentOpened();closeGuide();returnToEditor();nextTick(()=>addMaterial(action))}" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :at-caret="hasCaret" :can-print="!plotter?.busy" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>

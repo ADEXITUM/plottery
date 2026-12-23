@@ -10,7 +10,7 @@ interface Job {
   clip:BedProfile
   paper:[PenPoint,PenPoint]
   face?:'lower'|'upper'|'upright-left'|'upright-right'
-  page:{number:number;total:number;single?:boolean;side?:'left'|'right'}
+  page:{number:number;total:number;end?:number;single?:boolean;side?:'left'|'right'}
   home?:PenPoint
   inkTop?:number
   strokes:PenPoint[][]
@@ -37,6 +37,7 @@ function parse(raw:string):Job {
     (job.face!==undefined&&!['lower','upper','upright-left','upright-right'].includes(job.face))||
     !Number.isSafeInteger(job.page?.number)||!Number.isSafeInteger(job.page.total)||
     job.page.number<1||job.page.total<job.page.number||
+    (job.page.end!==undefined&&(!Number.isSafeInteger(job.page.end)||job.page.end<job.page.number||job.page.end>job.page.total))||
     (job.page.side!==undefined&&!['left','right'].includes(job.page.side))||
     (job.page.single!==undefined&&typeof job.page.single!=='boolean')||
     (job.inkTop!==undefined&&!Number.isFinite(job.inkTop))||(job.home!==undefined&&!point(job.home))||

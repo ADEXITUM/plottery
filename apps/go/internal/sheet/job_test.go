@@ -29,6 +29,19 @@ func TestLoadSheetBeforeOpeningPort(t *testing.T) {
 	}
 }
 
+func TestRangeBoundary(t *testing.T) {
+	for _, end := range []int{-1, 1, 2, 3, 5} {
+		raw := fmt.Sprintf(`{"version":2,"device":"BtWriter","space":"grid-mm-right-down","clip":{"edge":"none","depth":0},"paper":[[30,25],[200,290]],"home":[200,30],"face":"upper","page":{"number":2,"total":4,"end":%d},"strokes":[[[45,50],[46,55]]]}`, end)
+		job, err := Read(strings.NewReader(raw))
+		if (err == nil) != (end >= 2 && end <= 4) {
+			t.Fatalf("end %d: %v", end, err)
+		}
+		if err == nil && job.NeedsPageTurn() != (end > 2) {
+			t.Fatalf("unexpected turn for end %d", end)
+		}
+	}
+}
+
 func TestMeasuredPageLimits(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "notebook.json")
 	for _, tc := range []struct {
