@@ -184,20 +184,80 @@ async function startAndCompare(){
     await page.locator('.estimate').getByText(/Весь документ/).waitFor()
     const joins=()=>page.locator('.sheet-frame [data-pen-join]').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('d')))
     const old=await joins()
-    await click('Сравнить время')
+    await click('Ускорить мой почерк')
     const review=page.locator('dialog[aria-labelledby="speed-title"]')
+    await review.getByText(/5000 мм/).waitFor()
     await review.locator('section').nth(1).waitFor()
     assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth))
     assert.ok(await review.locator('[data-pen-join][stroke="#008475"]').count()>0)
     await click('Оставить текущий')
     assert.deepEqual(await joins(),old)
-    await click('Сравнить время')
+    await click('Ускорить мой почерк')
+    // The fastest option can have fewer visible joins per page after reflow.
+    // Exercise the unchanged-layout connection-only control for this assertion.
+    await review.getByRole('button',{name:/^Связнее ·/}).click()
     await click('Применить к документу')
     await page.waitForFunction(n=>document.querySelectorAll('.sheet-frame [data-pen-join]').length>n,old.length)
     await click('Вернуть прежний почерк')
     await page.waitForFunction(n=>document.querySelectorAll('.sheet-frame [data-pen-join]').length===n,old.length)
     assert.deepEqual(await joins(),old)
     console.log('Direct PDF start, multi-page time comparison, apply and restore passed')
+  }finally{await page.close()}
+}
+
+async function savedFastHand(){
+  const page=await browser.newPage({viewport:{width:360,height:800}})
+  page.setDefaultTimeout(12000)
+  const click=name=>page.getByRole('button',{name,exact:true}).click()
+  const review=page.locator('dialog[aria-labelledby="speed-title"]')
+  try{
+    await page.addInitScript(()=>{
+      const legacy=(kind,id,value)=>localStorage.setItem('plottery.v1.'+kind+'.'+id,JSON.stringify({id,value,version:1}))
+      localStorage.setItem('plottery.print-speed','standard')
+      legacy('user','local-user',{name:'Тест',theme:'tide',onboarded:true})
+      legacy('handwriting','personal-hand',{
+        hand:{family:'round',slant:12,joins:100,roughness:28,spacing:0,size:80,width:79,seed:17,
+          forms:{т:[12],р:[3],и:[0]},locked:['joins']},
+        notebook:{text:'и',letters:{и:[[[0,-18],[2,-1],[12,-18],[13,-2]]]}},passages:{ru:0,en:0},
+      })
+      legacy('document','current-letter',{title:'Проба',text:'Тетрадь, перо и три трамвая. '.repeat(32),
+        format:'a4',orientation:'portrait',ruling:'plain',ink:'blue',strength:52,scanSeed:7,blocks:[]})
+    })
+    await page.goto(url.href)
+    const ink=()=>page.locator('.sheet-frame path').evaluateAll(paths=>paths.map(p=>p.getAttribute('d')))
+    await page.getByRole('button',{name:'Ускорить мой почерк'}).waitFor()
+    const before=await ink()
+    await click('Ускорить мой почерк')
+    await review.getByText(/1800 мм/).waitFor()
+    await page.keyboard.press('Escape')
+    await click('Ускорить мой почерк')
+    await review.locator('section').nth(1).waitFor()
+    assert.ok(await review.evaluate(el=>el.scrollWidth<=el.clientWidth))
+    const lifts=await review.locator('section').evaluateAll(items=>items.map(e=>Number(e.innerText.match(/Подъёмы \((\d+)\)/)[1])))
+    assert.ok(lifts[1]<lifts[0])
+    const time=await review.locator('strong').first().innerText()
+    await review.getByLabel('Зазор для оценки').fill('2')
+    assert.notEqual(await review.locator('strong').first().innerText(),time)
+    await review.getByLabel('Название быстрого почерка').fill('Быстрая копия')
+    await click('Сохранить отдельно')
+    await review.getByText(/В моих почерках есть/).waitFor()
+    await click('Оставить текущий')
+    assert.deepEqual(await ink(),before)
+    await page.reload()
+    await page.setViewportSize({width:1280,height:860})
+    await page.locator('.hand-select').click()
+    await page.getByRole('button',{name:/Быстрая копия/}).click()
+    assert.notDeepEqual(await ink(),before)
+    const entry=await page.evaluate(()=>new Promise(resolve=>{
+      const req=indexedDB.open('plottery-library')
+      req.onsuccess=()=>{req.result.transaction('hands').objectStore('hands').getAll().onsuccess=e=>resolve(e.target.result)}
+    }))
+    assert.equal(entry.length,1)
+    assert.equal(entry[0].handwriting.hand.width,79)
+    assert.equal(entry[0].handwriting.hand.size,80)
+    assert.deepEqual(entry[0].handwriting.hand.forms.и,[0])
+    assert.deepEqual(entry[0].handwriting.notebook.letters.и,[[[0,-18],[2,-1],[12,-18],[13,-2]]])
+    console.log('Fast hand at 100%, measured gap, personal strokes, separate save, cancel, reload and explicit speed passed')
   }finally{await page.close()}
 }
 
@@ -215,7 +275,7 @@ async function markdown(raw){
   }finally{await page.close()}
 }
 try{
-  if(!baseline)await startAndCompare()
+  if(!baseline){await startAndCompare();await savedFastHand()}
   const source=await materials()
   if(!baseline)for(const flag of [false,true]){await recovery(flag);await markdown(flag)}
   for(const width of [1280,390])await run(width,source)

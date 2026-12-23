@@ -275,6 +275,16 @@ test('a higher resolution crop restores a missing letter bar and dot in original
     assert.ok(y+offset[1]>=5&&y+offset[1]<11)
   }
 })
+test('letter samples keep internal travel, exclude parking and scale linearly with clearance',()=>{
+  const strokes=[[[10,20],[13,24]],[],[[16,28],[19,32]]]
+  const sample=motionTime(strokes,'fast',1,3,null)
+  assert.equal(sample.lifts,2)
+  assert.ok(Math.abs(sample.seconds-1.12*60*(15/5000+12/1200))<1e-9)
+  assert.ok(Math.abs(sample.travelSeconds-1.12*60*5/5000)<1e-9)
+  const full=motionTime(strokes,'fast',1,3,[0,0])
+  assert.ok(full.travelSeconds>sample.travelSeconds)
+  assert.ok(Math.abs(motionTime(strokes,'fast',1,5,null).seconds-sample.seconds-sample.verticalSeconds*2/3)<1e-9)
+})
 test('short and long transfers both cost one full measured gap up and down per stroke',()=>{
   for(const x of [2,40]){
     const lines=[[[0,0],[1,0]],[],[[x,0],[x+1,0]]]

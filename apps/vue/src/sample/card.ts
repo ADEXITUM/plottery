@@ -2,7 +2,7 @@ import type {LetterDocument,PenPoint,Records} from '../data/model'
 import {savedRenderHand} from '../handwriting/engine'
 import {defaultBed,inkBounds,onBed,paperTopReach,placementProblem,sheetTransform,upperRightPark} from '../plotter/bed'
 import {sheetJob} from '../plotter/sheet-job'
-import {estimateSeconds} from '../plotter/timing'
+import {defaultPrintSpeed,estimateSeconds} from '../plotter/timing'
 import {element} from '../rendering/block-drawing'
 import {size,typeset} from '../rendering/pages'
 import {sampleHandwriting} from './draft'
@@ -69,7 +69,7 @@ export function makeSample(handwriting:Records['handwriting']):SampleCard{
     if(issue)throw new SampleOverflow()
     const rect=onBed({x:0,y:0,...sheet},sheet,placement)
     const job=sheetJob(ink,defaultBed,rect,undefined,upperRightPark,paperTopReach(paper.format))
-    if(estimateSeconds(job.strokes,'standard')>600)
+    if(estimateSeconds(job.strokes,defaultPrintSpeed)>600)
       throw Error('Расчётное время образца больше 10 минут. Упростите штрихи личных букв в мастерской.')
     const page={number:1,total:1,single:true}
     return {preview,pages,points:job.strokes,job:JSON.stringify({...job,page}),strokes:job.strokes.length}

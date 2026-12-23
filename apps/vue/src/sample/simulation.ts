@@ -2,6 +2,7 @@ import {computed,onScopeDispose,reactive,ref,shallowRef,watch} from 'vue'
 import {checked,parked,type Snapshot} from './sample-status'
 import type {PlotterStatus} from '../plotter/protocol'
 import {isCurrentStatus,jobDigest} from '../plotter/status'
+import {defaultPrintSpeed} from '../plotter/timing'
 import {webPlotter} from '../plotter/web'
 
 type Phase='idle'|'preparing'|'ready'|'printing'|'done'|'stopped'|'error'
@@ -109,7 +110,7 @@ export function useSimulation(card:()=>{job?:string}|undefined,bridge=webPlotter
     phase.value='printing'
     error.value=''
     try{
-      const s=await run(()=>api.PrintPageAtSpeed(job.raw,'standard'))
+      const s=await run(()=>api.PrintPageAtSpeed(job.raw,defaultPrintSpeed))
       error.value=''
       if(s.phase==='stopped'){
         prepared=undefined

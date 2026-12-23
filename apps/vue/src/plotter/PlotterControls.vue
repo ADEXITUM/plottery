@@ -8,7 +8,7 @@ import {useController} from './controller'
 import type {BedProfile,PenPoint} from '../data/model'
 import type {DocumentPages} from '../rendering/document-layout'
 import {printSpeed as studioSpeed} from './print-speed'
-import {approximate,estimateSeconds} from './timing'
+import {approximate,defaultPrintSpeed,estimateSeconds} from './timing'
 import PrintStatus from './PrintStatus.vue'
 import {track} from '../pilot/track'
 import HelpRequest from '../pilot/HelpRequest.vue'
@@ -22,7 +22,7 @@ const parkReachable=computed(()=>width.value>upperRightStop.x-upperRightPark.x+.
 const requireCheck=!!props.sample||!!props.replaySpeed
 const internalSim=import.meta.env.VITE_INTERNAL_SIM==='1'&&!requireCheck
 const simulate=ref(internalSim)
-const printSpeed=props.sample?ref<'standard'>('standard'):props.replaySpeed?ref(props.replaySpeed):studioSpeed
+const printSpeed=props.sample?ref(defaultPrintSpeed):props.replaySpeed?ref(props.replaySpeed):studioSpeed
 const pilot=import.meta.env.VITE_EDITION==='demo'||import.meta.env.VITE_EDITION==='pro'
 const refused=ref(false),clearance=ref(false)
 const modelConfirmed=ref(false),tableConfirmed=ref(false)
@@ -413,7 +413,7 @@ function preventHeldActivation(event:KeyboardEvent){
         <button v-if="canSetContact&&!sample" type="button" class="quiet" @click="contactOpen=!contactOpen">{{contactOpen?'Закрыть настройку':'Проверить касание этой стороны'}}</button>
         <p v-if="canSetContact&&!showContact&&savedContact" class="meta"><template v-if="advanced">{{paperLabel}} · зазор {{savedContact}} мм. </template>Если изменилась толщина бумаги под ручкой, проверьте касание заново.</p>
         <slot v-if="!showContact" name="route" :busy="busy"/>
-        <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}}</p>
+        <p v-if="estimate&&!showContact" class="meta">Печать страницы {{estimate}} · {{printSpeed==='fast'?'5000':'1800'}} мм/мин</p>
         <div v-if="!showContact" class="print-actions">
           <button v-if="!requireCheck||checked" class="primary" :disabled="busy||printHeld" @keydown="preventHeldActivation" @click="printPage"><Icon name="plot"/>Напечатать страницу {{page}}</button>
           <p v-if="checked" role="status">Ручка поднята над первым штрихом.</p>

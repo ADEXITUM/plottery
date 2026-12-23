@@ -413,12 +413,30 @@ func TestCalibrationLine(t *testing.T) {
 	}
 }
 
+func TestQueueFeeds(t *testing.T) {
+	for _, tc := range []struct {
+		q    Queue
+		want [3]int
+	}{
+		{Queue{}, [3]int{5000, 5000, 1200}},
+		{Queue{Scenario: true}, [3]int{5000, 5000, 1200}},
+		{Queue{Gap: true}, [3]int{3000, 1800, 600}},
+		{Queue{Travel: 2400, Writing: 900, Vertical: 500}, [3]int{2400, 900, 500}},
+	} {
+		s := &sheetSession{travelFeed: 3000, writeFeed: 1800, zFeed: penFeed}
+		tc.q.applyFeeds(s)
+		if got := [3]int{s.travelFeed, s.writeFeed, s.zFeed}; got != tc.want {
+			t.Fatalf("feeds %v, want %v", got, tc.want)
+		}
+	}
+}
+
 func TestSheetSpeeds(t *testing.T) {
 	for _, tc := range []struct {
 		name, menu    string
 		travel, write int
 	}{
-		{"defaults", "", 3000, 1800},
+		{"defaults", "", 5000, 5000},
 		{"custom", "6\n2400,900\n", 2400, 900},
 		{"invalid keeps both", "6\n2400,900\n6\n1600,5001\n6\n900.5,600\n6\nwrong\n", 2400, 900},
 	} {
@@ -428,6 +446,7 @@ func TestSheetSpeeds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			Queue{}.applyFeeds(s)
 			job := sheet.Job{Clip: sheet.Clip{Edge: "left", Depth: 14}, Strokes: [][]sheet.Point{{{X: 101, Y: 150}, {X: 102, Y: 150}, {X: 103, Y: 150}}}}
 			input := "100,150\n" + tc.menu + "2\n1\n2\n1\n3\n0\n"
 			var out bytes.Buffer
@@ -449,10 +468,14 @@ func TestSheetSpeeds(t *testing.T) {
 				}
 			}
 			travel, write := tc.travel, tc.write
+			z := 600
+			if tc.menu == "" {
+				z = 1200
+			}
 			want := []int{
 				travel, travel, travel, travel, // raised rehearsal
 				200, 200, // touch test
-				travel, 600, write, write, 600, travel, // write and return
+				travel, z, write, write, z, travel, // write and return
 			}
 			if !reflect.DeepEqual(feeds, want) {
 				t.Fatalf("feeds %v, want %v", feeds, want)

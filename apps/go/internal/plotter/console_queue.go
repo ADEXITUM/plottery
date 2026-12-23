@@ -24,6 +24,14 @@ type Queue struct {
 	Source                    string
 }
 
+func (q Queue) applyFeeds(s *sheetSession) {
+	if q.Travel != 0 {
+		s.travelFeed, s.writeFeed, s.zFeed = q.Travel, q.Writing, q.Vertical
+	} else if !q.Gap {
+		s.useFastFeeds()
+	}
+}
+
 func (q Queue) Run(portName string) error {
 	jobs := q.Jobs
 	ctx, done := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -37,9 +45,7 @@ func (q Queue) Run(portName string) error {
 	if err != nil {
 		return err
 	}
-	if q.Travel != 0 {
-		s.travelFeed, s.writeFeed, s.zFeed = q.Travel, q.Writing, q.Vertical
-	}
+	q.applyFeeds(s)
 	s.scenario = q.Scenario
 	s.corners, _, err = loadCorners(portName)
 	if err != nil {

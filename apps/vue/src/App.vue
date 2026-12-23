@@ -487,7 +487,7 @@ function undoSpeed(){
   priorSpeed.value=undefined
 }
 function applySpeed(patch:Partial<Records['handwriting']['hand']>){
-  if(printLocked.value)return
+  if(printLocked.value||plotter.value?.busy)return
   const hand={...handwriting.hand,...patch}
   delete hand.review
   const before=snapshot(handwriting)
@@ -606,7 +606,7 @@ async function download(all=false) {
       <h1 v-else>Экспорт документа</h1>
       <div v-if="editing" class="working-details">
         <button class="paper-shortcut" :disabled="printLocked" aria-label="Выбрать бумагу" @click="openPaper"><Icon name="page"/>{{paperName}} · {{rulings[doc.ruling]}}<span aria-hidden="true">⌄</span></button>
-        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex" :doc="doc" :bed="user.bed" :hand="printLocked?undefined:renderHand" @apply="applySpeed"/>
+        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex" :doc="doc" :bed="user.bed" :hand="printLocked||plotter?.busy?undefined:renderHand" @apply="applySpeed"/>
         <button v-if="priorSpeed&&!printLocked" class="link-btn" @click="undoSpeed">Вернуть прежний почерк</button>
       </div>
       <p v-else>{{doc.title || 'Без названия'}}</p>

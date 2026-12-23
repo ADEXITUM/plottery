@@ -48,7 +48,7 @@ func (d *Service) runPage(job *sheet.Job, hash [32]byte, print bool, speed strin
 	s := p.s
 	if speed == "fast" {
 		travel, writing, vertical := s.travelFeed, s.writeFeed, s.zFeed
-		s.travelFeed, s.writeFeed, s.zFeed = 5000, 5000, 1200
+		s.useFastFeeds()
 		defer func() { s.travelFeed, s.writeFeed, s.zFeed = travel, writing, vertical }()
 	}
 

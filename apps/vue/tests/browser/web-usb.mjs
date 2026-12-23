@@ -306,7 +306,7 @@ async function printing(test){
   else assert.equal(await button(p,'Напечатать ещё раз').count(),0)
   const lines=(await writes(p)).slice(start).filter(x=>x.startsWith('G')&&!x.startsWith('G4'))
   if(success){
-    assert.ok(lines.some(x=>x.includes('F1800')))
+    assert.ok(lines.some(x=>x.includes('F5000') && !x.includes('Z')))
     assert.ok(lines.every(x=>!x.includes('Z')||/ Z(?:0|2)( |$)/.test(x)))
   }
   console.log(test,'passed',lines.length)

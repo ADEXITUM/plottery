@@ -146,7 +146,7 @@ async function pauseStopRepeat(){
     await wait(p,'Ручка поднята и вернулась в парковку X200 Y30.')
     const job=(await moves(p)).slice(before)
     assert.ok(job.length>100)
-    assert.ok(job.some(line=>line.includes('F1800')))
+    assert.ok(job.some(line=>line.includes('F5000') && !line.includes('Z')))
     jobs.push(job)
   }
   assert.deepEqual(jobs[1],jobs[0])

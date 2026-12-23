@@ -43,6 +43,10 @@ func validXYFeed(v float64) bool {
 	return v >= 1 && v <= 5000 && v == math.Trunc(v)
 }
 
+func (s *sheetSession) useFastFeeds() {
+	s.travelFeed, s.writeFeed, s.zFeed = 5000, 5000, 1200
+}
+
 func ParseSheetFeeds(raw string) (travel, writing, z int, err error) {
 	count := strings.Count(raw, ",") + 1
 	if count == 2 || count == 3 {

@@ -130,7 +130,8 @@ try{
   await page.evaluate(()=>{
     const saved=JSON.parse(localStorage.getItem('plottery.sample.v1'))
     const long=Array.from({length:64},()=>[[10,0],[10,-20]])
-    saved.letters={е:long,и:long}
+    // Exceed the ten-minute limit even at the 5000 mm/min default.
+    saved.letters={е:long,и:long,а:long,о:long,т:long,х:long,у:long}
     saved.libraryOnly=[]
     saved.hand.size=100
     localStorage.setItem('plottery.sample.v1',JSON.stringify(saved))

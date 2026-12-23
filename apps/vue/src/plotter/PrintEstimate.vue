@@ -41,7 +41,7 @@ watch([()=>props.pages,printSpeed],([pages,speed],_,onCleanup)=>{
     <template v-if="total">
       <span>{{pages.count>1?'Весь документ':'Печать'}} <b>{{approximate(total)}}</b></span>
       <span v-if="pages.count>1 && times[index]">Стр. {{index+1}} <b>{{approximate(times[index].seconds)}}</b></span>
-      <button v-if="hand&&doc" @click="review=true" aria-haspopup="dialog">Сравнить время</button>
+      <button v-if="hand&&doc" @click="review=true" aria-haspopup="dialog">Ускорить мой почерк</button>
     </template>
     <span v-else>{{unavailable?'Нет оценки времени':'Считаем время…'}}</span>
   </span>
