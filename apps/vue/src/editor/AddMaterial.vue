@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {ref,onBeforeUnmount} from 'vue'
 import Icon from '../components/Icon.vue'
+import {objects} from './object-actions'
 
 const sources=[
   {id:'notes',icon:'spark',title:'Умный конспект',hint:'Подобрать объём по страницам'},
@@ -9,14 +10,6 @@ const sources=[
   {id:'paste',icon:'clipboard',title:'Вставить текст',hint:'Из буфера · Ctrl+V'},
   {id:'text',icon:'page',title:'Текст лекции',hint:'Markdown и ответ из чата'},
   {id:'generate',icon:'pen',title:import.meta.env.VITE_EDITION==='pro'?'Запрос для чата':'Создать с ИИ',hint:'Лекция по вашей теме'}
-] as const
-const objects=[
-  {id:'image',icon:'image',title:'Фото или картинка',hint:'Обвести контуры'},
-  {id:'sketch',icon:'pen',title:'Рисунок',hint:'Нарисовать вручную'},
-  {id:'diagram',icon:'diagram',title:'Схема',hint:'Узлы и стрелки'},
-  {id:'table',icon:'table',title:'Таблица',hint:'Ячейки и заголовки'},
-  {id:'graph',icon:'graph',title:'График',hint:'Построить по точкам'},
-  {id:'fraction',icon:'fraction',title:'Дробь',hint:'Числитель и знаменатель'}
 ] as const
 const groups=[{title:'Материалы',items:sources},{title:'Объекты',items:objects}]
 export type Action=(typeof sources|typeof objects)[number]['id']

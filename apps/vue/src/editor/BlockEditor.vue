@@ -10,11 +10,12 @@ import DiagramInspector from './DiagramInspector.vue'
 import ObjectSettings from './ObjectSettings.vue'
 import type {DocumentPages} from '../rendering/document-layout'
 import Icon from '../components/Icon.vue'
+import {objects} from './object-actions'
 const blocks=defineModel<DocumentBlock[]>({required:true})
 const selection=defineModel<string>('selection',{required:true})
 const part=defineModel<string>('part',{required:true})
 const props=defineProps<{text:string;pages:DocumentPages;insertAfter:number|null;imagePaste?:File}>()
-const emit=defineEmits<{locate:[id:string];imageReceived:[]}>()
+const emit=defineEmits<{locate:[id:string];imageReceived:[];addObject:[id:typeof objects[number]['id']]}>()
 const positions=computed(()=>paragraphs(props.text))
 const active=computed(()=>blocks.value.find(b=>b.id===selection.value))
 const box=computed(()=>props.pages.box(selection.value))
@@ -81,7 +82,11 @@ function place(block:DocumentBlock,value:string) {
 </script>
 <template>
   <h2 class="inspector-title">Объекты на листе</h2>
-  <p v-if="!blocks.length" class="meta">На листе ещё нет объектов. Нажмите «Добавить» над листом и выберите рисунок, таблицу, схему, график или дробь. Здесь можно будет изменить их содержимое и положение.</p>
+  <div v-if="!blocks.length" class="object-options">
+    <button v-for="item in objects" :key="item.id" @click="emit('addObject',item.id)">
+      <Icon :name="item.icon"/><strong>{{item.title}}</strong>
+    </button>
+  </div>
   <p v-else-if="!active" class="meta">Нажмите на объект на листе или выберите его в списке, чтобы изменить содержимое и положение.</p>
   <section v-if="blocks.length" class="object-inspector">
     <label class="field">Объект в документе<select :value="selection" @change="select(($event.target as HTMLSelectElement).value)">

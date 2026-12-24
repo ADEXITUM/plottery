@@ -454,9 +454,6 @@ function chooseTool(id:typeof tool.value) {
   if(compact.value&&tool.value===id&&toolsExpanded.value){toolsExpanded.value=false;return}
   tool.value=id
   toolsExpanded.value=true
-  if(id==='blocks' && !blockId.value && doc.blocks.length) {
-    selectBlock(doc.blocks[0].id);locateBlock(doc.blocks[0].id)
-  }
 }
 function moveNode(id:string,part:string,x:number,y:number) {
   const block=doc.blocks.find(b=>b.id===id)
@@ -703,7 +700,7 @@ async function download(all=false) {
             <p v-else-if="compact" class="meta">Чтобы выбрать начертание, поставьте курсор рядом с буквой на листе.</p>
           </div>
         </section>
-        <BlockEditor ref="blocksPanel" v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
+        <BlockEditor ref="blocksPanel" @add-object="addMaterial" v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
         <div v-else class="paper-settings">
           <fieldset id="paper-types"><legend>Бумага документа</legend>
             <div class="paper-type-options">

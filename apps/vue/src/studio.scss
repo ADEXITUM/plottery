@@ -188,11 +188,16 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .paper-settings {display:grid;gap:16px;margin-top:16px}
 .paper-settings>.quiet,.paper-settings>.link-btn {justify-self:start}
 .paper-settings .field,.paper-settings fieldset,.paper-settings .paper-margins {margin:0}
+.object-options,
 .paper-type-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.object-options button,
 .paper-type-options button {display:flex;align-items:center;gap:.42rem;min-width:0;min-height:3.65rem;text-align:left;padding:.43rem;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);line-height:1.2}
+.object-options button:hover,
 .paper-type-options button:hover {background:var(--board)}
 .paper-type-options button[aria-pressed=true] {border-color:var(--accent);background:var(--tint)}
-.paper-type-options strong,.paper-type-options small {display:block;overflow-wrap:anywhere}
+.object-options .icon {color:var(--accent)}
+.object-options strong,.paper-type-options strong,.paper-type-options small {display:block;overflow-wrap:anywhere}
+.object-options strong,
 .paper-type-options strong {font-size:.85rem;font-weight:650}
 .paper-type-options small {font-size:.72rem;color:var(--muted);margin-top:.25rem}
 .paper-type-preview {display:block;flex:none;width:15px;height:21px;border:1px solid var(--accent);border-radius:2px;background:var(--surface)}
