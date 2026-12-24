@@ -1,0 +1,3 @@
+# Контрольные суммы редакций должны совпадать и после checkout в Windows.
+tasks/*.md text eol=lf
+task-revisions.tsv text eol=lf
