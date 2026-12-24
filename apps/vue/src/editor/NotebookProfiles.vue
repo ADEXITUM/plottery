@@ -37,7 +37,7 @@ function save() {
 <template><section class="notebook-library" aria-label="Тетрадь и замеры">
   <div v-if="profiles.length" class="notebook-pick">
     <label class="field">Мои тетради<select :value="active?.id??''" @change="choose">
-      <option value="">Без профиля</option><option v-for="p in profiles" :key="p.id" :value="p.id">{{p.name}}</option>
+      <option value="">Свои замеры</option><option v-for="p in profiles" :key="p.id" :value="p.id">{{p.name}}</option>
     </select></label>
     <button class="link-btn" @click="manualNotebook">Новая тетрадь</button>
   </div>

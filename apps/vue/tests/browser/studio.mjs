@@ -610,6 +610,7 @@ async function printing(){
   assert.ok(firstPage.y>=0&&firstPage.y+firstPage.height<640)
   await click('К первой странице')
   await page.keyboard.press('Escape')
+  await page.getByText('Настройки плоттера',{exact:true}).click()
   await page.getByText('Поправка печати',{exact:true}).click()
   const offset=page.locator('.paper-settings').getByLabel('Вверх по странице, мм')
   await offset.fill('20')

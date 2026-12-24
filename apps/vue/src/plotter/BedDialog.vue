@@ -612,7 +612,7 @@ const edges={left:'Слева',right:'Справа',top:'Сверху',bottom:'�
           <button class="quiet" :disabled="index+1>=lastPage" @click="jobNotice='';selectPage(index+1)">Следующая страница</button>
         </div>
         <PrintAlignment v-if="pageSide" :doc="doc" :side="pageSide" :profile="paperProfile" :expanded="hasOffset&&!!problem"/>
-        <p v-if="paperProfile" class="meta">Замеры из профиля «{{paperProfile.name}}». Свои можно ввести через «Бумага → Без профиля».</p>
+        <p v-if="paperProfile" class="meta">Выбрана тетрадь «{{paperProfile.name}}». Чтобы изменить размеры, откройте «Бумага → Мои тетради → Свои замеры».</p>
         <template v-if="advanced">
         <button v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="quiet" :disabled="!!paperProfile" @click="placeNotebook">Уложить тетрадь вертикально</button>
         <div v-if="doc.format==='notebook'&&doc.notebookLayout!=='upright'" class="dimension-pair"><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('upper')">Правая страница · сверху на столе</button><button class="quiet" :disabled="!!paperProfile&&doc.orientation!=='portrait'" @click="placeSide('lower')">Левая страница · снизу на столе</button></div>

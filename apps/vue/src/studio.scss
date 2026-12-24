@@ -186,17 +186,28 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .fraction-inputs {display:flex;align-items:center;gap:10px}
 
 .paper-settings {display:grid;gap:16px;margin-top:16px}
-.paper-settings>.quiet,.paper-settings>.link-btn {justify-self:start}
+@media(max-width:349px){
+  .paper-settings {margin-inline:-8px}
+}
+.paper-settings .plotter-settings select {padding-inline:5px 18px;background-position:right 4px center}
+.paper-settings>.meta {font-size:.85rem;line-height:1.45}
+.paper-settings .paper-margins {border-bottom:0;padding-bottom:0}
 .paper-settings .field,.paper-settings fieldset,.paper-settings .paper-margins {margin:0}
+.ruling-options,
 .object-options,
 .paper-type-options {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.4rem}
+.ruling-options button,
 .object-options button,
 .paper-type-options button {display:flex;align-items:center;gap:.42rem;min-width:0;min-height:3.65rem;text-align:left;padding:.43rem;border:1px solid var(--line);border-radius:9px;background:var(--bg);color:var(--text);line-height:1.2}
+.ruling-options button:hover,
 .object-options button:hover,
 .paper-type-options button:hover {background:var(--board)}
+.ruling-options button[aria-pressed=true],
 .paper-type-options button[aria-pressed=true] {border-color:var(--accent);background:var(--tint)}
 .object-options .icon {color:var(--accent)}
+.ruling-options strong,
 .object-options strong,.paper-type-options strong,.paper-type-options small {display:block;overflow-wrap:anywhere}
+.ruling-options strong,
 .object-options strong,
 .paper-type-options strong {font-size:.85rem;font-weight:650}
 .paper-type-options small {font-size:.72rem;color:var(--muted);margin-top:.25rem}

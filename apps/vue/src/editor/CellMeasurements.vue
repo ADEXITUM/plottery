@@ -3,6 +3,7 @@ import {computed} from 'vue'
 import type {CellGrid,LetterDocument} from '../data/model'
 import {notebookGrid,lastCell,frameInsets,redMargin} from '../data/notebook-paper'
 import {notebookSize} from '../rendering/pages'
+import {mm} from './paper-labels'
 const props=defineProps<{doc:LetterDocument;width:number;side:'left'|'right';readonly?:boolean}>()
 const emit=defineEmits<{change:[grid:CellGrid];align:[grid:CellGrid]}>()
 const grid=computed(()=>notebookGrid(props.doc)),size=computed(()=>notebookSize(props.doc))
@@ -35,7 +36,7 @@ const diagram=computed(()=>{
 })
 </script>
 <template><div class="cell-measurements">
-  <p v-if="readonly" class="meta">Обрезная клетка сверху {{grid.top}} мм · {{side==='right'?'справа':'слева'}} {{outerCell}} мм.</p>
+  <p v-if="readonly" class="meta">Обрезная клетка сверху {{mm(grid.top)}} мм · {{side==='right'?'справа':'слева'}} {{mm(outerCell)}} мм.</p>
   <div v-else class="dimension-pair"><label v-for="(label,key) of labels" :key="key" class="field">{{label}}, мм
     <input type="number" :min="key==='width'||key==='height'?2:0" :max="maximum(key as keyof CellGrid)" step=".01" :value="fieldValue(key as keyof CellGrid)" @change="change(key as keyof CellGrid,$event)">
   </label></div>
@@ -44,7 +45,7 @@ const diagram=computed(()=>{
     <button type="button" class="link-btn" @click="emit('align',{...grid,right:alignedRight})">Совместить клетки с красной линией{{readonly?' в профиле':''}}</button>
   </template>
   <p v-if="doc.notebookLayout==='upright'" class="meta">Обрезную клетку измеряйте от внутреннего края рамки.</p>
-  <p class="meta">У сгиба {{lastCell(width-frame.left-frame.right,outerCell,grid.width)}} мм · снизу {{lastCell(size.h-frame.top-frame.bottom,grid.top,grid.height)}} мм.</p>
+  <p class="meta">У сгиба {{mm(lastCell(width-frame.left-frame.right,outerCell,grid.width))}} мм · снизу {{mm(lastCell(size.h-frame.top-frame.bottom,grid.top,grid.height))}} мм.</p>
   <details class="cell-help"><summary>Что такое обрезная клетка?</summary>
     <figure><svg :viewBox="'0 0 '+diagram.w+' '+diagram.h" role="img" aria-label="Край страницы с обрезной клеткой и первой строкой">
       <rect width="100%" height="100%" fill="white"/>
