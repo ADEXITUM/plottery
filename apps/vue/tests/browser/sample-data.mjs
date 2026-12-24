@@ -40,7 +40,7 @@ try{
   await studio.goto(url.href)
   await studio.locator('#phrase:focus').waitFor()
   await studio.keyboard.insertText(documentText)
-  await press('Выбрать бумагу')
+  await press('Бумага')
   await press('Размещение на столе')
   await press('Расширенный')
   await studio.getByRole('combobox',{name:'Зажим'}).selectOption('left')

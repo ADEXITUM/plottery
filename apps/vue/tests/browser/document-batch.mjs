@@ -54,7 +54,7 @@ try{
   assert.match(await notes.locator('.pager strong').innerText(),/из 2$/)
   await click('Вставить в текущий документ')
   assert.equal(await phrase.inputValue(),'До\nПервый\nSecond\nПосле')
-  await click('Печать')
+  await click('Печать на плоттере')
   await click('Весь документ с начала')
   assert.equal(await page.getByLabel('Печатать со страницы').locator('option').count(),3)
   await click('Вернуться в редактор')

@@ -3,6 +3,7 @@ defineProps<{name:keyof typeof paths}>()
 const paths={
   arrow:'M4 12h16m-6-6 6 6-6 6',
   diagonal:'M5 19 19 5M6 5h13v13',
+  bolt:'M14 2 4 14h7l-1 8 10-12h-7z',
   check:'m4 12 5 5L20 6',
   usb:'M12 22V4m-3 3 3-4 3 4M12 18l-6-4v-4m6 5 6-4V8m-1 0h2v2h-2zM5 10h2v1H5z',
   box:'m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5',

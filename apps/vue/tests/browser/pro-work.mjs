@@ -31,7 +31,7 @@ try{
   })
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   const phrase=page.locator('#phrase')
-  const estimate=page.locator('.estimate b').first()
+  const estimate=page.locator('.print-trigger .print-time').first()
   await page.goto(url+'pro/')
   await page.locator('#phrase:focus').waitFor()
   await page.evaluate(()=>document.fonts.ready)

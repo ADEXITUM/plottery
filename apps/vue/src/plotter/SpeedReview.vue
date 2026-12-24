@@ -120,7 +120,7 @@ const example=computed(()=>{
 </script>
 <template>
   <dialog ref="modal" aria-labelledby="speed-title" @cancel.prevent="emit('close')">
-    <header><h2 id="speed-title">Ускорить мой почерк</h2><button class="dismiss" aria-label="Закрыть сравнение" @click="emit('close')">×</button></header>
+    <header><h2 id="speed-title">Подобрать быстрый почерк</h2><button class="dismiss" aria-label="Закрыть сравнение" @click="emit('close')">×</button></header>
     <p>Весь документ · {{printSpeed==='fast'?'5000':'1800'}} мм/мин · без пауз для смены бумаги</p>
     <p v-if="progress" role="status">{{progress}}</p>
     <div v-if="options.length>1" class="choices">

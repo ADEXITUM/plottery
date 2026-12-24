@@ -27,7 +27,7 @@ async function wizard(context=undefined,unsupported=false,sample='text'){
     else await drawing(p,sample)
   }
   if(sample==='series'){
-    await click(p,'Печать')
+    await click(p,'Печать на плоттере')
     await click(p,'Весь документ с начала')
   }else await click(p,'Печать на плоттере')
   await click(p,'Плоттер USB')
@@ -221,7 +221,7 @@ async function spread(dropRight=false){
     const right=copies.filter({hasText:'Не завершена'})
     assert.match(await right.innerText(),/Страница 2 из 3/)
     await right.getByRole('button',{name:'Открыть копию'}).click()
-    await click(p,'Печать')
+    await click(p,'Печать на плоттере')
     await click(p,'Только страницу 2')
     await click(p,'Подключить симулятор')
     await click(p,'Тетрадь уложена')

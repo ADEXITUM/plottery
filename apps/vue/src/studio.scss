@@ -47,10 +47,8 @@ nav button[aria-current=step] {color:var(--accent);background:var(--tint)}
 .work-heading h1 input.work-title {width:100%;padding:2px 4px;margin-left:-5px;background:transparent;border:1px solid transparent;border-radius:6px;font:inherit;letter-spacing:inherit}
 .work-heading h1 input.work-title:hover,.work-heading h1 input.work-title:focus {background:var(--surface);border-color:var(--line)}
 .work-heading p {margin:4px 0 0;color:var(--muted);font-size:.87rem;overflow-wrap:anywhere}
-.paper-shortcut {display:inline-flex;align-items:center;gap:.35rem;min-height:2rem;margin:2px 0 0;padding:3px 8px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--accent);font-size:.86rem;text-align:left;overflow-wrap:anywhere}
-.paper-shortcut .icon {width:1rem;height:1rem}
-.paper-shortcut:hover {background:var(--tint)}
-.working-details {display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap}
+.work-heading .save-status {display:flex;align-items:center;gap:5px;line-height:1.5;font-size:.81rem}
+.save-status .icon {width:15px;height:15px;stroke-width:2}
 .document-actions {display:flex;gap:9px;align-items:center;flex-shrink:0}
 .document-actions button {min-height:40px}
 .muted,.meta,.range-ends,.sheet-navigation {color:var(--muted)}
@@ -246,6 +244,9 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .object-outline output {position:absolute;right:0;bottom:14px;padding:1px 5px;background:white;color:#19575a;font-size:.75rem;white-space:nowrap}
 .writing-toolbar,.alignment-buttons,.layer-actions {display:flex;align-items:center;gap:5px}
 .writing-toolbar {flex-wrap:wrap;margin:0 0 4px;gap:8px}
+/* Keep the caret action on the same row as letters and spaces alternate. */
+.writing-toolbar:not(:has(.glyph-action))::after {content:""}
+.writing-toolbar:not(:has(.glyph-action))::after,.writing-toolbar .glyph-action:not(.transform-action) {flex:0 0 8.25rem;min-height:32px}
 .transform-action {display:inline-flex;align-items:center;gap:6px}
 .transform-action .icon {width:16px;height:16px}
 .alignment-buttons {gap:2px;padding:2px;background:var(--surface);border:1px solid var(--line);border-radius:9px}
@@ -284,6 +285,17 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
   .sheet-frame {width:100%}
   .top-inner {gap:12px}
 }
+@media(max-width:740px) {
+  .work-head {align-items:flex-start;flex-wrap:wrap;gap:9px;margin:12px 0}
+  .work-heading {flex-basis:100%}
+  .document-actions {width:100%;gap:7px}
+  .document-actions>button {padding:8px 10px}
+  .document-actions .print-trigger {flex:1;min-width:0}
+}
+@media(max-width:470px) {
+  .document-actions>button {min-height:48px}
+  .document-actions .print-trigger {padding:4px 6px}
+}
 @media(max-width:520px) {
   .top-inner {min-height:54px;gap:5px;flex-wrap:wrap}
   .brand {font-size:1.15rem}.brand svg {width:29px;height:32px}
@@ -292,11 +304,6 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
   .file-tools .icon {display:none}
   .guide-trigger {width:32px;height:32px;justify-content:center}.guide-trigger span {display:none}
   .user-tools {gap:1px}.user-button {width:32px;height:32px;padding:0;border:none}.user-button span {display:none}
-  .work-head {align-items:flex-start;flex-wrap:wrap;gap:9px;margin:12px 0}
-  .working-details {gap:4px 8px}
-  .work-heading {flex-basis:100%}
-  .document-actions {max-width:100%;flex-wrap:wrap;gap:7px}
-  .document-actions button {padding:8px 10px}
   .preview .board {padding:8px;border-radius:12px}
   .panel {border-radius:13px}
 }
@@ -304,15 +311,13 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 @media(max-width:360px) {
   .brand {font-size:1rem}
   .brand svg {display:none}
-  .paper-shortcut {font-size:.77rem;padding-inline:5px}
-  .working-details {gap:4px 6px}
   .alignment-buttons svg {width:16px}
   .writing-toolbar {gap:4px}
-  .writing-toolbar .glyph-action {padding-inline:2px}
-  .document-actions button {font-size:.83rem;padding:6px 8px}
-  .writing-toolbar .glyph-action {font-size:.78rem;padding-block:5px}
+  .writing-toolbar:not(:has(.glyph-action))::after,.writing-toolbar .glyph-action:not(.transform-action) {flex-basis:7rem}
+  .document-actions>button {font-size:.83rem;padding:6px 8px;gap:5px}
+  .document-actions>.quiet .icon {display:none}
+  .writing-toolbar .glyph-action {font-size:.78rem;padding:5px 2px}
   .alignment-buttons button {padding-inline:5px}
-  .working-details .meta {font-size:.75rem}
   .sheet-navigation {font-size:.77rem}
 }
 

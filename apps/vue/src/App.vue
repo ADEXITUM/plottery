@@ -36,7 +36,8 @@ import {applyPaper,newPaper,notebookSide,paperKind,pageGrid,redMargin,selectedNo
 import BedDialog from './plotter/BedDialog.vue'
 import DocumentFiles from './editor/DocumentFiles.vue'
 import StudioLibrary,{type LibraryView} from './editor/StudioLibrary.vue'
-import PrintEstimate from './plotter/PrintEstimate.vue'
+import {usePrintEstimate} from './plotter/print-estimate'
+import SpeedReview from './plotter/SpeedReview.vue'
 import PrintAction from './plotter/PrintAction.vue'
 import PrintStatus from './plotter/PrintStatus.vue'
 import {usePrintSession} from './plotter/print-session'
@@ -283,10 +284,12 @@ const scan=shallowRef<HTMLCanvasElement|null>(null), exporting=ref(false), progr
 const renderHand=computed(()=>({...handwriting.hand,personalForms:store.activeDrawings}))
 const selectedText=computed(()=>styleSource.value&&styleSource.value!=='welcome'&&!libraryView.value?doc.text.slice(range.value.start,range.value.end):'')
 const pages=computed(()=>typeset(doc,renderHand.value,user.bed))
-const sheetDescription=computed(()=>`${doc.format==='notebook'?(notebookSide(doc,pageIndex.value)==='left'?'Левая страница · ':'Правая страница · '):''}${sheetSize.value.w} × ${sheetSize.value.h} мм`)
 const pageIndex=computed(()=>Math.min(Math.max(0,current.value),pages.value.count-1))
 watch(()=>pages.value.count,n=>{current.value=Math.min(current.value,n-1)})
 const canOutput=computed(()=>(!!doc.text.trim() || !!doc.blocks.length) && !pages.value.absent.length && !pages.value.issues.length)
+const {times,total,hint}=usePrintEstimate(()=>store.ready&&editing.value&&!libraryView.value&&canOutput.value?pages.value:undefined)
+const speedReview=ref(false)
+watch(times,()=>{speedReview.value=false})
 const canSave=computed(()=>canOutput.value&&!exporting.value&&(mode.value!=='scan'||!!scan.value))
 const pageDoc=computed(()=>pages.value.paper(pageIndex.value))
 const sheetSize=computed(()=>size(pageDoc.value))
@@ -298,7 +301,12 @@ const paperKinds=[
   {id:'a4-notebook',name:'Тетрадь A4',hint:'Одна страница на сетке'}
 ] as const
 const activePaper=computed(()=>paperKind(doc))
-const paperName=computed(()=>paperProfile.value?.name??paperKinds.find(kind=>kind.id===activePaper.value)!.name)
+const sheetDescription=computed(()=>{
+  const format={a4:'A4',a5:'A5',notebook:'Тетрадь','a4-notebook':'Тетрадь A4'}[activePaper.value]
+  const ruling=doc.ruling==='plain'?'Без разлиновки':doc.ruling==='narrow'?'Узкая линейка':rulings[doc.ruling]
+  const side=doc.format==='notebook'?(notebookSide(doc,pageIndex.value)==='left'?' · Левая страница':' · Правая страница'):''
+  return format+' · '+ruling+side
+})
 const paperDrafts=new Map<PaperKind,{paper:NotebookPaper;profileId?:string;firstSide?:PageSide}>()
 const a4Placement=computed(()=>{
   const p=pageDoc.value.bedPlacement
@@ -614,16 +622,16 @@ async function download(all=false) {
     <div class="work-heading">
       <h1 v-if="editing"><input v-model="doc.title" class="work-title" :readonly="printLocked" aria-label="Название документа" placeholder="Без названия" maxlength="100"></h1>
       <h1 v-else>Экспорт документа</h1>
-      <div v-if="editing" class="working-details">
-        <button class="paper-shortcut" :disabled="printLocked" aria-label="Выбрать бумагу" @click="openPaper"><Icon name="page"/>{{paperName}} · {{rulings[doc.ruling]}}<span aria-hidden="true">⌄</span></button>
-        <PrintEstimate v-if="canOutput" :pages="pages" :index="pageIndex" :doc="doc" :bed="user.bed" :hand="printLocked?undefined:renderHand" @apply="applySpeed"/>
-        <button v-if="priorSpeed&&!printLocked" class="link-btn" @click="undoSpeed">Вернуть прежний почерк</button>
-      </div>
+      <p v-if="editing" class="save-status" role="status">
+        <template v-if="saveProblem">Не удалось сохранить</template>
+        <template v-else-if="store.documentSaving">Сохранение…</template>
+        <template v-else><Icon name="check"/>Сохранено на устройстве</template>
+      </p>
       <p v-else>{{doc.title || 'Без названия'}}</p>
     </div>
     <div v-if="editing" class="document-actions">
       <button class="quiet" :disabled="printLocked" @click="showExport"><Icon name="download"/>Экспорт</button>
-      <PrintAction :index="pageIndex" :count="pages.count" :busy="!!plotter?.busy"
+      <PrintAction :times="times" :total="total" :hint="hint" :index="pageIndex" :count="pages.count" :busy="!!plotter?.busy"
         :disabled="(!plotter?.busy&&!canOutput)" @resume="resumePrint" @choose="printCurrent"/>
     </div>
     <button v-else class="quiet" :disabled="exporting" @click="editing=true"><Icon name="back"/>К редактору</button>
@@ -686,7 +694,13 @@ async function download(all=false) {
               <button class="quiet" @click="styleSource='photo'"><Icon name="camera"/>По фото</button>
             </div>
           </div>
-          <HandwritingSize :doc="doc"/>
+          <div class="hand-options">
+            <HandwritingSize :doc="doc"/>
+            <button class="speed-action" :disabled="!total" aria-haspopup="dialog" @click="speedReview=true">
+              <Icon name="bolt"/>Подобрать быстрый почерк
+            </button>
+            <button v-if="priorSpeed" class="speed-action" @click="undoSpeed"><Icon name="undo"/>Вернуть прежний почерк</button>
+          </div>
           <details class="paragraph-tools">
             <summary>Оформление текста</summary>
             <p class="meta">Выделите слова для подчёркивания или цвета. Без выделения изменится весь абзац.</p>
@@ -823,6 +837,8 @@ async function download(all=false) {
 </BedDialog>
 <StudioGuide v-if="guideOpen&&store.ready" v-model:step="guideStep" @choose="startMaterial"
   :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<SpeedReview v-if="speedReview&&total&&!printLocked" :doc="doc" :hand="renderHand" :bed="user.bed" :times="times"
+  @close="speedReview=false" @apply="applySpeed($event);speedReview=false"/>
 <SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :at-caret="hasCaret" :can-print="!plotter?.busy" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined"
@@ -842,6 +858,10 @@ async function download(all=false) {
 .hand-shortcuts button{flex:1;font-size:.84rem;white-space:nowrap;padding:8px 5px;color:var(--accent)}
 .hand-shortcuts .icon{width:16px;height:16px}
 .export-ink{margin:16px 0 20px}
+.hand-options{display:grid;justify-items:start;gap:10px}
+.speed-action{display:inline-flex;align-items:center;gap:6px;text-align:left;font-size:.86rem;font-weight:650;color:var(--accent);padding:4px 0;background:transparent}
+.speed-action:hover:enabled{text-decoration:underline}
+.speed-action .icon{width:16px;height:16px}
 .export-ink p{margin-top:9px}
 .paragraph-tools{font-size:.92rem}
 @media(max-width:600px){.pro-link{padding:3px;min-width:30px}}

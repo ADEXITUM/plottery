@@ -33,13 +33,17 @@ async function checkReveal(expected){
   assert.ok(Math.abs(center[0]-x)<.01&&Math.abs(center[1]-y)<.01)
 }
 async function widths(){
-  for(const width of [320,390,420,421,520,521,580,581,740,741,780,781,900,901,1280,1440]){
+  for(const width of [320,360,361,390,420,421,520,521,580,581,620,621,740,741,780,781,900,901,1280,1440]){
     await page.setViewportSize({width,height:844})
-    const clipped=await page.evaluate(()=>[...document.querySelectorAll('.top-inner button,.top-inner a,.blank-help button,.work-title')].filter(el=>{
+    const clipped=await page.evaluate(()=>[...document.querySelectorAll('.top-inner button,.top-inner a,.blank-help button,.work-title,.document-actions button')].filter(el=>{
       const {x,right}=el.getBoundingClientRect()
-      return x<0||right>innerWidth+1
+      return x<0||right>innerWidth+1||el.matches('.document-actions button')&&el.scrollWidth>el.clientWidth
     }).map(el=>el.innerText))
     assert.deepEqual(clipped,[],String(width))
+    assert.ok(await page.locator('.document-actions').evaluate(el=>{
+      const [a,b]=[...el.children].filter(n=>n.matches('button')).map(n=>n.getBoundingClientRect())
+      return a.right<b.left&&Math.abs(a.top+a.height/2-b.top-b.height/2)<1
+    }),String(width))
     const size=await page.locator('.theme-switch').evaluate(el=>[el.offsetWidth,el.offsetHeight,getComputedStyle(el).borderRadius])
     assert.deepEqual(size,[40,40,'50%'],String(width))
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
