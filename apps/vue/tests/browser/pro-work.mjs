@@ -33,7 +33,7 @@ try{
   const phrase=page.locator('#phrase')
   const estimate=page.locator('.estimate b').first()
   await page.goto(url+'pro/')
-  await page.getByRole('button',{name:'Начать с чистого листа'}).waitFor()
+  await page.locator('#phrase:focus').waitFor()
   await page.evaluate(()=>document.fonts.ready)
   for(const width of [320,350,351,390,1320]){
     await page.setViewportSize({width,height:900})
@@ -44,7 +44,6 @@ try{
     })
     assert.ok(aligned,'Pro header at '+width)
   }
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Первый опыт')
   await estimate.waitFor()

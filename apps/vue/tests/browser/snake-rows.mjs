@@ -17,7 +17,6 @@ await page.addInitScript(()=>{
 })
 try{
   await page.goto(process.argv[2])
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   const text=Array(12).fill('Солнце светит над рекой').join('\n')
   await page.keyboard.insertText(text)

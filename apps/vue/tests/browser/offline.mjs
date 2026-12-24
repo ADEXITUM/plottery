@@ -38,12 +38,10 @@ async function reopen(){
   await page.close()
   page=await context.newPage()
   await page.goto(origin)
-  await page.locator('.works button').first().click()
   await page.locator('#phrase').waitFor({state:'attached'})
 }
 try{
   await page.goto(origin)
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Заметка')
   await page.waitForFunction(()=>navigator.serviceWorker.controller)

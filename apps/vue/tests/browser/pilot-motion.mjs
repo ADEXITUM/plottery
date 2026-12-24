@@ -18,7 +18,6 @@ try{
   await login(admin,adminEmail)
   await post(admin,'admin/extend',{userId:user.id,days:30,requestId:randomUUID()})
   await page.goto(url+'pro/')
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Пробная строка')
   await click('Печать на плоттере')

@@ -28,7 +28,6 @@ async function series(right,upright=false,pair=false){
   })
   try{
     await page.goto(url.href)
-    await click('Начать с чистого листа')
     await page.locator('#phrase:focus').waitFor()
     await page.keyboard.insertText(Array(upright?76:44).fill('а').join('\n'))
     await click('Бумага')
@@ -71,7 +70,7 @@ async function series(right,upright=false,pair=false){
         await page.setViewportSize({width:390,height:844})
         await click('Свернуть мастер')
         const panel=await page.locator('.print-status.compact').boundingBox()
-        assert.ok(await page.getByRole('link',{name:'Plottery, на главную'}).isDisabled())
+        assert.ok(await page.getByRole('link',{name:'Plottery, к редактору'}).isDisabled())
         assert.ok(panel.x>=0&&panel.x+panel.width<=391)
         await page.locator('#phrase').focus()
         await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
@@ -158,7 +157,6 @@ async function range(){
   })
   try{
     await page.goto(url.href)
-    await click('Начать с чистого листа')
     await page.locator('#phrase:focus').waitFor()
     await page.keyboard.insertText(Array(65).fill('а').join('\n'))
     await click('Бумага')

@@ -9,7 +9,7 @@ import DocumentFiles from './DocumentFiles.vue'
 import type {DocumentCopy,Library,PrintCopy} from '../data/model'
 
 export type LibraryView=keyof Library
-const props=defineProps<{initial:LibraryView;fromHome?:boolean;readOnly?:boolean}>()
+const props=defineProps<{initial:LibraryView;readOnly?:boolean}>()
 const emit=defineEmits<{close:[];opened:[page:number];created:[];handwriting:[];edit:[target?:Library['hands']]}>()
 const store=useStudio()
 const heading=ref<HTMLElement>(),view=ref(props.initial),query=ref(''),busy=ref(false),message=ref(''),error=ref(''),removeId=ref('')
@@ -60,7 +60,7 @@ function create(){
   void run(async()=>{await store.newDocument();emit('created')},'Не удалось создать документ.')
 }
 function openDocument(item:DocumentCopy){
-  if(item.id===store.state.document.id&&!props.fromHome){emit('close');return}
+  if(item.id===store.state.document.id){emit('close');return}
   void run(async()=>{await store.openSavedDocument(item.id);emit('opened',0)},'Не удалось открыть документ.')
 }
 function openPrint(item:PrintCopy){
@@ -80,7 +80,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
   <main class="collection" :class="{'hand-library':view==='hands'}" :aria-labelledby="view==='hands'?'hands-title':'documents-title'">
     <div class="collection-heading">
       <header>
-        <button class="text-back" :disabled="busy" @click="emit('close')"><Icon name="back"/>{{fromHome?'На главную':'К редактору'}}</button>
+        <button class="text-back" :disabled="busy" @click="emit('close')"><Icon name="back"/>К редактору</button>
         <h1 v-if="view==='hands'" id="hands-title" ref="heading" tabindex="-1">Мой почерк</h1>
         <h1 v-else id="documents-title" ref="heading" tabindex="-1">Мои документы</h1>
       </header>
@@ -133,7 +133,7 @@ onMounted(()=>heading.value?.focus({preventScroll:true}))
       <template v-else>
         <Icon :name="view==='prints'?'plot':view==='hands'?'pen':'page'"/>
         {{emptyText[view]}}
-        <button v-if="view==='prints'" class="link-btn" @click="emit('close')">{{fromHome?'На главную':'Вернуться к документу'}}</button>
+        <button v-if="view==='prints'" class="link-btn" @click="emit('close')">Вернуться к документу</button>
       </template>
     </div>
 

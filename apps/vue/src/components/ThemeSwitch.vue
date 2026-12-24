@@ -97,7 +97,7 @@ function toggle(event:MouseEvent){
   inherits:false;
 }
 .theme-reveal{view-transition-name:none}
-.theme-reveal :is(button,a,.composer){transition-property:transform}
+.theme-reveal :is(button,a){transition-property:transform}
 .theme-reveal::view-transition{pointer-events:none}
 .theme-reveal::view-transition-old(root){
   animation:theme-circle .6s ease-out both;

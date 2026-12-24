@@ -1,3 +1,4 @@
+import {readDB} from './read-db.mjs'
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {jsPDF} from 'jspdf'
@@ -20,7 +21,6 @@ const file=async(name,buffer)=>{
 }
 try{
   await page.goto(process.argv[2]??'http://localhost:4317/')
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Начало')
   const image=await page.evaluate(()=>{
@@ -74,6 +74,8 @@ try{
   await caption.fill('Подпись')
   await dialog.getByLabel('Масштаб документа').selectOption({label:'150%'})
   await click('Закрыть импорт')
+  const [position]=await readDB(page,'positions','plottery-imports')
+  assert.equal(position.pending,4)
   await page.reload()
   await phrase.focus()
   await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
@@ -131,6 +133,8 @@ try{
   await click('Вставить в тетрадь')
   assert.match(await phrase.inputValue(),/Сила 35.8\nВторая страница/)
   await context.setOffline(false)
+  const draft=(await readDB(page,'drafts')).find(record=>record.id==='current-letter')
+  assert.equal(draft.value.sources.length,7)
   await page.reload()
   await phrase.waitFor({state:'attached'})
   const requests=[]

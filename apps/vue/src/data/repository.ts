@@ -5,7 +5,7 @@ import '../handwriting/engine'
 type Kind = keyof Records
 export const ids = {user:'local-user',handwriting:'personal-hand',document:'current-letter'} as const
 export interface Repository {
-  load<K extends Kind>(kind:K,id:string):Promise<{value:Records[K];updatedAt?:string}>
+  load<K extends Kind>(kind:K,id:string):Promise<{value:Records[K];updatedAt?:string;missing?:boolean}>
   save<K extends Kind>(kind:K,id:string,value:Records[K]):Promise<void>
   replace(records:Records,entry?:Library['documents']):Promise<void>
   list<K extends keyof Library>(kind:K):Promise<Library[K][]>
@@ -105,7 +105,7 @@ export const localRepository:Repository = {
       if(!old)throw error
       return old
     })
-    if(!record)return {value:migrated(kind)}
+    if(!record)return {value:migrated(kind),missing:true}
     if(record.version!==1||record.id!==id||!record.value||typeof record.value!=='object')throw Error('Неверная версия записи')
     if(kind==='document') {
       const {math,blocks,...document}=record.value

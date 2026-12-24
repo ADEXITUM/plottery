@@ -57,15 +57,9 @@ async function run(width,{text,png}){
   const click=name=>button(name).click()
   try{
     await page.goto(url.href)
-    if(baseline){
-      await click('Начать с чистого листа')
-      await page.locator('#phrase:focus').waitFor()
-      await page.keyboard.insertText(text)
-    }else{
-      await page.getByLabel('Ваш текст',{exact:true}).fill(text)
-      await click('Открыть на листе')
-    }
-    await page.locator('#phrase').waitFor({state:'attached'})
+    if(baseline)await click('Начать с чистого листа')
+    await page.locator('#phrase:focus').waitFor()
+    await page.keyboard.insertText(text)
     assert.equal(await page.locator('#phrase').inputValue(),text)
     await page.locator('.sheet-frame svg path').first().waitFor({state:'attached'})
     await button('Печать').waitFor()
@@ -123,18 +117,9 @@ async function recovery(oldProfile){
   const click=name=>page.getByRole('button',{name,exact:true}).click()
   try{
     await page.goto(url.href)
-    const input=page.getByLabel('Ваш текст',{exact:true})
-    await input.waitFor()
-    const before=await input.boundingBox()
-    const sample=page.locator('.welcome-sample')
-    const greeting=await sample.innerHTML()
+    const input=page.locator('#phrase')
+    await page.locator('#phrase:focus').waitFor()
     const source='е\u0308ж\n'.repeat(48)+'🧩'
-    await input.fill(source)
-    assert.notEqual(await sample.innerHTML(),greeting)
-    assert.equal((await input.boundingBox()).y,before.y)
-    page.once('dialog',dialog=>dialog.dismiss())
-    await input.press('Escape')
-    assert.equal(await input.inputValue(),source)
     await page.evaluate(kind=>{
       const write=IDBObjectStore.prototype.put
       IDBObjectStore.prototype.put=function(...args){
@@ -145,10 +130,9 @@ async function recovery(oldProfile){
         return write.apply(this,args)
       }
     },oldProfile?'documents':'drafts')
-    await click('Открыть на листе')
-    await page.locator('.studio-home [role=alert]').waitFor()
+    await page.keyboard.insertText(source)
+    await page.locator('.save-alert').waitFor()
     assert.equal(await input.inputValue(),source)
-    await input.press('Control+Enter')
     await click('Показать в тексте')
     const phrase=page.locator('#phrase:focus')
     assert.equal(await phrase.evaluate(el=>el.value.slice(el.selectionStart,el.selectionEnd)),'🧩')
@@ -159,7 +143,7 @@ async function recovery(oldProfile){
     await page.reload()
     await page.locator('#phrase').waitFor({state:'attached'})
     assert.equal(await page.locator('#phrase').inputValue(),source.replace('🧩','Я'))
-    assert.equal(await input.count(),0)
+    assert.equal(await page.locator('.save-alert').count(),0)
     await click('Мои документы')
     await page.locator('.document-tile').first().waitFor()
     assert.equal(await page.locator('.document-tile').count(),2)
@@ -174,7 +158,7 @@ async function startAndCompare(){
   page.setDefaultTimeout(12000)
   try{
     await page.goto(url.href)
-    await click('Из PDF или Word')
+    await click('Из файла')
     await page.locator('dialog.doc-import[open]').waitFor()
     assert.equal(await page.locator('#phrase').inputValue(),'')
     await page.keyboard.press('Escape')
@@ -224,7 +208,6 @@ async function savedFastHand(){
         format:'a4',orientation:'portrait',ruling:'plain',ink:'blue',strength:52,scanSeed:7,blocks:[]})
     })
     await page.goto(url.href)
-    await page.locator('.works button').first().click()
     const ink=()=>page.locator('.sheet-frame path').evaluateAll(paths=>paths.map(p=>p.getAttribute('d')))
     await page.getByRole('button',{name:'Ускорить мой почерк'}).waitFor()
     const before=await ink()
@@ -268,10 +251,13 @@ async function markdown(raw){
   try{
     await page.goto(url.href)
     const source='# Глава\n**Привет**'
-    await page.getByLabel('Ваш текст',{exact:true}).fill(source)
-    if(raw)await page.getByLabel('Оставить исходный текст').check()
-    await page.getByRole('button',{name:'Открыть на листе'}).click()
     await page.locator('#phrase:focus').waitFor()
+    if(raw)await page.keyboard.insertText(source)
+    else await page.evaluate(text=>{
+      const clipboardData=new DataTransfer()
+      clipboardData.setData('text/plain',text)
+      document.activeElement.dispatchEvent(new ClipboardEvent('paste',{clipboardData,bubbles:true,cancelable:true}))
+    },source)
     assert.equal(await page.locator('#phrase').inputValue(),raw?source:'Глава\nПривет')
   }finally{await page.close()}
 }

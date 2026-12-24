@@ -12,7 +12,6 @@ const phrase=page.locator('#phrase')
 const notes=page.locator('dialog.notes')
 try{
   await page.goto(process.argv[2]??'http://localhost:4317/')
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Мышцы и связки')
   await phrase.evaluate(el=>{el.setSelectionRange(0,5);el.dispatchEvent(new Event('select'))})

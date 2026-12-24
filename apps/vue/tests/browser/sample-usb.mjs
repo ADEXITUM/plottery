@@ -179,7 +179,6 @@ async function loss(mode){
 }
 async function studio(){
   const p=await page(false)
-  await click(p,'Начать с чистого листа')
   await p.locator('#phrase:focus').waitFor()
   await p.keyboard.insertText('ОК')
   await click(p,'Печать на плоттере')

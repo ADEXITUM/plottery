@@ -1,3 +1,4 @@
+import {readDB} from './read-db.mjs'
 import {readFile} from 'node:fs/promises'
 import assert from 'node:assert/strict'
 import {createRequire} from 'node:module'
@@ -10,20 +11,10 @@ page.setDefaultTimeout(8000)
 const errors=[]
 page.on('pageerror',e=>errors.push(e.message))
 const click=name=>page.getByRole('button',{name,exact:true}).click()
-async function readDB(page,kind){
-  return page.evaluate(kind=>new Promise((resolve,reject)=>{
-    const db=indexedDB.open('plottery-library')
-    db.onsuccess=()=>{
-      const read=db.result.transaction(kind).objectStore(kind).getAll()
-      read.onsuccess=()=>{resolve(read.result);db.result.close()}
-    }
-    db.onerror=()=>reject(db.error)
-  }),kind)
-}
 try{
   const source=await browser.newPage()
   await source.goto(url.href)
-  await source.getByRole('button',{name:'Начать с чистого листа'}).waitFor()
+  await source.locator('#phrase:focus').waitFor()
   const [entry]=await readDB(source,'documents')
   await source.close()
   await page.addInitScript(entry=>{
@@ -94,9 +85,8 @@ try{
     await page.locator('.photo-dialog').waitFor({state:'hidden'})
   }
   assert.equal((await readDB(page,'originals')).length,1)
-  await page.getByRole('link',{name:'Plottery, на главную'}).click()
-  await page.locator('.works [data-sketch] path').first().waitFor({state:'attached'})
-  await page.locator('.works button').first().click()
+  await click('Мои документы')
+  await page.locator('.document-tile[aria-current=true]').click()
   assert.equal(await page.locator('.sheet-frame [data-sketch]').count(),2)
   await click('Мои документы')
   await page.getByText('Хранилище и перенос').click()
@@ -136,10 +126,8 @@ try{
   }
   await other.setViewportSize({width:390,height:844})
   await other.goto(url.href)
-  await press('Начать с чистого листа')
   await other.locator('#phrase:focus').waitFor()
   await other.keyboard.insertText('Сохранить меня')
-  await other.getByRole('link',{name:'Plottery, на главную'}).click()
   await library()
   const before=(await readDB(other,'documents')).length
   await load(other,bytes.subarray(1))

@@ -18,7 +18,6 @@ async function wizard(context=undefined,unsupported=false,sample='text'){
   await p.goto(url.href)
   assert.ok(await p.evaluate(()=>window.trial?.mock||navigator.serial===undefined))
   if(!context){
-    await click(p,'Начать с чистого листа')
     await p.locator('#phrase:focus').waitFor()
     if(sample==='series'){
       await p.keyboard.insertText(Array(44).fill('аб').join('\n'))

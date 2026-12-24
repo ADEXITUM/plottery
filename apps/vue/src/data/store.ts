@@ -48,14 +48,18 @@ export const useStudio = defineStore('studio',()=>{
   const failedWrites=new Set<keyof Records>()
   const writeFailure='Не удалось записать изменения в локальное хранилище.'
   const keys=Object.keys(ids) as (keyof Records)[]
-  async function start(adapter:Repository=localRepository) {
+  async function start(adapter:Repository=localRepository,transfer?:Records['handwriting']) {
     if(ready.value) return
     repository=adapter
+    let missingDocument=false
     const modified:Partial<Record<keyof Records,number>>={}
     await Promise.all([...keys.map(async kind=>{
       try {
         const loaded=await repository.load(kind,ids[kind])
-        if(kind==='document')delete state.document.handwritingPercent
+        if(kind==='document'){
+          missingDocument=!!loaded.missing
+          delete state.document.handwritingPercent
+        }
         Object.assign(state[kind],loaded.value)
         if(kind==='handwriting')migrateHandwriting(state.handwriting)
         if(loaded.updatedAt)modified[kind]=Date.parse(loaded.updatedAt)
@@ -96,7 +100,18 @@ export const useStudio = defineStore('studio',()=>{
       const previous=library.documents.find(entry=>sameDocument(entry.records,state))
       state.document.id=previous?.id??crypto.randomUUID()
     }
-    await syncDocument().catch(()=>{})
+    // Only a confirmed empty profile starts from the built-in example.
+    // replaceWorking saves it before switching to a separate, editable sheet.
+    const first=missingDocument&&documentsLoaded&&!library.documents.length
+    if(first||transfer){
+      try{
+        if(saveError.value)throw Error(saveError.value)
+        await newDocument(transfer)
+      }catch{
+        if(first)replaceRecord(state.document,emptyDocument())
+        saveError.value=transfer?'Не удалось создать новую работу. Почерк остался в пробе. Проверьте свободное место.':'Не удалось сохранить новый документ. Скачайте копию перед закрытием.'
+      }
+    }else await syncDocument().catch(()=>{})
     watch([()=>state.document,()=>state.handwriting],()=>{
       if(replacing)return
       clearTimeout(saveTimer)
@@ -214,9 +229,11 @@ export const useStudio = defineStore('studio',()=>{
     next.document.id=id
     await replaceWorking(next)
   }
-  async function newDocument(content?:Pick<Records['document'],'text'|'blocks'>) {
-    const document={...blankState().document,id:crypto.randomUUID(),title:'',text:content?.text??'',blocks:content?.blocks??[]}
-    await replaceWorking(snapshot({...state,document}))
+  function emptyDocument(){
+    return {...blankState().document,id:crypto.randomUUID(),title:'',text:''}
+  }
+  async function newDocument(handwriting=state.handwriting) {
+    await replaceWorking(snapshot({...state,document:emptyDocument(),handwriting}))
   }
   return {state,drawings,activeDrawings,activeSavedHand,matchingHand,library,saveError,documentSaveError,documentSaving,ready,start,openDocument,openSavedDocument,newDocument,saveHand,activateHand,restoreWork,syncDocument,saveEntry,removeEntry}
 })

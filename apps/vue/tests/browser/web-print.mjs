@@ -17,7 +17,6 @@ await page.addInitScript(()=>{
 })
 try{
   await page.goto(url.href)
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('ОК')
   await click('Печать на плоттере')

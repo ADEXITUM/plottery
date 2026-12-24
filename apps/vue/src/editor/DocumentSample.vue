@@ -2,12 +2,9 @@
 import {computed,onMounted,onUnmounted,ref,watchEffect} from 'vue'
 import {engine,savedRenderHand} from '../handwriting/engine'
 import type {Records} from '../data/model'
-import {element} from '../rendering/block-drawing'
-import {sketchDrawing} from '../rendering/sketch'
-import {diagramDrawing} from '../rendering/diagram'
 import Icon from '../components/Icon.vue'
 
-const props=defineProps<{records:Records;illustrated?:boolean}>()
+const props=defineProps<{records:Records}>()
 const doc=computed(()=>props.records.document)
 const excerpt=computed(()=>doc.value.text.trim().replace(/\s+/g,' ').slice(0,100))
 const canvas=ref<HTMLElement>(),visible=ref(false),drawn=ref(false)
@@ -27,14 +24,6 @@ watchEffect(()=>{
   if(!visible.value)return
   try{
     const hand=savedRenderHand(props.records.handwriting)
-    const figure=props.illustrated&&doc.value.blocks.find(b=>b.kind==='sketch'||b.kind==='diagram')
-    if(figure){
-      const drawing=figure.kind==='sketch'?sketchDrawing(figure.drawing,hand,120):diagramDrawing(figure,hand,120)
-      const svg=element('svg',{viewBox:'0 0 '+drawing.width+' '+drawing.height,stroke:doc.value.ink==='dark'?'#26343d':'#24569a',fill:'none'})
-      svg.append(drawing.draw())
-      target.append(svg)
-      drawn.value=true
-    }
     if(!excerpt.value)return
     const words=excerpt.value.split(' ')
     const lines=['']

@@ -1,3 +1,4 @@
+import {readDB} from './read-db.mjs'
 import assert from 'node:assert/strict'
 import {chromium} from 'playwright-core'
 import {jsPDF} from 'jspdf'
@@ -24,7 +25,6 @@ async function open(files){
 }
 try{
   await page.goto(process.argv[2])
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('ДоПосле')
   await page.keyboard.press('Home')
@@ -61,6 +61,8 @@ try{
   await click('Отменить правку')
   assert.equal(await phrase.inputValue(),'ДоПосле')
   await page.setViewportSize({width:1280,height:900})
+  const draft=(await readDB(page,'drafts')).find(record=>record.id==='current-letter')
+  assert.equal(draft.value.text,'ДоПосле')
   await page.reload()
   await phrase.waitFor({state:'attached'})
   await open(second)

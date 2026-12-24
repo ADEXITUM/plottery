@@ -1,3 +1,4 @@
+import {readDB} from './read-db.mjs'
 import assert from 'node:assert/strict'
 import {readFile} from 'node:fs/promises'
 import {createRequire} from 'node:module'
@@ -86,10 +87,17 @@ async function createPage(stub,init,options={}){
   const button=name=>page.getByRole('button',{name,exact:true})
   return {page,button,click:name=>button(name).click()}
 }
+async function openExample(page){
+  await page.getByRole('button',{name:'Мои документы'}).click()
+  await page.locator('.document-tile').filter({hasText:'Письмо у реки'}).click()
+  assert.match(await page.locator('#phrase').inputValue(),/^Маша, привет!/)
+}
 async function onboarding(){
   const {page,click}=await createPage(false)
   await page.setViewportSize({width:390,height:844})
-  await click('Как это работает')
+  await page.locator('#phrase:focus').waitFor()
+  await page.keyboard.insertText('Проверка')
+  await click('Как начать')
   const title=page.locator('.studio-guide h2')
   assert.equal(await title.innerText(),'Подготовьте текст')
   await click('Схемы')
@@ -117,7 +125,6 @@ async function onboarding(){
 }
 async function hands(){
   const {page,click}=await createPage(false)
-  await click('Начать с чистого листа')
   const select=page.getByRole('button',{name:/^Выбрать почерк ·/})
   for(const [index,name] of ['Конспекты','Быстрый'].entries()){
     await select.click()
@@ -140,6 +147,8 @@ async function hands(){
   assert.notEqual(await ink(),before)
   assert.equal((await select.innerText()).trim(),'Быстрый')
   await first.click()
+  const savedHand=(await readDB(page,'drafts')).find(record=>record.id==='personal-hand')
+  assert.equal((await readDB(page,'hands')).find(hand=>hand.id===savedHand.value.savedId)?.name,'Конспекты')
   await page.reload()
   await page.getByRole('button',{name:'Выбрать почерк · Конспекты'}).waitFor()
   await page.setViewportSize({width:360,height:740})
@@ -213,7 +222,6 @@ async function previousHand(){
   const {page,click}=await createPage(false,()=>localStorage.setItem('roscherk.experiment.v1',JSON.stringify({
     family:'round',forms:{},locked:[],seed:17,slant:8,joins:95,roughness:18,spacing:15,size:100,joinVersion:1,
   })))
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Молоко молоко молоко')
   const geometry=()=>page.locator('.sheet-frame [data-pen-join]').evaluateAll(paths=>paths.map(p=>p.getAttribute('d')))
@@ -247,7 +255,6 @@ async function previousHand(){
 }
 async function handFit(){
   const {page,click,button}=await createPage(true)
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Мышцы плеча и предплечья. Движение мышц. Muscle groups and muscle tissue.')
   const picker=page.locator('.style-picker')
@@ -435,8 +442,7 @@ async function placement(page,side){
 }
 async function preferences(){
   const {page,click,button}=await createPage(true)
-  await page.locator('.welcome-sample .page-svg').waitFor()
-  await click('Открыть пример')
+  await openExample(page)
   await page.locator('.hand-example svg path').first().waitFor({state:'attached'})
   const text=await page.locator('#phrase').inputValue()
   await click('Печать на плоттере')
@@ -471,7 +477,6 @@ async function preferences(){
 }
 async function backupAfterFailure(storage){
   const {page,click}=await createPage(false)
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.evaluate(kind=>{
     const write=IDBObjectStore.prototype.put
@@ -503,12 +508,13 @@ async function backupAfterFailure(storage){
   await page.locator('#phrase').waitFor({state:'attached'})
   assert.equal(await page.locator('#phrase').inputValue(),text)
   const fresh=await createPage(false)
-  await fresh.click('Файл Plottery')
+  await fresh.click('Мои документы')
+  await fresh.click('Импортировать')
   await fresh.page.locator('dialog[open] input[type=file]').setInputFiles({
     name:download.suggestedFilename(),mimeType:'application/json',buffer:file
   })
   await fresh.page.getByRole('button',{name:/^Импортировать «/}).click()
-  await fresh.page.locator('.studio-home').waitFor({state:'detached'})
+  await fresh.page.locator('.collection').waitFor({state:'detached'})
   assert.equal(await fresh.page.locator('#phrase').inputValue(),text)
   await fresh.page.close()
   await page.close()
@@ -517,7 +523,6 @@ async function browserTransfer(){
   const {page,click}=await createPage(false)
   const requests=[]
   page.on('request',r=>{if(r.url().includes('/api/'))requests.push(r.url())})
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText(Array(75).fill('Строка').join('\n'))
   const number=page.getByLabel('Номер страницы')
@@ -536,7 +541,7 @@ async function browserTransfer(){
 }
 async function editor(){
   const {page,click}=await createPage(false)
-  await click('Открыть пример')
+  await openExample(page)
   // Clicking below the last inline object must not edit the line above it.
   await click('Добавить')
   await click('Дробь')
@@ -560,6 +565,7 @@ async function editor(){
   await click('К редактору')
   await page.setViewportSize({width:360,height:760})
   const sheet=page.locator('.sheet-frame')
+  await page.getByRole('button',{name:'Увеличить',exact:true}).waitFor()
   const initial=await sheet.boundingBox()
   await click('Увеличить')
   assert.ok((await sheet.boundingBox()).width>initial.width)
@@ -586,7 +592,6 @@ async function editor(){
 async function printing(){
   const {page,button,click}=await createPage(true)
   await page.setViewportSize({width:1024,height:640})
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText(Array.from({length:62},(_,i)=>'Строка '+(i+1)).join('\n'))
   await click('Бумага')
@@ -668,7 +673,6 @@ async function printing(){
 }
 async function imageRoutes(){
   const {page,click,button}=await createPage(false)
-  await click('Начать с чистого листа')
   await click('Добавить')
   await click('Фото или картинка')
   const png=await page.evaluate(()=>{
@@ -867,9 +871,9 @@ async function imageRoutes(){
 }
 async function changePen(){
   const {page,click,button}=await createPage(true)
-  await button('К печати примера').waitFor()
   await page.evaluate(()=>window.useCalibratedStub())
-  await click('К печати примера')
+  await openExample(page)
+  await click('Печать на плоттере')
   await click('Подключить симулятор')
   await placement(page,'sheet')
   await click('Бумага уложена · к печати')
@@ -890,7 +894,6 @@ async function changePen(){
 }
 async function editDuringPrint(){
   const {page,button,click}=await createPage(true)
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText(Array(115).fill('Строка для печати').join('\n'))
   await click('Печать')
@@ -937,7 +940,6 @@ async function editDuringPrint(){
 }
 async function lecture(){
   const {page,click,button}=await createPage(false,undefined,{serviceWorkers:'block'})
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   const requests=[]
   await page.route('**/api/lecture',route=>{
@@ -1054,7 +1056,8 @@ async function lecture(){
 }
 async function stopping(){
   const {page,button,click}=await createPage(true)
-  await click('К печати примера')
+  await openExample(page)
+  await click('Печать на плоттере')
   await click('Симулятор')
   await click('Подключить симулятор')
   await click('Бумага уложена · к печати')

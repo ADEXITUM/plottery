@@ -12,7 +12,7 @@ const phrase=page.locator('#phrase')
 const source='Ткани\n  Мышечная\n    Гладкая\n    Сердечная\n  Нервная'
 async function select(){
   await phrase.focus()
-  await page.keyboard.press('Control+a')
+  await page.keyboard.press('ControlOrMeta+a')
   await click('Преобразовать')
 }
 try{
@@ -26,7 +26,6 @@ try{
     await route.abort()
   })
   await page.goto(process.argv[2]??'http://localhost:4317/')
-  await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText(source)
   await page.waitForFunction(()=>navigator.serviceWorker.controller)

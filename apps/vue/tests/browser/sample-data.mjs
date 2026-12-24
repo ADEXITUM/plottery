@@ -38,8 +38,8 @@ try{
   const documentText='Текст незаконченной работы в студии'
   const press=name=>button(studio,name).click()
   await studio.goto(url.href)
-  await studio.getByLabel('Ваш текст').fill(documentText)
-  await press('Открыть на листе')
+  await studio.locator('#phrase:focus').waitFor()
+  await studio.keyboard.insertText(documentText)
   await press('Выбрать бумагу')
   await press('Размещение на столе')
   await press('Расширенный')
