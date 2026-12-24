@@ -61,10 +61,11 @@ onBeforeUnmount(()=>{
   <fieldset class="hand-field" @keydown="arrows">
     <legend>Почерк всего документа</legend>
     <button ref="trigger" class="hand-select" :popovertarget="id" :aria-expanded="open" :aria-label="'Выбрать почерк · '+name">
-      <span>{{name}}</span>
-      <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      <span class="hand-name">{{name}}
+        <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      </span>
+      <span class="hand-example" aria-hidden="true" v-html="current"/>
     </button>
-    <div class="hand-example" aria-hidden="true" v-html="current"/>
     <div ref="panel" :id="id" popover="auto" class="hand-list" role="group" aria-label="Мои почерки" @toggle="toggle">
       <div class="hand-preview" aria-hidden="true" v-html="preview"/>
       <div v-if="saved.length" class="choices" @mouseleave="hovering=undefined">
@@ -84,12 +85,14 @@ onBeforeUnmount(()=>{
 
 <style scoped>
 .hand-select,.hand-list button{display:flex;align-items:center;gap:8px;min-height:38px;width:100%;text-align:left;padding:7px 10px;border-radius:8px;font-size:.9rem;color:var(--text)}
-.hand-select,.choices button{justify-content:space-between}
-.hand-select{border:1px solid var(--line);font-weight:600}
-.hand-select svg{flex:none}
-.hand-select span,.choices span{overflow-wrap:anywhere}
+.hand-name,.choices button{justify-content:space-between}
+.hand-select{display:block;padding:0;overflow:hidden;border:1px solid var(--line);font-weight:600;border-radius:10px}
+.hand-name{display:flex;align-items:center;padding:9px 11px;gap:8px}
+.hand-name svg{flex:none}
+.hand-name,.choices span{overflow-wrap:anywhere}
 .hand-select[aria-expanded=true]{border-color:var(--accent)}
-.hand-field .hand-example{margin:6px 0 0}
+.hand-example{display:grid;place-items:center;background:repeating-linear-gradient(0deg,#fafcff 0 19px,#dbe6fe 19px 20px);border-top:1px solid var(--line)}
+.hand-example :deep(svg){display:block;width:86%;height:64px}
 .hand-list{position:fixed;inset:auto;margin:0;max-width:calc(100vw - 20px);min-width:min(240px,calc(100vw - 20px));border:1px solid var(--line);background:var(--surface);color:var(--text);border-radius:13px;padding:7px;box-shadow:0 10px 36px #091b3630;overflow:auto}
 .hand-list:popover-open{display:flex;flex-direction:column;gap:6px}
 .hand-list .meta{margin:4px 8px}

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import {ref,watchEffect} from 'vue'
+import {nextTick,ref,watchEffect} from 'vue'
 import {engine,formName,type RenderHand} from './engine'
 import type {Glyph} from '../data/model'
 const props=defineProps<{letter:string;hand:RenderHand;own?:Glyph}>()
 const emit=defineEmits<{choose:[number|'own']}>()
 const host=ref<HTMLElement>()
-watchEffect(()=>{
+watchEffect(async()=>{
   const row=host.value
   if(!row) return
   const {letter,hand}=props
@@ -29,9 +29,19 @@ watchEffect(()=>{
   const focused=Array.from(row.children).indexOf(document.activeElement!)
   row.replaceChildren(...images)
   images[focused]?.focus({preventScroll:true})
+  // An expanding mobile panel is still display:none until Vue finishes the update.
+  await nextTick()
+  if(!row.isConnected||!images.length||row.firstElementChild!==images[0])return
   const boxes=images.map(b=>b.querySelector('g')!.getBBox()), x=Math.min(...boxes.map(b=>b.x))-5,y=Math.min(...boxes.map(b=>b.y))-5
   const view=[x,y,Math.max(...boxes.map(b=>b.x+b.width))-x+5,Math.max(...boxes.map(b=>b.y+b.height))-y+5].join(' ')
   for(const b of images) b.firstElementChild!.setAttribute('viewBox',view)
+  // Reveal the active variant inside its strip without scrolling the sheet.
+  const active=row.querySelector('button[aria-pressed=true]')
+  if(active){
+    const outer=row.getBoundingClientRect(),inner=active.getBoundingClientRect()
+    if(inner.right>outer.right||inner.left<outer.left)row.scrollLeft+=inner.left-outer.left
+    if(inner.bottom>outer.bottom||inner.top<outer.top)row.scrollTop+=inner.top-outer.top
+  }
 },{flush:'post'})
 </script>
 <template><fieldset><legend>Начертание «{{letter}}»</legend><div ref="host" class="glyphs"></div></fieldset></template>

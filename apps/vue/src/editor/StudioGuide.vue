@@ -6,7 +6,7 @@ import type {Action} from './AddMaterial.vue'
 defineProps<{readyToPrint:boolean;choosingHandwriting:boolean}>()
 const emit=defineEmits<{close:[];paper:[];print:[];handwriting:[];choose:[action:Action]}>()
 const steps=[
-  {title:'Подготовьте текст',body:'Пишите прямо на листе, вставьте текст или выберите материал в меню «Добавить». Пример «Письмо у реки» можно открыть в разделе «Мои документы».',tip:''},
+  {title:'Подготовьте текст',body:'Пишите прямо на листе, вставьте текст или выберите материал в меню «Добавить». Пример «Письмо у реки» можно открыть в разделе «Мои документы».',tip:'Оформляйте текст над листом. Чтобы изменить начертание, поставьте курсор рядом с буквой и откройте «Почерк».'},
   {title:'Выберите бумагу',body:'Откройте вкладку «Бумага». Выберите отдельный лист, обычную тетрадь или тетрадь A4.',tip:'Для тетради укажите первую свободную сторону. Её замеры можно сохранить в «Мои тетради».'},
   {title:'Подключите плоттер',body:'Нажмите «Печать на плоттере». Выберите USB-порт плоттера в Chrome или Edge на компьютере. '+penOrigin,tip:'Если нужен только файл, в редакторе откройте «Экспорт».'},
   {title:'Уложите бумагу и напечатайте страницу',body:'Мастер покажет, как расположить тетрадь или лист на столе. Подтвердите укладку. Можно показать первый штрих поднятой ручкой и затем запустить печать.',tip:'Дождитесь, когда ручка поднимется и припаркуется вверху справа. После этого можно перелистывать тетрадь.'}
@@ -64,7 +64,7 @@ onMounted(()=>modal.value?.showModal())
       <p aria-live="polite">{{examples[example].body}}</p>
       <button class="quiet" @click="emit('choose',examples[example].action)">{{examples[example].label}}</button>
     </div>
-    <p v-else class="guide-tip">{{steps[index].tip}}</p>
+    <p v-if="steps[index].tip" class="guide-tip">{{steps[index].tip}}</p>
     <button v-if="index===1" class="link-btn" @click="emit('handwriting')">Попробовать другой почерк</button>
     <footer>
       <button v-if="index" class="quiet" @click="turn(index-1,$event)"><Icon name="back"/>Назад</button>
