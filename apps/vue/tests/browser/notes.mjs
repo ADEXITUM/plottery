@@ -15,7 +15,6 @@ try{
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Мышцы и связки')
   await phrase.evaluate(el=>{el.setSelectionRange(0,5);el.dispatchEvent(new Event('select'))})
-  await page.getByText('Оформление текста',{exact:true}).click()
   await click('Подчеркнуть')
   await click('Цветной акцент')
   await page.locator('[data-underline]').first().waitFor({state:'attached'})

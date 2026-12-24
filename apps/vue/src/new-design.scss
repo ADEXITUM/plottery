@@ -26,7 +26,6 @@
     --accent:#78e8d3; --board:#0e1829; --dot:#2d405b; --btn:#69ecd2; --btn-text:#0a2030;
     --shadow:0 5px 18px #0308141a;
     .topbar{background:#0e1626;border-color:#263249;--surface:#1a283d;--line:#30405b;--tint:#1c3046;--muted:#bccce2}
-    .hand-example{border:0}
     .sheet-frame{box-shadow:0 15px 28px #03080f55}
     .primary{font-weight:750;box-shadow:0 3px 16px #45e6cc10}
     .primary:hover:enabled{background:#94f5de;filter:none}
@@ -54,9 +53,6 @@
   .print-trigger {box-shadow:0 3px 7px #193a8a26}
   .panel,.preview {box-shadow:var(--shadow);border-radius:14px}
   .preview {min-width:0;border:1px solid var(--line);background:var(--surface)}
-  .writing-toolbar {padding:8px;margin:0;border-bottom:1px solid var(--line);gap:4px}
-  .alignment-buttons {border:0;border-right:1px solid var(--line);border-radius:0;padding:0 6px 0 0}
-  .glyph-action {color:var(--accent);font-weight:600}
   .sheet-navigation {background:var(--surface);margin:0;padding:4px 12px;color:var(--muted);border-radius:14px 14px 0 0}
   .zoom-control {font-weight:600}
   .board {border-radius:0 0 13px 13px;border-width:1px 0 0;background-size:16px 16px}
@@ -69,12 +65,6 @@
   .editor-panel {padding:16px}
   .editor-panel.collapsed {padding:0}
   .text-settings {gap:14px;padding-top:14px}
-  .hand-example {
-    display:grid;place-items:center;min-height:64px;margin-bottom:10px;
-    border-radius:8px;border:1px solid var(--line);overflow:hidden;
-    background:repeating-linear-gradient(0deg,#fafcff 0 19px,#dbe6fe 19px 20px);
-    svg {display:block;width:86%;height:64px}
-  }
   dialog {box-shadow:0 20px 80px #05143233}
   .studio-guide .guide-illustration {background:var(--tint)}
   .print-choice .choice {border-radius:9px}

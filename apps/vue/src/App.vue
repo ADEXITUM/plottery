@@ -44,7 +44,8 @@ import {usePrintSession} from './plotter/print-session'
 import {plotter} from './plotter/controller'
 import DocumentImport from './editor/document/DocumentImport.vue'
 import LectureImport from './editor/LectureImport.vue'
-import AddMaterial,{type Action} from './editor/AddMaterial.vue'
+import type {Action} from './editor/AddMaterial.vue'
+import WritingToolbar from './editor/WritingToolbar.vue'
 import SmartNotes,{type Origin,type NotesDestination} from './editor/SmartNotes.vue'
 import TransformSelection from './editor/TransformSelection.vue'
 import {parseLecture,looksFormatted,type Lecture} from './editor/lecture'
@@ -81,7 +82,7 @@ function showEditor(){
 const saveProblem=computed(()=>store.documentSaveError||store.saveError)
 const editTarget=shallowRef<SavedHand>()
 const hideStart=ref(false)
-const profileOpen=ref(false), current=ref(0), selected=ref(''), guideOpen=ref(false), guideStep=ref(0)
+const profileOpen=ref(false), current=ref(0), guideOpen=ref(false), guideStep=ref(0)
 const styleSource=ref<'editor'|'add'|'welcome'|'photo'|'adjust'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
@@ -91,13 +92,7 @@ const {
   trackPrint,localPrinting,printLocked,requestCurrentPrint,rememberPrint,showPrintHistory,
   resumePrint,printCurrent,editedSincePrint,continueEdited,
 }=usePrintSession(()=>pageIndex.value,()=>pages.value.count,turnPage,returnToEditor,()=>openLibrary('prints'))
-const tools=[{id:'text',name:'Текст',icon:'pen'},{id:'paper',name:'Бумага',icon:'page'},{id:'blocks',name:'Объекты',icon:'insert'}] as const
-const alignments=[
-  {id:'left',name:'По левому краю',lines:'M3 4h14M3 8h9M3 12h14M3 16h7'},
-  {id:'center',name:'По центру',lines:'M3 4h14M5.5 8h9M3 12h14M6.5 16h7'},
-  {id:'right',name:'По правому краю',lines:'M3 4h14M8 8h9M3 12h14M10 16h7'},
-  {id:'justify',name:'По ширине',lines:'M3 4h14M3 8h14M3 12h14M3 16h7'},
-] as const
+const tools=[{id:'text',name:'Почерк',icon:'pen'},{id:'paper',name:'Бумага',icon:'page'},{id:'blocks',name:'Объекты',icon:'insert'}] as const
 const range=ref({start:0,end:0,head:0}),hasCaret=ref(false)
 const preview=ref<InstanceType<typeof SheetPreview>>(),pasteHint=ref('')
 const pastedImage=shallowRef<File>()
@@ -106,26 +101,30 @@ const {canUndo,canRedo,navigateHistory,changeText:recordText,separateEdit}=useDo
   restorePage(page){
     turnPage(page)
     if(!doc.blocks.some(block=>block.id===blockId.value)){blockId.value='';partId.value=''}
-    selected.value=''
   },
   restoreRange:(anchor,head)=>preview.value?.setWritingRange(anchor,head),
 })
 function changeText(text:string,inputType:string,afterFigures:boolean) {
   if(printLocked.value||text===doc.text)return
   recordText(text,inputType,afterFigures)
-  selected.value='';pasteHint.value=''
+  pasteHint.value=''
 }
 const paragraphAt=(offset:number)=>doc.text.slice(0,offset).split('\n').length-1
 const alignment=computed(()=>doc.alignments?.[paragraphAt(range.value.head)]??'left')
 const caretLetter=computed(()=>{
-  const {start,end,head}=range.value
-  const at=start===end?head:start
-  const char=Array.from(doc.text.slice(at,at+2).normalize('NFC'))[0]
-  const previous=Array.from(doc.text.slice(Math.max(0,head-2),head).normalize('NFC')).at(-1)
-  for(const c of [char,previous]) {
-    if(c && (engine.library[c]?.length || store.drawings[c])) return c
-    const base=c?.normalize('NFD')[0]
-    if(base && /^[a-z]$/i.test(base) && engine.library[base]) return base
+  if(!hasCaret.value||blockId.value||tool.value!=='text'||!toolsVisible.value)return ''
+  const {start,end}=range.value
+  // A selection must never fall back to a neighbouring glyph.
+  if(end-start>2)return ''
+  const selected=doc.text.slice(start,end).normalize('NFC')
+  if(selected&&Array.from(selected).length!==1)return ''
+  const next=selected||Array.from(doc.text.slice(start,start+2).normalize('NFC'))[0]
+  const previous=Array.from(doc.text.slice(Math.max(0,start-2),start).normalize('NFC')).at(-1)
+  for(const c of selected?[selected]:[next,previous]) {
+    if(!c||!c.trim())continue
+    if(engine.library[c]?.length || store.drawings[c])return c
+    const base=c.normalize('NFD')[0]
+    if(/^[a-z]$/i.test(base) && engine.library[base])return base
   }
   return ''
 })
@@ -151,9 +150,18 @@ function markInk(kind:'underline'|'accent'){
   if(start===end)formatParagraph({[kind]:!inkActive(kind)})
   else doc.marks=toggleMark(doc.marks??[],{start,end,kind})
 }
+const listPattern={number:/^\d+[.)]\s+/,bullet:/^•\s+/}
+const currentList=computed(()=>{
+  const {start,end}=range.value
+  const first=start?doc.text.lastIndexOf('\n',start-1)+1:0
+  const last=doc.text.indexOf('\n',Math.max(start,end-1))
+  const rows=doc.text.slice(first,last<0?undefined:last).split('\n').filter(row=>row.trim())
+  if(!rows.length)return
+  return (['number','bullet'] as const).find(kind=>rows.every(row=>listPattern[kind].test(row)))
+})
 function listParagraphs(numbered:boolean){
   const {start,end}=range.value,first=paragraphAt(start),last=paragraphAt(Math.max(start,end-1))
-  const rows=doc.text.split('\n'),pattern=numbered?/^\d+[.)]\s+/:/^•\s+/
+  const rows=doc.text.split('\n'),pattern=numbered?listPattern.number:listPattern.bullet
   const clear=rows.slice(first,last+1).every(s=>!s.trim()||pattern.test(s))
   let n=0
   for(let i=first;i<=last;i++){
@@ -165,7 +173,7 @@ function listParagraphs(numbered:boolean){
   const a=rows.slice(0,first).join('\n').length+Number(first>0),b=rows.slice(0,last+1).join('\n').length
   nextTick(()=>preview.value?.setWritingRange(a,b))
 }
-function startWriting() {blockId.value='';partId.value='';selected.value='';hasCaret.value=true;pasteHint.value=''}
+function startWriting() {blockId.value='';partId.value='';hasCaret.value=true;pasteHint.value=''}
 const lectureDialog=ref<InstanceType<typeof LectureImport>>()
 const documents=ref<InstanceType<typeof DocumentImport>>()
 const blocksPanel=ref<InstanceType<typeof BlockEditor>>()
@@ -211,7 +219,7 @@ async function addMaterial(action:Action){
   if(action==='document')return documents.value?.open()
   if(action==='paste')return clipboardPaste()
   if(action==='text'||action==='speech'||action==='generate')return lectureDialog.value?.open('',action)
-  tool.value='blocks';toolsExpanded.value=true;selected.value=''
+  tool.value='blocks';toolsExpanded.value=true
   await nextTick()
   if(action==='image')blocksPanel.value?.importImage()
   else blocksPanel.value?.add(action)
@@ -416,12 +424,14 @@ watch(()=>user.theme,theme=>{
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='tide'?'#0c1220':'#fafbf9')
 },{immediate:true})
 function showExport() {
-  editing.value=false;selected.value='';error.value='';progress.value=''
+  editing.value=false;error.value='';progress.value=''
   if(compact.value)void nextTick(()=>document.querySelector('.export-panel')?.scrollIntoView())
 }
 watch([exportKind,pageIndex],()=>{if(!exporting.value)progress.value=''})
 function pick(i:number|'own') {
-  const c=selected.value, skipped=new Set(handwriting.libraryOnly)
+  const c=caretLetter.value
+  if(!c||printLocked.value)return
+  const skipped=new Set(handwriting.libraryOnly)
   if(i==='own') skipped.delete(c)
   else {
     handwriting.hand.forms[c]=[i]
@@ -438,7 +448,7 @@ function selectBlock(id:string,part='') {
   const block=doc.blocks.find(b=>b.id===id)
   if(!block) return
   if(part || blockId.value!==id) partId.value=part || (block.kind==='diagram'?block.nodes[0].id:'')
-  blockId.value=id;tool.value='blocks';toolsExpanded.value=true;selected.value=''
+  blockId.value=id;tool.value='blocks';toolsExpanded.value=true
 }
 function chooseTool(id:typeof tool.value) {
   if(compact.value&&tool.value===id&&toolsExpanded.value){toolsExpanded.value=false;return}
@@ -446,15 +456,6 @@ function chooseTool(id:typeof tool.value) {
   toolsExpanded.value=true
   if(id==='blocks' && !blockId.value && doc.blocks.length) {
     selectBlock(doc.blocks[0].id);locateBlock(doc.blocks[0].id)
-  }
-}
-async function selectLetter(){
-  tool.value='text'
-  toolsExpanded.value=true
-  selected.value=selected.value===caretLetter.value?'':caretLetter.value
-  if(compact.value){
-    await nextTick()
-    document.getElementById('editor-tools')?.scrollIntoView()
   }
 }
 function moveNode(id:string,part:string,x:number,y:number) {
@@ -545,7 +546,7 @@ function onDocumentOpened() {
   error.value='';pasteHint.value=''
   hasCaret.value=false;range.value={start:0,end:0,head:0}
   measurementError.value=''
-  editing.value=true;tool.value='text';current.value=0;blockId.value='';partId.value='';selected.value=''
+  editing.value=true;tool.value='text';current.value=0;blockId.value='';partId.value=''
 }
 async function onDocumentCreated() {
   onDocumentOpened()
@@ -650,20 +651,16 @@ async function download(all=false) {
   </div>
   <div class="workspace">
     <section @paste="pasteLecture" id="sheet-view" class="preview" :class="{zoomed}">
-      <div v-if="editing&&!printLocked" class="writing-toolbar">
-        <div class="alignment-buttons history-buttons" role="group" aria-label="История правок">
-          <button :disabled="!canUndo" aria-label="Отменить правку" title="Отменить · Ctrl+Z" aria-keyshortcuts="Control+Z Meta+Z" @mousedown.prevent @click="navigateHistory()"><Icon name="undo"/></button>
-          <button :disabled="!canRedo" aria-label="Повторить правку" title="Повторить · Ctrl+Y или Ctrl+Shift+Z" aria-keyshortcuts="Control+Y Control+Shift+Z Meta+Shift+Z" @mousedown.prevent @click="navigateHistory(true)"><Icon name="redo"/></button>
-        </div>
-        <div class="alignment-buttons" role="group" aria-label="Выравнивание абзаца"><button v-for="a of alignments" :key="a.id" :aria-label="a.name" :title="a.name" :aria-pressed="alignment===a.id" @mousedown.prevent @click="align(a.id)"><svg viewBox="0 0 20 20" aria-hidden="true"><path :d="a.lines"/></svg></button></div>
-        <AddMaterial @choose="addMaterial"/>
+      <template v-if="editing&&!printLocked">
+        <WritingToolbar :can-undo="canUndo" :can-redo="canRedo" :heading="!!paragraphStyle.heading"
+          :indent="paragraphStyle.indent??0" :alignment="alignment" :underline="inkActive('underline')" :accent="inkActive('accent')"
+          :list="currentList" :transform="range.start!==range.end&&!!doc.text.slice(range.start,range.end).trim()"
+          :start="!hasCaret&&!!doc.text&&!compact" @history="navigateHistory" @format="formatParagraph" @ink="markInk"
+          @align="align" @list="listParagraphs" @choose="addMaterial" @transform="openTransform" @start="preview?.focusWriting()"/>
         <DocumentImport @notes="notes=$event" ref="documents" :work="doc.id" :sources="doc.sources" @insert="insertLecture"/>
         <LectureImport @notes="notes={name:'Текст лекции',text:$event,audio:true}" ref="lectureDialog" @insert="insertLecture"/>
-        <button v-if="range.start!==range.end&&doc.text.slice(range.start,range.end).trim()" class="glyph-action transform-action" @mousedown.prevent @click="openTransform"><Icon name="spark"/>Преобразовать</button>
-        <button v-if="hasCaret&&caretLetter&&!blockId&&range.end-range.start<=1" class="glyph-action" @mousedown.prevent @click="selectLetter">Начертание «{{caretLetter}}»</button>
-        <button v-if="!hasCaret&&doc.text&&!compact" class="glyph-action start-writing" @click="preview?.focusWriting()">Писать на листе</button>
-        <span v-if="pasteHint" class="meta" role="status">{{pasteHint}}</span>
-      </div>
+        <p v-if="pasteHint" class="meta" role="status">{{pasteHint}}</p>
+      </template>
       <PageNavigation :count="pages.count" :index="pageIndex" :description="sheetDescription" @turn="navigatePage">
         <button class="zoom-control" :aria-pressed="zoomed" @click="toggleZoom">{{zoomed?'Лист целиком':compact?'Увеличить':'По ширине окна'}}</button>
         <a v-if="!editing" class="mobile-jump" href="#export-tools">К экспорту</a>
@@ -701,22 +698,10 @@ async function download(all=false) {
             </button>
             <button v-if="priorSpeed" class="speed-action" @click="undoSpeed"><Icon name="undo"/>Вернуть прежний почерк</button>
           </div>
-          <details class="paragraph-tools">
-            <summary>Оформление текста</summary>
-            <p class="meta">Выделите слова для подчёркивания или цвета. Без выделения изменится весь абзац.</p>
-            <div class="inline">
-              <button :aria-pressed="!!paragraphStyle.heading" @mousedown.prevent @click="formatParagraph({heading:!paragraphStyle.heading})">Заголовок</button>
-              <button :aria-pressed="inkActive('underline')" @mousedown.prevent @click="markInk('underline')"><u>Подчеркнуть</u></button>
-              <button :aria-pressed="inkActive('accent')" @mousedown.prevent @click="markInk('accent')">Цветной акцент</button>
-              <button @mousedown.prevent @click="listParagraphs(false)">• Список</button>
-              <button @mousedown.prevent @click="listParagraphs(true)">1. Нумерация</button>
-            </div>
-            <label class="inline">Отступ
-              <select :value="paragraphStyle.indent??0" @change="formatParagraph({indent:Number(($event.target as HTMLSelectElement).value)})"><option v-for="n in [0,1,2,3]" :key="n" :value="n">{{n?n*6+' мм':'Нет'}}</option></select>
-            </label>
-            <p class="meta">Цвет виден на экране и в файле. Плоттер пишет установленной ручкой.</p>
-          </details>
-          <LetterChoices v-if="selected" :letter="selected" :hand="renderHand" :own="store.drawings[selected]" @choose="pick"/>
+          <div class="letter-slot" @mousedown.prevent>
+            <LetterChoices v-if="caretLetter" :key="caretLetter" :letter="caretLetter" :hand="renderHand" :own="store.drawings[caretLetter]" @choose="pick"/>
+            <p v-else-if="compact" class="meta">Чтобы выбрать начертание, поставьте курсор рядом с буквой на листе.</p>
+          </div>
         </section>
         <BlockEditor ref="blocksPanel" v-else-if="tool==='blocks'" v-model="doc.blocks" v-model:selection="blockId" v-model:part="partId" :text="doc.text" :pages="pages" :insert-after="insertAfter" :image-paste="pastedImage" @image-received="pastedImage=undefined" @locate="locateBlock"/>
         <div v-else class="paper-settings">
@@ -863,7 +848,18 @@ async function download(all=false) {
 .speed-action:hover:enabled{text-decoration:underline}
 .speed-action .icon{width:16px;height:16px}
 .export-ink p{margin-top:9px}
-.paragraph-tools{font-size:.92rem}
+.letter-slot,.letter-slot fieldset{min-width:0}
+.letter-slot:empty{display:none}
+.letter-slot :deep(.glyphs){grid-template-columns:repeat(3,minmax(0,1fr));max-height:245px;overflow:auto}
+.letter-slot :deep(.glyphs button){min-width:0;padding:6px 3px}
+.letter-slot :deep(.glyphs svg){display:block;height:42px}
+.letter-slot :deep(.glyphs small){display:block;line-height:1.2;font-size:.68rem;overflow-wrap:anywhere}
+@media(max-width:780px){
+  .letter-slot{height:118px}
+  .letter-slot .meta{margin:0;line-height:1.5}
+  .letter-slot :deep(.glyphs){display:flex;overflow-x:auto}
+  .letter-slot :deep(.glyphs button){width:76px;flex:none}
+}
 @media(max-width:600px){.pro-link{padding:3px;min-width:30px}}
 @media(max-width:350px){
   .top-inner:has(.pro-link){width:calc(100% - 16px)}

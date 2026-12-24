@@ -154,7 +154,7 @@ async function hands(){
   await page.reload()
   await page.getByRole('button',{name:'Выбрать почерк · Конспекты'}).waitFor()
   await page.setViewportSize({width:360,height:740})
-  await click('Текст')
+  await click('Почерк')
   await select.click()
   const box=await page.locator('.hand-list').boundingBox()
   assert.ok(box.x>=0&&box.x+box.width<=360)
@@ -573,7 +573,7 @@ async function editor(){
   assert.ok((await sheet.boundingBox()).width>initial.width)
   await click('Лист целиком')
   await click('Тёмная тема Прилив')
-  for(const tab of ['Текст','Бумага','Объекты']){
+  for(const tab of ['Почерк','Бумага','Объекты']){
     await click(tab)
     await page.locator('#editor-tools button[aria-expanded="true"]').waitFor()
     assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),tab)
@@ -585,7 +585,7 @@ async function editor(){
   assert.ok((await sheet.boundingBox()).width>initial.width)
   await click('Бумага')
   await page.getByRole('button',{name:'Увеличить',exact:true}).waitFor()
-  await click('Текст')
+  await click('Почерк')
   await page.getByRole('button',{name:'Лист целиком',exact:true}).waitFor()
   await page.getByRole('button',{name:'Мои документы'}).waitFor()
   assert.equal(await page.locator('dialog[open]').count(),0)

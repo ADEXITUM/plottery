@@ -167,7 +167,7 @@ try{
   await other.getByRole('img',{name:'Предпросмотр штрихов'}).waitFor()
   assert.equal(await other.locator('.modes button[aria-pressed=true]').getAttribute('aria-label'),'Плотные группы · 40%')
   await press('Закрыть импорт')
-  await press('Текст')
+  await press('Почерк')
   for(const key of ['prints','hands','originals'])assert.equal((await readDB(other,key)).length,1)
   const slots=await readDB(other,'drafts')
   const migrated=slots.find(x=>x.id==='personal-hand').value

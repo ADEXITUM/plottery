@@ -115,11 +115,7 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .editor-tabs {grid-template-columns:repeat(3,minmax(0,1fr))}
 .editor-tabs button {gap:4px;font-size:.86rem}
 .editor-tabs .icon {width:1rem;height:1rem}
-.text-settings {display:grid;gap:18px;padding-top:20px}
-.paragraph-tools summary {cursor:pointer;font-weight:600}
-.paragraph-tools>*+* {margin-top:10px}
-.paragraph-tools button {border:1px solid var(--line);border-radius:8px;padding:6px 9px;font-size:.85rem}
-.paragraph-tools [aria-pressed=true] {background:var(--tint);color:var(--accent);border-color:var(--accent)}
+.text-settings {display:grid;grid-template-columns:minmax(0,1fr);gap:18px;padding-top:20px}
 .text-settings fieldset {margin:0}
 .text-settings>*+* {padding-top:16px;border-top:1px solid var(--line)}
 .text-settings fieldset {position:relative;padding-top:0}
@@ -242,20 +238,8 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 .size-handle {right:0;bottom:0;transform:translate(50%,50%);cursor:nwse-resize}
 .size-handle::after {content:'';width:8px;height:8px;border-right:2px solid;border-bottom:2px solid}
 .object-outline output {position:absolute;right:0;bottom:14px;padding:1px 5px;background:white;color:#19575a;font-size:.75rem;white-space:nowrap}
-.writing-toolbar,.alignment-buttons,.layer-actions {display:flex;align-items:center;gap:5px}
-.writing-toolbar {flex-wrap:wrap;margin:0 0 4px;gap:8px}
-/* Keep the caret action on the same row as letters and spaces alternate. */
-.writing-toolbar:not(:has(.glyph-action))::after {content:""}
-.writing-toolbar:not(:has(.glyph-action))::after,.writing-toolbar .glyph-action:not(.transform-action) {flex:0 0 8.25rem;min-height:32px}
-.transform-action {display:inline-flex;align-items:center;gap:6px}
-.transform-action .icon {width:16px;height:16px}
-.alignment-buttons {gap:2px;padding:2px;background:var(--surface);border:1px solid var(--line);border-radius:9px}
-.alignment-buttons button,.glyph-action {border-radius:6px;padding:5px 7px;color:var(--muted)}
-.alignment-buttons button {display:grid;place-items:center}
-.alignment-buttons button[aria-pressed=true],.glyph-action:hover {background:var(--tint);color:var(--accent)}
-.history-buttons button:hover:enabled {background:var(--tint);color:var(--accent)}
-.alignment-buttons svg {width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
-.glyph-action,.object-settings summary {font-size:.87rem}
+.layer-actions {display:flex;align-items:center;gap:5px}
+.object-settings summary {font-size:.87rem}
 .object-settings summary {cursor:pointer;margin-top:10px;color:var(--muted)}
 .dimension-pair {display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .sheet .active-part>.node-hit,.sheet [data-node]:hover>.node-hit {fill:#42969c21}
@@ -311,13 +295,8 @@ legend {padding:0;margin-bottom:8px;font-size:.9rem}
 @media(max-width:360px) {
   .brand {font-size:1rem}
   .brand svg {display:none}
-  .alignment-buttons svg {width:16px}
-  .writing-toolbar {gap:4px}
-  .writing-toolbar:not(:has(.glyph-action))::after,.writing-toolbar .glyph-action:not(.transform-action) {flex-basis:7rem}
   .document-actions>button {font-size:.83rem;padding:6px 8px;gap:5px}
   .document-actions>.quiet .icon {display:none}
-  .writing-toolbar .glyph-action {font-size:.78rem;padding:5px 2px}
-  .alignment-buttons button {padding-inline:5px}
   .sheet-navigation {font-size:.77rem}
 }
 
