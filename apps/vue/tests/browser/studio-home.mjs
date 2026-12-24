@@ -13,14 +13,35 @@ const home=()=>page.getByRole('link',{name:'Plottery, на главную'}).cli
 const cards=page.locator('.works button')
 const draft=page.getByLabel('Ваш текст',{exact:true})
 const phrase=page.locator('#phrase')
+const toNight=button('Тёмная тема Прилив'),toDay=button('Светлая тема Абрикос')
+const theme=()=>page.locator('html').getAttribute('data-theme')
+const endReveal=()=>page.locator('html.theme-reveal,html:active-view-transition').waitFor({state:'detached'})
+async function checkReveal(expected){
+  await page.waitForFunction(value=>document.documentElement.dataset.theme===value&&
+    document.getAnimations().some(a=>a.animationName==='theme-circle'),expected)
+  const {duration,center,x,y,radius,limit}=await page.evaluate(()=>{
+    const {effect}=document.getAnimations().find(a=>a.animationName==='theme-circle')
+    const box=document.querySelector('.theme-switch').getBoundingClientRect()
+    const x=box.left+box.width/2,y=box.top+box.height/2
+    const radius=Math.max(...[0,innerWidth].flatMap(i=>[0,innerHeight].map(j=>Math.hypot(x-i,y-j))))
+    const style=getComputedStyle(document.documentElement,'::view-transition-old(root)')
+    const center=style.maskImage.match(/circle at ([\d.]+)px ([\d.]+)px/).slice(1).map(Number)
+    return {duration:effect.getTiming().duration,center,x,y,radius,limit:parseFloat(style.getPropertyValue('--theme-radius'))}
+  })
+  assert.equal(duration,600)
+  assert.equal(limit,Math.ceil(radius))
+  assert.ok(Math.abs(center[0]-x)<.01&&Math.abs(center[1]-y)<.01)
+}
 async function widths(){
-  for(const width of [320,390,520,521,740,741,780,781,1280,1440]){
+  for(const width of [320,390,420,421,520,521,580,581,740,741,780,781,900,901,1280,1440]){
     await page.setViewportSize({width,height:844})
     const clipped=await page.evaluate(()=>[...document.querySelectorAll('.top-inner button,.studio-home button,.studio-home textarea,.studio-home a')].filter(el=>{
       const {x,right}=el.getBoundingClientRect()
       return x<0||right>innerWidth+1
     }).map(el=>el.innerText))
     assert.deepEqual(clipped,[],String(width))
+    const size=await page.locator('.theme-switch').evaluate(el=>[el.offsetWidth,el.offsetHeight,getComputedStyle(el).borderRadius])
+    assert.deepEqual(size,[40,40,'50%'],String(width))
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),width)
   }
 }
@@ -32,9 +53,23 @@ try{
   await button('Мои документы').tap()
   await button('На главную').tap()
   assert.equal(await draft.inputValue(),'Проверка')
+  await toNight.tap()
+  await checkReveal('tide')
+  assert.ok(await toDay.evaluate(el=>el.getAnimations({subtree:true}).some(a=>a.transitionProperty==='transform')))
+  // A tap must reach the live button while the previous scene is still visible.
+  await toDay.tap({timeout:500})
+  await checkReveal('apricot')
+  await endReveal()
+  // Both clicks arrive before the first view transition has captured its old state.
+  await toNight.evaluate(el=>{el.click();el.click()})
+  await endReveal()
+  assert.equal(await theme(),'apricot')
+  assert.equal(await draft.inputValue(),'Проверка')
   await draft.fill('')
   await widths()
-  await button('Тёмная тема Прилив').click()
+  await toNight.press('Enter')
+  await checkReveal('tide')
+  assert.ok(await toDay.evaluate(el=>el===document.activeElement))
   await draft.fill('Моя первая запись')
   // Two confirmations before Vue has rendered the disabled state must still save once.
   await draft.evaluate(input=>{
@@ -48,14 +83,27 @@ try{
   await home()
   await cards.first().locator('svg.page-svg').waitFor()
   assert.equal(await cards.count(),2)
-  assert.equal(await page.locator('html').getAttribute('data-theme'),'tide')
+  assert.equal(await theme(),'tide')
   await widths()
   await button('Все документы').click()
+  await toDay.press('Space')
+  await checkReveal('apricot')
+  await endReveal()
   await page.locator('.document-tile[aria-current=true]').click()
   assert.equal(await phrase.inputValue(),'Моя первая запись')
   assert.deepEqual(await ink(),before)
-  await home()
+  await toNight.click()
+  await checkReveal('tide')
+  await endReveal()
+  assert.deepEqual(await ink(),before)
   await page.emulateMedia({reducedMotion:'reduce'})
+  await toDay.click()
+  assert.equal(await theme(),'apricot')
+  assert.equal(await page.locator('html.theme-reveal').count(),0)
+  assert.equal(await toNight.evaluate(el=>el.getAnimations({subtree:true}).length),0)
+  assert.deepEqual(await ink(),before)
+  await toNight.click()
+  await home()
   for(const text of ['Вторая','Третья']){
     await draft.fill(text)
     await button('Открыть на листе').click()
@@ -68,8 +116,15 @@ try{
   await cards.filter({hasText:'Длинное название'}).click()
   assert.equal(await phrase.inputValue(),'Моя первая запись')
   assert.deepEqual(await ink(),before)
+  await page.emulateMedia({reducedMotion:'no-preference'})
   await page.reload()
   await phrase.waitFor({state:'attached'})
+  assert.equal(await theme(),'tide')
+  assert.equal(await page.locator('html.theme-reveal').count(),0)
+  await page.evaluate(()=>{document.startViewTransition=undefined})
+  await toDay.click()
+  assert.equal(await theme(),'apricot')
+  assert.equal(await page.locator('html.theme-reveal').count(),0)
   assert.equal(await phrase.inputValue(),'Моя первая запись')
   await button('Мои документы').click()
   await page.locator('.document-tile').first().waitFor()

@@ -3,6 +3,7 @@ import {usePilotGuard} from './pilot/guard'
 import type {User} from './pilot/session'
 import {documentFile} from './data/document-file'
 import Brand from './components/Brand.vue'
+import ThemeSwitch from './components/ThemeSwitch.vue'
 import {computed,ref,shallowRef,watch,onMounted,onBeforeUnmount,nextTick} from 'vue'
 import {snapshot,useStudio} from './data/store'
 import {toggleMark} from './data/paragraphs'
@@ -613,7 +614,7 @@ async function download(all=false) {
   <div class="user-tools">
     <button v-if="member" class="guide-trigger pro-link" :disabled="!!plotter?.busy" :title="member.email+' · аккаунт и готовые страницы'" aria-label="Pro" @click="leaveStudio">Pro</button>
     <button class="guide-trigger" aria-label="Как начать" title="Как начать" @click="guideOpen=true" :disabled="!store.ready||printLocked"><Icon name="help"/><span>Как начать</span></button>
-    <button class="icon-button" :aria-label="user.theme==='tide'?'Светлая тема Абрикос':'Тёмная тема Прилив'" :title="user.theme==='tide'?'Включить Абрикос':'Включить Прилив'" @click="user.theme=user.theme==='tide'?'apricot':'tide'"><Icon :name="user.theme==='tide'?'sun':'moon'"/></button>
+    <ThemeSwitch v-model="user.theme"/>
     <button class="user-button" aria-label="Профиль" @click="profileOpen=true"><Icon name="user"/><span>{{user.name || 'Профиль'}}</span></button>
   </div>
 </div></header>
@@ -881,6 +882,9 @@ async function download(all=false) {
 .export-ink p{margin-top:9px}
 .paragraph-tools{font-size:.92rem}
 @media(max-width:600px){.pro-link{padding:3px;min-width:30px}}
+@media(max-width:350px){
+  .top-inner:has(.pro-link){width:calc(100% - 16px)}
+}
 .blank-help{position:absolute;top:21%;left:50%;transform:translateX(-50%);width:min(92%,420px);padding:20px 14px;text-align:center;color:#243759;border:1px solid #dde5f2;background:#f8faffed;border-radius:14px;line-height:1.4}
 .blank-help .dismiss{position:absolute;right:3px;top:3px;color:#536584;width:26px;height:26px;background:transparent}
 .blank-help strong{font-size:clamp(.86rem,2vw,1rem)}

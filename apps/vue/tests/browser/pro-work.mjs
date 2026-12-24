@@ -33,6 +33,17 @@ try{
   const phrase=page.locator('#phrase')
   const estimate=page.locator('.estimate b').first()
   await page.goto(url+'pro/')
+  await page.getByRole('button',{name:'Начать с чистого листа'}).waitFor()
+  await page.evaluate(()=>document.fonts.ready)
+  for(const width of [320,350,351,390,1320]){
+    await page.setViewportSize({width,height:900})
+    const aligned=await page.locator('.top-inner').evaluate(header=>{
+      const logo=header.querySelector('.brand').getBoundingClientRect()
+      const toggle=header.querySelector('.theme-switch').getBoundingClientRect()
+      return toggle.width===40&&toggle.height===40&&toggle.top<logo.bottom&&toggle.bottom>logo.top&&header.scrollWidth<=header.clientWidth
+    })
+    assert.ok(aligned,'Pro header at '+width)
+  }
   await click('Начать с чистого листа')
   await page.locator('#phrase:focus').waitFor()
   await page.keyboard.insertText('Первый опыт')
