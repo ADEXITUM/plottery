@@ -14,6 +14,7 @@ import {basename,png,saveBlob,exportBook,vectorPage} from './rendering/exports'
 import SheetPreview from './editor/SheetPreview.vue'
 import {useSheetZoom} from './editor/zoom'
 import HandwritingSize from './editor/HandwritingSize.vue'
+import StudioHome from './editor/StudioHome.vue'
 import StudioGuide from './editor/StudioGuide.vue'
 import StudioUpdate from './editor/StudioUpdate.vue'
 import LetterChoices from './handwriting/LetterChoices.vue'
@@ -72,13 +73,28 @@ const toolsVisible=computed(()=>!compact.value||toolsExpanded.value)
 const editing=ref(true), exportKind=ref<typeof exportOptions[number]['id']>('scan'), travel=ref(true)
 const mode=computed<Mode>(()=>editing.value?'write':exportKind.value==='scan'?'scan':'plot')
 const exportMode=computed<Mode>(()=>exportKind.value==='sheet'?'write':mode.value)
-const firstVisit=ref(false)
+const editorAnchor=['#editor-tools','#sheet-view','#export-tools'].includes(location.hash)
+const home=ref(!props.transfer&&!(history.state?.studioEditor??editorAnchor))
+const homeDraft=ref(''),homePlain=ref(false)
+const startPage=ref<InstanceType<typeof StudioHome>>()
+const homeBusy=computed(()=>!!startPage.value?.busy)
+function showHome(){
+  if(!store.ready||homeBusy.value||exporting.value||printLocked.value||plotter.value?.busy)return
+  libraryView.value=null
+  home.value=true
+  void store.syncDocument().catch(()=>{})
+}
+watch(home,()=>window.scrollTo(0,0))
 const saveProblem=computed(()=>store.documentSaveError||store.saveError)
 const editTarget=shallowRef<SavedHand>()
 const hideStart=ref(false)
 const profileOpen=ref(false), current=ref(0), selected=ref(''), guideOpen=ref(false), guideStep=ref(0)
 const styleSource=ref<'editor'|'add'|'welcome'|'photo'|'adjust'|null>(null)
 const libraryView=ref<LibraryView|null>(null)
+// A reload in the editor or after restoring a library should reopen the active work.
+watch(()=>home.value&&!libraryView.value,visible=>{
+  history.replaceState({...history.state,studioEditor:!visible},'')
+},{immediate:true})
 const tool=ref<'text'|'blocks'|'paper'>('text'), blockId=ref(''), partId=ref('')
 const {zoomed,toggleZoom}=useSheetZoom(compact,()=>!editing.value?'export':tool.value==='paper'?'paper':'edit')
 const {
@@ -97,7 +113,7 @@ const range=ref({start:0,end:0,head:0}),hasCaret=ref(false)
 const preview=ref<InstanceType<typeof SheetPreview>>(),pasteHint=ref('')
 const pastedImage=shallowRef<File>()
 const {canUndo,canRedo,navigateHistory,changeText:recordText,separateEdit}=useDocumentHistory(current,range,{
-  active:()=>editing.value&&!printLocked.value&&!libraryView.value,
+  active:()=>!home.value&&editing.value&&!printLocked.value&&!libraryView.value,
   restorePage(page){
     turnPage(page)
     if(!doc.blocks.some(block=>block.id===blockId.value)){blockId.value='';partId.value=''}
@@ -397,7 +413,7 @@ onMounted(async()=>{
 let stopImagePaste:(()=>void)|undefined
 onMounted(()=>{
   stopImagePaste=listenForImagePaste(document,event=>{
-    if(!store.ready||!editing.value||printLocked.value||libraryView.value||document.querySelector('dialog[open]'))return false
+    if(!store.ready||home.value||!editing.value||printLocked.value||libraryView.value||document.querySelector('dialog[open]'))return false
     const target=event.target
     return !(target instanceof Element)||target.id==='phrase'||!target.closest('input,textarea,[contenteditable=true]')
   },file=>{
@@ -405,10 +421,9 @@ onMounted(()=>{
   },message=>{pasteHint.value=message})
 })
 onBeforeUnmount(()=>stopImagePaste?.())
-watch(()=>store.ready,ready=>{if(ready&&!props.transfer&&!user.onboarded&&!printCopy.value){
-  firstVisit.value=true
-  guideOpen.value=true
-}})
+watch(()=>store.ready,ready=>{
+  if(ready&&(saveProblem.value||printCopy.value))home.value=false
+})
 watch(()=>user.theme,theme=>{
   document.documentElement.dataset.theme=theme
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content',theme==='tide'?'#0c1220':'#fafbf9')
@@ -475,7 +490,7 @@ async function findMissingLetter(){
   document.getElementById('phrase')?.scrollIntoView({block:'nearest',inline:'nearest'})
 }
 function closeGuide() {
-  guideOpen.value=false;firstVisit.value=false;user.onboarded=true
+  guideOpen.value=false
 }
 const priorSpeed=shallowRef<{before:Records['handwriting'];after:string}>()
 watch(()=>doc.id,()=>{priorSpeed.value=undefined})
@@ -514,12 +529,25 @@ function openLibrary(view:LibraryView) {
   if(view!=='hands')void store.syncDocument().catch(()=>{})
 }
 function returnToEditor() {
+  home.value=false;user.onboarded=true
   libraryView.value=null;editing.value=true
 }
 function chooseHandwriting(target?:SavedHand) {
   if(printLocked.value)return
   editTarget.value=target
   profileOpen.value=false;styleSource.value='editor'
+}
+async function startMaterial(action:Action){
+  closeGuide()
+  if(startPage.value)return startPage.value.start(action)
+  returnToEditor()
+  await nextTick()
+  await addMaterial(action)
+}
+async function openMaterial(action:Action){
+  onDocumentOpened()
+  await nextTick()
+  await addMaterial(action)
 }
 async function startWithPaper() {
   closeGuide();await openPaper()
@@ -579,8 +607,8 @@ async function download(all=false) {
 }
 </script>
 <template>
-<header class="topbar"><div class="top-inner">
-  <a class="brand" href="#" @click.prevent="returnToEditor" aria-label="Plottery, редактор"><Brand/></a>
+<header class="topbar" :class="{'home-bar':home&&!libraryView}"><div class="top-inner" :inert="homeBusy">
+  <a class="brand" href="#" :aria-disabled="!!plotter?.busy||exporting" @click.prevent="showHome" aria-label="Plottery, на главную" title="На главную Студии"><Brand/></a>
   <div class="file-tools"><button class="quiet" :disabled="!store.ready" :aria-current="libraryView==='documents'||libraryView==='prints'?'page':undefined" @click="openLibrary('documents')"><Icon name="page"/>Мои документы</button></div>
   <div class="user-tools">
     <button v-if="member" class="guide-trigger pro-link" :disabled="!!plotter?.busy" :title="member.email+' · аккаунт и готовые страницы'" aria-label="Pro" @click="leaveStudio">Pro</button>
@@ -600,7 +628,7 @@ async function download(all=false) {
     <a href="/?account=pro">К аккаунту</a>
   </div>
 </dialog>
-<StudioUpdate v-if="!member" :blocked="exporting||printLocked||bedOpen||!!styleSource"/>
+<StudioUpdate v-if="!member" :blocked="homeBusy||!!homeDraft||exporting||printLocked||bedOpen||!!styleSource"/>
 <div v-if="!bedOpen&&!printCopy" class="status-strip">
   <PrintStatus compact @resume="resumePrint">
     <template v-if="editedSincePrint">
@@ -609,7 +637,12 @@ async function download(all=false) {
     </template>
   </PrintStatus>
 </div>
-<main v-if="store.ready&&!libraryView">
+<StudioHome v-if="store.ready&&home&&!libraryView" ref="startPage"
+  v-model:draft="homeDraft" v-model:plain="homePlain"
+  :ready-to-print="canOutput&&!plotter?.busy" @created="onDocumentCreated" @opened="onDocumentOpened"
+  @resume="returnToEditor" @choose="openMaterial" @library="openLibrary('documents')"
+  @guide="guideOpen=true" @print="returnToEditor();showBed(true)"/>
+<main v-else-if="store.ready&&!libraryView" class="studio-work">
   <header class="work-head">
     <div class="work-heading">
       <h1 v-if="editing"><input v-model="doc.title" class="work-title" :readonly="printLocked" aria-label="Название документа" placeholder="Без названия" maxlength="100"></h1>
@@ -821,16 +854,24 @@ async function download(all=false) {
     <p class="meta">Для продолжения прежним почерком выберите переход ниже.</p>
   </template>
 </BedDialog>
-<StudioGuide @choose="action=>{if(firstVisit)onDocumentOpened();closeGuide();returnToEditor();nextTick(()=>addMaterial(action))}" v-model:step="guideStep" v-if="guideOpen&&store.ready" @opened="closeGuide();onDocumentOpened()" :first-visit="firstVisit" @created="closeGuide();onDocumentCreated()" :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
+<StudioGuide v-if="guideOpen&&store.ready" v-model:step="guideStep" @choose="startMaterial"
+  :ready-to-print="canOutput&&!plotter?.busy" :choosing-handwriting="styleSource==='welcome'" @close="closeGuide" @paper="startWithPaper" @print="closeGuide();returnToEditor();showBed(true)" @handwriting="styleSource='welcome'"/>
 <SmartNotes v-if="notes" :origin="notes" :hand="renderHand" :at-caret="hasCaret" :can-print="!plotter?.busy" :save="saveNotes" @close="notes=undefined" @audio="notes=undefined;lectureDialog?.open('','speech')"/>
 <TransformSelection v-if="fragment" :source="fragment.source" :hand="renderHand" @apply="applyTransform" @close="fragment=undefined"/>
 <StylePicker v-if="styleSource" :adding="styleSource==='add'" :editing="styleSource==='editor'" :target="styleSource==='editor'?editTarget:undefined"
   :start="styleSource==='photo'||styleSource==='adjust'?styleSource:undefined" :doc="doc" :bed="user.bed" :selection="selectedText" :page-count="pages.count" :welcome="styleSource==='welcome'" @apply="applyStyle" @close="styleSource=null"/>
-<StudioLibrary v-if="libraryView" :initial="libraryView" :read-only="printLocked" @close="returnToEditor" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="returnToEditor();styleSource='add'" @edit="chooseHandwriting"/>
+<StudioLibrary v-if="libraryView" :initial="libraryView" :from-home="home" :read-only="printLocked" @close="home?libraryView=null:returnToEditor()" @opened="openLibraryCopy" @created="onDocumentCreated" @handwriting="returnToEditor();styleSource='add'" @edit="chooseHandwriting"/>
 <ProfilePanel v-if="profileOpen&&store.ready" @close="profileOpen=false" @tour="profileOpen=false;guideOpen=!printLocked" @handwriting="openLibrary('hands')" @documents="openLibrary('documents')"/>
 </template>
 
 <style scoped>
+:global(html:not([data-theme=tide]) .topbar.home-bar){background:var(--bg);color:#17223c;--text:#17223c;--surface:#fff;--line:#d9dfeb;--muted:#52607a;--accent:#214fc8;--start:#275aed;--end:#6e8bfa}
+.topbar.home-bar{border-bottom-color:transparent}
+.home-bar .top-inner{min-height:68px}
+@media(prefers-reduced-motion:no-preference){
+  .studio-work{animation:enter-work .25s ease-out}
+  @keyframes enter-work{from{opacity:0}}
+}
 .pro-link{background:var(--tint);color:var(--accent);border:1px solid var(--line);border-radius:8px;min-height:32px;padding:5px 12px}
 .hand-controls{min-width:0}
 .hand-shortcuts{display:flex;gap:7px;margin-top:10px}

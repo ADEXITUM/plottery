@@ -435,7 +435,7 @@ async function placement(page,side){
 }
 async function preferences(){
   const {page,click,button}=await createPage(true)
-  await page.locator('.welcome-sample svg').waitFor()
+  await page.locator('.welcome-sample .page-svg').waitFor()
   await click('Открыть пример')
   await page.locator('.hand-example svg path').first().waitFor({state:'attached'})
   const text=await page.locator('#phrase').inputValue()
@@ -508,7 +508,7 @@ async function backupAfterFailure(storage){
     name:download.suggestedFilename(),mimeType:'application/json',buffer:file
   })
   await fresh.page.getByRole('button',{name:/^Импортировать «/}).click()
-  await fresh.page.locator('.studio-guide').waitFor({state:'detached'})
+  await fresh.page.locator('.studio-home').waitFor({state:'detached'})
   assert.equal(await fresh.page.locator('#phrase').inputValue(),text)
   await fresh.page.close()
   await page.close()
@@ -915,7 +915,7 @@ async function editDuringPrint(){
   assert.equal(await page.getByLabel('Номер страницы',{exact:true}).inputValue(),'2')
   const input=page.locator('#phrase')
   await input.focus()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
   await page.keyboard.insertText('Исправлено')
   assert.match(await input.inputValue(),/Исправлено$/)
   await page.evaluate(()=>window.finishParking())

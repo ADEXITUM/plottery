@@ -38,6 +38,7 @@ async function reopen(){
   await page.close()
   page=await context.newPage()
   await page.goto(origin)
+  await page.locator('.works button').first().click()
   await page.locator('#phrase').waitFor({state:'attached'})
 }
 try{
@@ -54,7 +55,7 @@ try{
   const input=page.locator('#phrase')
   assert.equal(await input.inputValue(),'Заметка')
   await input.focus()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
   await page.keyboard.insertText(' ОК')
   await click('Печать на плоттере')
   await click('Подключить симулятор')
@@ -90,7 +91,7 @@ try{
   await page.getByRole('button',{name:'Обновить студию'}).waitFor()
   await click('К редактору')
   await page.locator('#phrase').focus()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
   await page.keyboard.insertText(' перед')
   await page.evaluate(serialMock)
   await page.evaluate(()=>{
@@ -112,7 +113,7 @@ try{
   await click('Вернуться в редактор')
   await page.locator('.studio-update').getByText(/отключим плоттер/).waitFor()
   await page.locator('#phrase').focus()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
   await page.keyboard.insertText(' обновлением')
   await page.evaluate(()=>{
     const put=IDBObjectStore.prototype.put

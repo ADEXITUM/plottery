@@ -76,7 +76,7 @@ try{
   await click('Закрыть импорт')
   await page.reload()
   await phrase.focus()
-  await page.keyboard.press('Control+End')
+  await page.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
   await click('Добавить')
   await click('PDF и Word')
   const saved=dialog.locator('.reopen').filter({hasText:'Columns.pdf'})

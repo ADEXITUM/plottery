@@ -94,6 +94,10 @@ try{
     await page.locator('.photo-dialog').waitFor({state:'hidden'})
   }
   assert.equal((await readDB(page,'originals')).length,1)
+  await page.getByRole('link',{name:'Plottery, на главную'}).click()
+  await page.locator('.works [data-sketch] path').first().waitFor({state:'attached'})
+  await page.locator('.works button').first().click()
+  assert.equal(await page.locator('.sheet-frame [data-sketch]').count(),2)
   await click('Мои документы')
   await page.getByText('Хранилище и перенос').click()
   await click('Запросить постоянное хранение')
@@ -135,6 +139,7 @@ try{
   await press('Начать с чистого листа')
   await other.locator('#phrase:focus').waitFor()
   await other.keyboard.insertText('Сохранить меня')
+  await other.getByRole('link',{name:'Plottery, на главную'}).click()
   await library()
   const before=(await readDB(other,'documents')).length
   await load(other,bytes.subarray(1))
@@ -188,7 +193,7 @@ try{
   assert.equal(slots.find(x=>x.id==='local-user').value.name,'Личный профиль')
   assert.equal(slots.find(x=>x.id==='personal-hand').value.hand.seed,123)
   await other.locator('#phrase').focus()
-  await other.keyboard.press('Control+End')
+  await other.keyboard.press(process.platform==='darwin'?'Meta+ArrowDown':'Control+End')
   await other.keyboard.insertText(' изменено')
   await library()
   await other.evaluate(()=>new Promise(resolve=>{
