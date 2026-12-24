@@ -1,0 +1,3 @@
+interface:
+  display_name: "Сценарии Plottery"
+  short_description: "Правила, переходы между состояниями и последствия"

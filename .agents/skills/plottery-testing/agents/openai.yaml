@@ -1,0 +1,3 @@
+interface:
+  display_name: "Тестирование Plottery"
+  short_description: "Проверка требований и поиск регрессий"

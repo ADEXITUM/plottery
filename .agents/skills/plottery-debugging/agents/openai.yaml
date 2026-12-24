@@ -1,0 +1,3 @@
+interface:
+  display_name: "Диагностика Plottery"
+  short_description: "Воспроизведение ошибок и проверка исправлений"

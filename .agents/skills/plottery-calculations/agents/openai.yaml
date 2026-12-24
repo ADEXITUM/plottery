@@ -1,0 +1,3 @@
+interface:
+  display_name: "Расчёты Plottery"
+  short_description: "Геометрия листа, время печати и проверка лимитов"
